@@ -4274,3 +4274,58 @@ stays synthesized Web Audio everywhere. The contract:
   placement like placed rocks (decor would no longer belong to
   the parallax substrate band, and it would need sim-side
   storage — out of scope).
+
+## 2026-11-27 — Ticket #151: candidate art versions — in-context model/setting comparison
+
+- **Candidate art is a first-class manifest field, not a new set or a side
+  tree.** A slot may declare `"candidates": [{"id","file","note"}]`; the slot's own
+  `file` stays the canonical (shipped-default) version. A candidate is a
+  drop-in — the integrity test decodes it at the slot's W×H, so a
+  non-conforming candidate fails the tree, not the shipped artifact. The
+  per-file ownership rule is extended so a candidate file is claimed exactly
+  once and may not collide with a slot file (the same double-count/
+  identity reason as before). Alternatives: model-variants as extra `set`s
+  (rejected — a set is a coherent look, not a generator; it would duplicate
+  every slot per variant), or a parallel variant directory (rejected —
+  splits the validated contract; the raw budget and attribution live in the
+  manifest).
+- **Candidates ride the same deterministic payload, discriminated by a `cand`
+  id; canonical rows stay byte-identical to the pre-candidate format.** The
+  payload gains one row per candidate (the slot's fields plus `cand`),
+  sorted by id within the slot. A tree with no candidates produces the exact
+  same bytes as before, so existing artifacts are untouched and `--check`
+  is unchanged. Candidate bytes count toward
+  MAX_RAW_ASSET_BYTES_PER_GAME. Alternative: a second payload table (rejected
+  — a second `window.__…__` global, a second `--check`, and the runtime
+  juggling two tables for one slot).
+- **Runtime: the canonical store stays pristine; `ASSETS` is a committed,
+  separate table.** Applying a candidate must not mutate the canonical
+  bitmap (clearing the override has to restore the original), so
+  `commitActiveSet(se)` rebuilds `ASSETS` from `ASSETS_BY_SET[se]` (canonical)
+  plus the selected candidate overrides, only when `se` is the active set.
+  It runs on switch/toggle/settlement — never per frame — so the draw sites
+  keep reading `ASSETS[name]` with zero extra work (the 60 fps rule).
+  Alternatives: aliasing `ASSETS` to the canonical table and writing the
+  candidate into it (rejected — overwrote the canonical bitmap, so toggling
+  off could not restore it); or a per-frame candidate lookup (rejected —
+  per-frame cost).
+- **The comparison surface is debug-gated behind the `?cand` URL param.**
+  Presence of `?cand` turns on a tiny fixed-position chip bar (bottom-left)
+  listing each slot's candidate ids; a click toggles the override for the
+  active set. No `?cand` → the canonical art plays exactly as before and no
+  bar is built at all, so the shipped product is unperturbed for players.
+  Alternatives: an always-visible in-game control (rejected — chrome in a
+  production game); a build-time profile that re-embeds one variant
+  (rejected — forces a rebuild+reload to compare, and cannot show one slot
+  across generators in the same running game).
+- **`minimax-h3` is reachable but not assumed-shippable.** The candidate
+  `note` carries the model + licence/terms, so a MiniMax-H3 background can be
+  generated, compared in-context, and its Community-License terms (US/EU/
+  UK/KR territory, in-product-UI attribution, hosted-service authorisation)
+  are on record the moment it is added — the basis for the exception to
+  apply for before it is ever promoted to canonical. Promoting a candidate to
+  canonical is a separate adoption flow (set the slot's `file`, update the
+  manifest `license`, write the LICENSE.txt line), not part of this ticket.
+  Alternative: blocking minimax with `avoid_models` (rejected — the project
+  owner wants it testable; reachability, not shipping, is what this ticket
+  enables).
