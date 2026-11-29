@@ -2741,7 +2741,7 @@ function renderLives() {
 // cache: no decodes, no allocations, the 60 fps rule holds.
 var ASSET_PAYLOAD_TABLE = window.__BRICKS_ASSETS__ || [];
 var ASSETS_BY_SET = {};      // set -> { slot -> ImageBitmap }
-var ASSETS = {};             // the active set's table (aliased by boot / selectTheme)
+var ASSETS = {};             // the active set's resolved table (committed by commitActiveSet)
 var ASSET_SET_STARTED = {};  // set -> true once its decode was attempted
 function base64ToBytes(b64) {
   try {
@@ -2757,7 +2757,9 @@ function decodeAssetSet(se, onSettled) {
   var table = ASSETS_BY_SET[se] || (ASSETS_BY_SET[se] = {});
   var entries = [];
   for (var i = 0; i < ASSET_PAYLOAD_TABLE.length; i += 1) {
-    if (ASSET_PAYLOAD_TABLE[i].set === se) entries.push(ASSET_PAYLOAD_TABLE[i]);
+    // Canonical rows only: candidate rows (a `cand` id) are decoded on
+    // demand by syncCandidates, not here (ticket #151).
+    if (ASSET_PAYLOAD_TABLE[i].set === se && !ASSET_PAYLOAD_TABLE[i].cand) entries.push(ASSET_PAYLOAD_TABLE[i]);
   }
   var decode = window.createImageBitmap;
   if (entries.length === 0 || typeof decode !== "function" || typeof atob !== "function") {
@@ -2771,7 +2773,9 @@ function decodeAssetSet(se, onSettled) {
   var pending = entries.length;
   var settle = function () {
     pending -= 1;
-    if (pending === 0) onSettled();
+    // Whole set present now: commit the active table (canonical + overrides)
+    // so the first frame reads the complete state (settlement precedes onSettled).
+    if (pending === 0) { commitActiveSet(se); onSettled(); }
   };
   for (i = 0; i < entries.length; i += 1) (function (entry) {
     var bytes = base64ToBytes(entry.d);
@@ -2790,19 +2794,174 @@ function decodeAssetSet(se, onSettled) {
     } catch { settle(); }
   })(entries[i]);
 }
-// Alias a set's table as the active ASSETS and start its lazy
-// decode (an already-started set settles immediately — repeats
-// toggle pointers only, so the 60 fps rule holds: zero re-decodes).
+// ---- Candidate art versions (ticket #151) ----
+// Alternative generated versions of a slot, carried in the same payload
+// (rows with a `cand` id) and keyed by (set, name, id). The canonical row
+// is the shipped default; a candidate is a drop-in (same W×H×frames, enforced
+// by the integrity test) so it can stand in for the slot's bitmap with zero
+// per-frame cost. A debug URL param (?cand=<name>:<id>, comma-separated for
+// several) re-points the ACTIVE slot to a candidate so models/settings can
+// be compared in-context. No ?cand -> the canonical art plays exactly as
+// before, and no chip bar is built at all.
+var ASSET_CAND_ROWS = (function () {
+  var rows = {};
+  for (var i = 0; i < ASSET_PAYLOAD_TABLE.length; i += 1) {
+    var row = ASSET_PAYLOAD_TABLE[i];
+    if (row.cand) {
+      var bs = rows[row.set] || (rows[row.set] = {});
+      var bn = bs[row.name] || (bs[row.name] = {});
+      bn[row.cand] = row;
+    }
+  }
+  return rows;
+})();
+var CAND_ACTIVE = {};        // name -> cand id (overrides for the active set)
+var CAND_BITMAPS = {};       // set -> { name -> { id -> ImageBitmap } }
+var CAND_STARTED = {};       // set -> { name -> { id -> true } } (lazy-decode guard)
+var CAND_DEBUG = false;      // true iff ?cand is present
+var CAND_BAR = null;         // the debug chip-bar element (null when off)
+var CAND_BAR_RENDER = null;  // closure that re-draws the chip bar
+
+// ?cand=<name>:<id>[,<name>:<id>...] -> override map (+ debug on).
+function candQueryString() {
+  try {
+    var w = (typeof window !== "undefined") ? window : null;
+    var l = (w && w.location) || (typeof location !== "undefined" ? location : null);
+    return (l && l.search) || "";
+  } catch { return ""; }
+}
+function initCandidates() {
+  var m = /(^|[?&#])cand=([^&]*)/.exec(candQueryString());
+  CAND_DEBUG = !!m;
+  CAND_ACTIVE = {};
+  if (!m) return;
+  var parts = m[2].split(",");
+  for (var i = 0; i < parts.length; i += 1) {
+    var kv = parts[i].split(":");
+    if (kv.length === 2 && kv[0] && kv[1]) CAND_ACTIVE[kv[0]] = kv[1];
+  }
+}
+// Lazily decode one candidate (idempotent per set/name/id); when the bitmap
+// is ready, re-point the active slot to it. An undecodable/unavailable
+// candidate simply leaves the canonical pointer in place.
+function decodeCandidate(se, name, id, onDone) {
+  var row = ASSET_CAND_ROWS[se] && ASSET_CAND_ROWS[se][name] && ASSET_CAND_ROWS[se][name][id];
+  if (!row) { onDone(); return; }
+  var started = CAND_STARTED[se] || (CAND_STARTED[se] = {});
+  var slotStarted = started[name] || (started[name] = {});
+  if (slotStarted[id]) { onDone(); return; }
+  slotStarted[id] = true;
+  var decode = window.createImageBitmap;
+  if (typeof decode !== "function" || typeof atob !== "function") { onDone(); return; }
+  var bytes = base64ToBytes(row.d);
+  if (!bytes) { onDone(); return; }
+  var source = (typeof Blob !== "undefined") ? new Blob([bytes]) : bytes.buffer;
+  try {
+    decode(source)
+      .then(function (bitmap) {
+        var bs2 = CAND_BITMAPS[se] || (CAND_BITMAPS[se] = {});
+        var bn2 = bs2[name] || (bs2[name] = {});
+        bn2[id] = bitmap;
+      })
+      .catch(function () { /* one bad candidate keeps the canonical pointer */ })
+      .then(function () { commitActiveSet(se); onDone(); });
+  } catch { onDone(); }
+}
+// Rebuild the active DRAW table (ASSETS) from the canonical set table plus
+// any selected candidate overrides. ASSETS is a SEPARATE object from
+// ASSETS_BY_SET[se] (the pristine canonical store): applying an override
+// never mutates the canonical bitmap, so clearing it restores the original.
+// Runs only on switch/toggle/settlement — the per-frame draw sites read
+// ASSETS[name] with zero extra work, so the 60 fps rule holds.
+function commitActiveSet(se) {
+  if (se !== selectedTheme) return; // only the active set backs ASSETS
+  var canon = ASSETS_BY_SET[se] || {};
+  var next = {};
+  var names = Object.keys(canon);
+  for (var i = 0; i < names.length; i += 1) {
+    var name = names[i];
+    var id = CAND_ACTIVE[name];
+    var bm = id && CAND_BITMAPS[se] && CAND_BITMAPS[se][name] && CAND_BITMAPS[se][name][id];
+    next[name] = bm || canon[name];
+  }
+  ASSETS = next;
+}
+// Start decoding whatever is currently selected for this set, re-point the
+// pointers (canonical until a candidate is ready), and refresh the chip bar.
+function syncCandidates(se) {
+  var acts = Object.keys(CAND_ACTIVE);
+  for (var i = 0; i < acts.length; i += 1) decodeCandidate(se, acts[i], CAND_ACTIVE[acts[i]], function () {});
+  commitActiveSet(se);
+  if (CAND_BAR_RENDER) CAND_BAR_RENDER(se);
+}
+// Tiny debug chip bar (bottom-left). Built only when ?cand is present; absent
+// from the page entirely for everyone else.
+function buildCandidateBar() {
+  if (!CAND_DEBUG) return;
+  var bar = document.createElement("div");
+  bar.id = "cand-bar";
+  bar.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:50;background:rgba(0,0,0,.6);border:1px solid #5cf2b0;border-radius:6px;padding:6px 8px;color:#cfe;font:11px/1.4 monospace;";
+  function render(se) {
+    var rows = ASSET_CAND_ROWS[se];
+    while (bar.firstChild) bar.removeChild(bar.firstChild);
+    var names = rows ? Object.keys(rows).sort() : [];
+    var any = false;
+    for (var i = 0; i < names.length; i += 1) {
+      var name = names[i];
+      var ids = Object.keys(rows[name]).sort();
+      if (!ids.length) continue;
+      any = true;
+      var label = document.createElement("span");
+      label.textContent = name + ":";
+      label.style.cssText = "opacity:.7;margin:0 4px 0 0;";
+      bar.appendChild(label);
+      for (var j = 0; j < ids.length; j += 1) {
+        (function (id) {
+          var chip = document.createElement("button");
+          chip.type = "button";
+          chip.textContent = id;
+          var active = CAND_ACTIVE[name] === id;
+          chip.style.cssText = "margin:0 3px 0 0;padding:2px 6px;border:1px solid #5cf2b0;border-radius:4px;background:" + (active ? "#5cf2b0" : "transparent") + ";color:" + (active ? "#0b0f14" : "#cfe") + ";font:inherit;cursor:pointer;";
+          chip.addEventListener("click", function () {
+            if (CAND_ACTIVE[name] === id) delete CAND_ACTIVE[name];
+            else CAND_ACTIVE[name] = id;
+            syncCandidates(selectedTheme);
+          });
+          bar.appendChild(chip);
+        })(ids[j]);
+      }
+    }
+    if (!any) {
+      var empty = document.createElement("span");
+      empty.textContent = "no candidates";
+      empty.style.cssText = "opacity:.6;";
+      bar.appendChild(empty);
+    }
+  }
+  CAND_BAR = bar;
+  CAND_BAR_RENDER = render;
+  render(selectedTheme);
+  if (document.body) document.body.appendChild(bar);
+}
+// Wire the one-time init now that the payload table is in scope.
+initCandidates();
+buildCandidateBar();
+
+// Activate a set as the current theme: start its lazy canonical decode
+// (an already-started set settles immediately — repeats never re-decode),
+// commit the resolved draw table, and sync any candidate overrides.
 function switchActiveAssetSet(se) {
-  ASSETS = ASSETS_BY_SET[se] || (ASSETS_BY_SET[se] = {});
   decodeAssetSet(se, function () {});
+  commitActiveSet(se); // reflect the canonical store immediately (already-decoded sets)
+  syncCandidates(se);  // ticket #151: decode selected candidates + commit + chip bar
 }
 // Boot: the active theme's set is the only one that decodes now;
 // the others follow their first selection (ticket #143: lazy
 // per-set decode beats boot-decoding every set).
 function bootAssets(onReady) {
-  ASSETS = ASSETS_BY_SET[selectedTheme] || (ASSETS_BY_SET[selectedTheme] = {});
-  decodeAssetSet(selectedTheme, onReady);
+  decodeAssetSet(selectedTheme, onReady); // fills canonical store + commits on settle (before onReady -> first frame)
+  commitActiveSet(selectedTheme);
+  syncCandidates(selectedTheme);
 }
 
 // ---- Art slots (tickets #138/#143) ----

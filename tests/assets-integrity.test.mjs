@@ -87,6 +87,12 @@ for (const game of GAMES) {
       // Composite key: slot names repeat ACROSS sets of one game
       // (every set ships its own "bg", "ball", ...).
       images.set(`${entry.set}:${entry.name}`, decodePng(readFileSync(path.join(assets.dir, entry.file))));
+      // Candidate art versions (ticket #151): each is a drop-in of its
+      // slot; decode + validate it the same way (a broken candidate
+      // fails the load, not the shipped artifact).
+      for (const cand of entry.candidates) {
+        images.set(`${entry.set}:${entry.name}@${cand.id}`, decodePng(readFileSync(path.join(assets.dir, cand.file))));
+      }
     }
     loaded.set(game, { assets, images });
   } catch (err) {
@@ -121,6 +127,18 @@ for (const game of GAMES) {
       assert(img, `${e.set}/${e.name}: file ${e.file} failed to decode as a PNG`);
       assert(img.width === e.width && img.height === e.height,
         `${e.set}/${e.name}: decoded ${img.width}×${img.height}, manifest declares ${e.width}×${e.height}`);
+    }
+  });
+
+  check(`integrity: every ${game} candidate is a drop-in (decodes at its slot's W×H)`, () => {
+    assert(L && !L.error, `loading assets/${game} failed: ${L ? L.error : "missing"}`);
+    for (const e of L.assets.entries) {
+      for (const c of e.candidates) {
+        const img = L.images.get(`${e.set}:${e.name}@${c.id}`);
+        assert(img, `${e.set}/${e.name} candidate ${c.id}: file ${c.file} failed to decode as a PNG`);
+        assert(img.width === e.width && img.height === e.height,
+          `${e.set}/${e.name} candidate ${c.id}: decoded ${img.width}×${img.height}, slot declares ${e.width}×${e.height} — a candidate must be a drop-in`);
+      }
     }
   });
 

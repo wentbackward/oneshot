@@ -75,6 +75,15 @@ export function loadGameAssets(game, root = ROOT, readAssetFile = readFileSync) 
       throw new Error(`slot file ${e.file} is claimed by more than one (set, name) slot pair`);
     }
     fileOwners.set(e.file, e);
+    // A candidate file is claimed exactly once and may not collide
+    // with any slot file (that would double-count the budget and blur
+    // the slot's identity, the same reason as above).
+    for (const cand of e.candidates) {
+      if (fileOwners.has(cand.file)) {
+        throw new Error(`candidate ${cand.file} (of slot ${e.set}/${e.name}, id ${cand.id}) is claimed more than once or collides with a slot file`);
+      }
+      fileOwners.set(cand.file, `${e.set}/${e.name}@${cand.id}`);
+    }
   }
   let rawBytes = 0;
   for (const e of entries) {
@@ -83,6 +92,16 @@ export function loadGameAssets(game, root = ROOT, readAssetFile = readFileSync) 
     const bytes = readAssetFile(path.join(dir, e.file));
     e.bytes = bytes;
     rawBytes += bytes.length;
+    // Candidate files are read (once) and counted toward the raw
+    // budget too: they ship in the same payload.
+    if (e.candidates.length > 0) {
+      e.candBytes = {};
+      for (const cand of e.candidates) {
+        const cbytes = readAssetFile(path.join(dir, cand.file));
+        e.candBytes[cand.id] = cbytes;
+        rawBytes += cbytes.length;
+      }
+    }
   }
   return { dir, entries, rawBytes };
 }
@@ -122,10 +141,31 @@ function normalizeEntry(game, dir, raw) {
   if (!CATEGORIES.has(category)) fail(`${name}: "category" must be one of ${[...CATEGORIES].join("/")}, got ${JSON.stringify(category)}`);
   const license = field("license");
   if (typeof license !== "string" || license.trim().length === 0) fail(`${name}: "license" must be a non-empty attribution line`);
+  const candidates = parseCandidates(game, name, raw.candidates);
   return {
     name, file, set, width, height, frames, frameWidth, frameHeight,
-    alpha, tiling, placeholder, category, license,
+    alpha, tiling, placeholder, category, license, candidates,
   };
+}
+
+/** Optional per-slot candidate art versions (ticket #151): alternative
+ *  generated files of the SAME slot, for in-context A/B comparison.
+ *  A candidate inherits the slot's dimensions (enforced by the
+ *  integrity test decoding each candidate at the slot's W\u00d7H) and
+ *  carries a provenance "note" (model + settings + licence). "id" is
+ *  the short handle the runtime toggle uses (?cand=<name>:<id>). */
+function parseCandidates(game, name, rawCandidates) {
+  if (rawCandidates === undefined) return [];
+  if (!Array.isArray(rawCandidates)) throw new Error(`assets/${game}: ${name}: "candidates" must be an array`);
+  const seen = new Set();
+  return rawCandidates.map((c) => {
+    if (typeof c?.id !== "string" || !NAME_RE.test(c.id)) throw new Error(`assets/${game}: ${name}: candidate "id" must match ${NAME_RE}, got ${JSON.stringify(c?.id)}`);
+    if (seen.has(c.id)) throw new Error(`assets/${game}: ${name}: duplicate candidate id ${JSON.stringify(c.id)}`);
+    seen.add(c.id);
+    if (typeof c?.file !== "string" || !c.file.endsWith(".png")) throw new Error(`assets/${game}: ${name}: candidate ${JSON.stringify(c.id)} "file" must be a .png path, got ${JSON.stringify(c?.file)}`);
+    if (typeof c?.note !== "string" || c.note.trim().length === 0) throw new Error(`assets/${game}: ${name}: candidate ${JSON.stringify(c.id)} "note" must be a non-empty provenance line`);
+    return { id: c.id, file: c.file, note: c.note };
+  });
 }
 
 /** The deterministic embedded payload: one line of JSON, entries
@@ -134,17 +174,40 @@ function normalizeEntry(game, dir, raw) {
  *  of the tree — rebuilding from the same tree is byte-identical. */
 export function assetPayloadJson(game, root = ROOT, readAssetFile = readFileSync) {
   const { entries } = loadGameAssets(game, root, readAssetFile);
-  const items = entries.map((e) => ({
-    set: e.set,
-    name: e.name,
-    w: e.width,
-    h: e.height,
-    frames: e.frames,
-    ph: e.placeholder ? 1 : 0,
-    // The SAME buffer loadGameAssets validated and counted toward
-    // rawBytes — never a second, later read of the file.
-    d: e.bytes.toString("base64"),
-  }));
+  const items = [];
+  for (const e of entries) {
+    // Canonical row: key order identical to the pre-candidate format,
+    // so a tree with no candidates produces the exact same bytes.
+    items.push({
+      set: e.set,
+      name: e.name,
+      w: e.width,
+      h: e.height,
+      frames: e.frames,
+      ph: e.placeholder ? 1 : 0,
+      // The SAME buffer loadGameAssets validated and counted toward
+      // rawBytes — never a second, later read of the file.
+      d: e.bytes.toString("base64"),
+    });
+    // Candidate rows: canonical's fields plus a `cand` id (the wire
+    // discriminator the runtime keys on). Sorted by id so the payload
+    // is a pure function of the tree (deterministic, order-stable).
+    if (e.candidates.length > 0) {
+      const sorted = e.candidates.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      for (const c of sorted) {
+        items.push({
+          set: e.set,
+          name: e.name,
+          w: e.width,
+          h: e.height,
+          frames: e.frames,
+          ph: e.placeholder ? 1 : 0,
+          d: e.candBytes[c.id].toString("base64"),
+          cand: c.id,
+        });
+      }
+    }
+  }
   // Manual serialization: JSON.stringify of an object preserves
   // insertion order, so the fixed key order above IS the wire
   // order; base64 carries no characters needing escaping.
