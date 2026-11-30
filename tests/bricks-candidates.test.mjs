@@ -196,6 +196,35 @@ await check("no ?cand -> CAND_DEBUG false, no chip bar, canonical bg active", as
 });
 
 // ================================================================
+// 1b. Bare ?cand (no value) -> debug on, chip bar built, NO override
+// ================================================================
+await check("bare ?cand (no value) -> debug on, chip bar, no override; clicking a chip selects the candidate", async () => {
+  const g = boot("?cand");
+  assert(g.q("CAND_DEBUG") === true, "CAND_DEBUG must be true for bare ?cand");
+  assert(Object.keys(g.q("CAND_ACTIVE")).length === 0, "bare ?cand must select no override");
+  assert(g.q("CAND_BAR") !== null, "the chip bar must be built for bare ?cand");
+  assert(g.body.children.length === 1 && g.body.children[0].id === "cand-bar", "bar must be the sole body child, id cand-bar");
+  assert(chip(g, "minimax") !== null, "the chip bar must expose the candidate chips even with no pre-selection");
+  await flush();
+  assert(g.tag("bg") === "CANON_classic_bg", `with no override the canonical bg must be active, got ${g.tag("bg")}`);
+  // Clicking a chip from the bare-boot state selects the candidate.
+  const c = chip(g, "minimax");
+  c.click();
+  assert(g.q("CAND_ACTIVE.bg") === "minimax", "clicking a chip from the bare state must set the override");
+  await flush();
+  assert(g.tag("bg") === "MINIMAX_classic_bg", `the candidate must become active after the click, got ${g.tag("bg")}`);
+});
+
+// ================================================================
+// 1c. A non-`cand` param must NOT enable debug (no false positive)
+// ================================================================
+await check("a `candy` param does not enable candidate debug (regex must not false-match)", async () => {
+  const g = boot("?candy=1");
+  assert(g.q("CAND_DEBUG") === false, "CAND_DEBUG must be false for a non-`cand` param");
+  assert(g.q("CAND_BAR") === null, "no chip bar may be built for a non-`cand` param");
+});
+
+// ================================================================
 // 2. ?cand=bg:minimax -> debug on, override map, chip bar, candidate active
 // ================================================================
 await check("?cand=bg:minimax -> override parsed, chip bar built, candidate active", async () => {

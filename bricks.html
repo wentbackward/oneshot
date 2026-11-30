@@ -2799,10 +2799,12 @@ function decodeAssetSet(se, onSettled) {
 // (rows with a `cand` id) and keyed by (set, name, id). The canonical row
 // is the shipped default; a candidate is a drop-in (same W×H×frames, enforced
 // by the integrity test) so it can stand in for the slot's bitmap with zero
-// per-frame cost. A debug URL param (?cand=<name>:<id>, comma-separated for
-// several) re-points the ACTIVE slot to a candidate so models/settings can
-// be compared in-context. No ?cand -> the canonical art plays exactly as
-// before, and no chip bar is built at all.
+// per-frame cost. A debug URL param (?cand) re-points the ACTIVE slot to a
+// candidate so models/settings can be compared in-context: bare ?cand turns
+// the chip bar on with every slot on its canonical art; ?cand=<name>:<id>
+// (comma-separated for several) additionally pre-selects those candidates.
+// No cand param at all -> the canonical art plays exactly as before, and no
+// chip bar is built at all.
 var ASSET_CAND_ROWS = (function () {
   var rows = {};
   for (var i = 0; i < ASSET_PAYLOAD_TABLE.length; i += 1) {
@@ -2822,7 +2824,10 @@ var CAND_DEBUG = false;      // true iff ?cand is present
 var CAND_BAR = null;         // the debug chip-bar element (null when off)
 var CAND_BAR_RENDER = null;  // closure that re-draws the chip bar
 
-// ?cand=<name>:<id>[,<name>:<id>...] -> override map (+ debug on).
+// `cand` param presence -> debug on; an optional `=<name>:<id>[,...]` value
+// -> the pre-selected override map. Bare `?cand` enables the chip bar with
+// no override (every slot on canonical). A `cand` not followed by `=`/`&`/
+// `#`/end (e.g. `?candy`) is a different param and must not match.
 function candQueryString() {
   try {
     var w = (typeof window !== "undefined") ? window : null;
@@ -2831,11 +2836,13 @@ function candQueryString() {
   } catch { return ""; }
 }
 function initCandidates() {
-  var m = /(^|[?&#])cand=([^&]*)/.exec(candQueryString());
+  var m = /(^|[?&#])cand(?:=([^&]*))?(?=[?&#]|$)/.exec(candQueryString());
   CAND_DEBUG = !!m;
   CAND_ACTIVE = {};
   if (!m) return;
-  var parts = m[2].split(",");
+  var val = m[2] || "";
+  if (!val) return;
+  var parts = val.split(",");
   for (var i = 0; i < parts.length; i += 1) {
     var kv = parts[i].split(":");
     if (kv.length === 2 && kv[0] && kv[1]) CAND_ACTIVE[kv[0]] = kv[1];
