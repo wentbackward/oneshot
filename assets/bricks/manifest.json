@@ -44,7 +44,24 @@
       "category": "background",
       "placeholder": false,
       "license": "Apache-2.0 (Z-Image Turbo, Tongyi-MAI)",
-      "set": "classic"
+      "set": "classic",
+      "candidates": [
+        {
+          "id": "flux2-pixel",
+          "file": "bg-cand-flux2-pixel.png",
+          "note": "FLUX.2 [klein] 4B + pixel-art LoRA (0.6) - Apache-2.0 (base + LoRA, CC0 training data)"
+        },
+        {
+          "id": "minimax-a",
+          "file": "bg-cand-minimax-a.png",
+          "note": "MiniMax-H3-Image - Community License: territory excludes US/EU/UK/KR without a waiver; in-UI attribution required; separate authorisation for >USD 1M revenue or hosted services"
+        },
+        {
+          "id": "minimax-b",
+          "file": "bg-cand-minimax-b.png",
+          "note": "MiniMax-H3-Image - Community License: territory excludes US/EU/UK/KR without a waiver; in-UI attribution required; separate authorisation for >USD 1M revenue or hosted services"
+        }
+      ]
     },
     {
       "name": "brick-skin-a",
