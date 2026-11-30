@@ -108,17 +108,22 @@ for (const game of GAMES) {
   const htmlPath = path.join(ROOT, `${game}.html`);
   const html = readFileSync(htmlPath, "utf8");
 
-  check(`${game}.html: the embedded payload is hash-identical to assets/${game} on disk, in stable (set, name) manifest order`, () => {
+  check(`${game}.html: the embedded payload is hash-identical to assets/${game} on disk — canonical rows in stable (set, name) order, plus one row per declared candidate (byte-matched, slot dims)`, () => {
     const embedded = extractEmbedded(html, game);
     const { entries } = loadGameAssets(game);
-    assert(embedded.length === entries.length,
-      `payload carries ${embedded.length} entries, the manifest declares ${entries.length}`);
-    const keys = embedded.map((e) => `${e.set}:${e.name}`);
+    // Ticket #151: a slot may carry candidate art versions. The payload is
+    // canonical rows first (one per manifest slot, sorted), then the
+    // candidate rows. Both kinds must byte-match their files on disk.
+    const canon = embedded.filter((e) => e.cand === undefined);
+    const cands = embedded.filter((e) => e.cand !== undefined);
+    assert(canon.length === entries.length,
+      `payload carries ${canon.length} canonical entries, the manifest declares ${entries.length}`);
+    const keys = canon.map((e) => `${e.set}:${e.name}`);
     assert(JSON.stringify(keys) === JSON.stringify([...keys].sort()),
-      "payload entries must be in stable sorted manifest order (set, then name)");
+      "canonical payload entries must be in stable sorted manifest order (set, then name)");
     for (let i = 0; i < entries.length; i += 1) {
       const e = entries[i];
-      const emb = embedded[i];
+      const emb = canon[i];
       const fileBuf = readFileSync(path.join(ROOT, "assets", game, e.file));
       assert(emb.set === e.set, `payload[${i}] set ${JSON.stringify(emb.set)} ≠ manifest set ${JSON.stringify(e.set)}`);
       assert(emb.name === e.name, `payload[${i}] name ${emb.name} ≠ manifest ${e.name}`);
@@ -128,23 +133,46 @@ for (const game of GAMES) {
       assert(emb.frames === e.frames, `${e.set}/${e.name}: embedded frame count disagrees with the manifest`);
       assert(emb.ph === (e.placeholder ? 1 : 0), `${e.set}/${e.name}: placeholder flag did not survive the embed`);
     }
+    // Candidate rows: every manifest candidate present exactly once,
+    // byte-identical to its file, at the slot's dimensions.
+    const declaredCands = [];
+    for (const e of entries) for (const c of (e.candidates || [])) declaredCands.push({ set: e.set, name: e.name, id: c.id, file: c.file, w: e.width, h: e.height });
+    assert(cands.length === declaredCands.length,
+      `payload carries ${cands.length} candidate rows, the manifest declares ${declaredCands.length}`);
+    const candKeys = cands.map((e) => `${e.set}:${e.name}:${e.cand}`);
+    assert(new Set(candKeys).size === candKeys.length, "a (set, name, candidate-id) may appear at most once");
+    for (const emb of cands) {
+      const dc = declaredCands.find((c) => c.set === emb.set && c.name === emb.name && c.id === emb.cand);
+      assert(dc, `candidate row ${emb.set}/${emb.name}@${emb.cand} has no manifest-declared candidate`);
+      const fileBuf = readFileSync(path.join(ROOT, "assets", game, dc.file));
+      assert(Buffer.from(emb.d, "base64").equals(fileBuf),
+        `${dc.set}/${dc.name}@${dc.id}: candidate base64 does not match assets/${game}/${dc.file}`);
+      assert(emb.w === dc.w && emb.h === dc.h, `${dc.set}/${dc.name}@${dc.id}: candidate dims disagree with the slot`);
+    }
+    assert(canon.length + cands.length === embedded.length, "every payload row is either canonical or a candidate");
   });
 
-  check(`${game}.html: the payload carries a set name per entry; every manifest (set, name) slot pair is present exactly once`, () => {
+  check(`${game}.html: the payload carries a set name per row; every manifest (set, name) slot is canonical exactly once, and every candidate row maps to a declared slot + candidate id`, () => {
     const embedded = extractEmbedded(html, game);
     const { entries } = loadGameAssets(game);
     for (const e of embedded) {
       assert(typeof e.set === "string" && e.set.length > 0,
-        `payload entry ${e.name} must carry a non-empty set name`);
+        `payload row ${e.name} (cand ${e.cand || "-"}) must carry a non-empty set name`);
     }
-    const inPayload = new Set(embedded.map((e) => `${e.set}:${e.name}`));
-    assert(inPayload.size === embedded.length, "the payload must not carry the same (set, name) pair twice");
+    const canonPairs = embedded.filter((e) => e.cand === undefined).map((e) => `${e.set}:${e.name}`);
+    assert(new Set(canonPairs).size === canonPairs.length, "a canonical (set, name) pair must appear at most once");
     for (const e of entries) {
-      assert(inPayload.has(`${e.set}:${e.name}`), `payload is missing the manifest slot pair ${e.set}:${e.name}`);
+      assert(canonPairs.includes(`${e.set}:${e.name}`), `payload is missing the manifest slot pair ${e.set}:${e.name}`);
     }
-    for (const key of inPayload) {
+    for (const key of new Set(canonPairs)) {
       const [set, name] = key.split(":");
-      assert(entries.some((e) => e.set === set && e.name === name), `payload slot pair ${key} has no manifest entry`);
+      assert(entries.some((e) => e.set === set && e.name === name), `canonical slot pair ${key} has no manifest entry`);
+    }
+    for (const e of embedded.filter((x) => x.cand !== undefined)) {
+      const slot = entries.find((s) => s.set === e.set && s.name === e.name);
+      assert(slot, `candidate row ${e.set}/${e.name}@${e.cand} has no manifest slot`);
+      assert((slot.candidates || []).some((c) => c.id === e.cand),
+        `candidate id ${e.cand} is not declared for slot ${e.set}/${e.name}`);
     }
     assert(new Set(embedded.map((e) => e.set)).size > 0, "the payload must declare at least one asset set");
   });
@@ -420,7 +448,10 @@ check("assets/: the placeholder generator is a byte golden for the slots it owns
     const declared = new Set();
     for (const game of readdirSync(path.join(ROOT, "assets")).sort()) {
       const entries = JSON.parse(readFileSync(path.join(ROOT, "assets", game, "manifest.json"), "utf8"));
-      for (const e of entries.entries) declared.add(`${game}/${e.file}`);
+      for (const e of entries.entries) {
+        declared.add(`${game}/${e.file}`);
+        for (const c of (e.candidates || [])) declared.add(`${game}/${c.file}`);
+      }
       declared.add(`${game}/manifest.json`);
       declared.add(`${game}/LICENSE.txt`);
     }
@@ -590,8 +621,10 @@ function bootBricks(decodeSpec, seedTheme) {
 
 // Per-set facts of the shipped payload, for the runtime checks below.
 const bricksPayload = extractEmbedded(readFileSync(path.join(ROOT, "bricks.html"), "utf8"), "bricks");
-const countBricksSet = (set) => bricksPayload.filter((e) => e.set === set).length;
-const bricksSetSlots = (set) => new Set(bricksPayload.filter((e) => e.set === set).map((e) => e.name));
+// Canonical rows only — candidates (ticket #151) are debug overrides the
+// boot never decodes, so the per-set slot counts must exclude them.
+const countBricksSet = (set) => bricksPayload.filter((e) => e.set === set && e.cand === undefined).length;
+const bricksSetSlots = (set) => new Set(bricksPayload.filter((e) => e.set === set && e.cand === undefined).map((e) => e.name));
 
 await checkAsync("bricks runtime: boot decodes ONLY the active set's entries, and the loop starts once that set has settled", async () => {
   const seen = [];

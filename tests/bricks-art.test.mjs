@@ -69,10 +69,15 @@ const PAYLOAD = (() => {
   const line = BRICKS_HTML.slice(begin, end).split("\n").find((l) => l.startsWith(`${globalName} = `));
   if (!line) throw new Error("payload block not found");
   const entries = JSON.parse(line.slice(globalName.length + 3, -1));
-  // Keyed by "set:name": ticket #143 ships one art set per theme,
-  // and slot names repeat across sets (every set carries a "bg").
+  // Ticket #151: candidate rows (`cand`) are debug-only overrides. The
+  // boot decodes canonical rows only, so the byte->tag model indexes
+  // CANONICAL entries only — a candidate row under the same set:name
+  // key would otherwise clobber the canonical bytes and no longer match.
   const map = new Map();
-  for (const e of entries) map.set(`${e.set}:${e.name}`, Buffer.from(e.d, "base64"));
+  for (const e of entries) {
+    if (e.cand) continue;
+    map.set(`${e.set}:${e.name}`, Buffer.from(e.d, "base64"));
+  }
   return map;
 })();
 const countPayloadSet = (set) =>
