@@ -820,7 +820,7 @@ check("AC4: the caustics-tile pass is FLOOR-CONCENTRATED — every row blends wi
     }
     // Single rendered frame: the bitmap-draw ordinals are 1 background,
     // GRAVEL_DRAWS gravel band tiles, then the CAUSTICS_DRAWS caustics
-    // grid (column-major i outer / j inner).
+    // grid (row-major j outer / i inner).
     const di = g.state.events.filter((ev) => ev.kind === "drawImage");
     const start = 1 + GRAVEL_DRAWS;
     assert(di.length >= start + CAUSTICS_DRAWS,
@@ -835,14 +835,15 @@ check("AC4: the caustics-tile pass is FLOOR-CONCENTRATED — every row blends wi
     // globalAlpha (the pass sets one per row): every caustics grid
     // drawImage must carry the alpha that preceded it.
     let alpha = 1;
+    let k = -1; // ordinal of the current drawImage in the stream
     const byRow = new Map(); // y -> { alpha, count }
-    g.state.events.forEach((ev, idx) => {
+    g.state.events.forEach((ev) => {
       if (ev.kind === "globalAlpha") {
         alpha = ev.args[0];
         return;
       }
       if (ev.kind !== "drawImage") return;
-      const k = g.state.events.slice(0, idx + 1).filter((e) => e.kind === "drawImage").length - 1;
+      k += 1;
       if (k < start || k >= start + CAUSTICS_DRAWS) return;
       const y = ev.args[2];
       const row = byRow.get(y) ?? { alpha, count: 0 };

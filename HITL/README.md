@@ -26,15 +26,17 @@ version-controlled, so they can be browsed anywhere.
 960×600 "bare tank" image the game paints substrate, plants and fish on top of. The spec demands a
 *bare* volume — **no plants, no fish, no glass** — because the game composites its own flora.
 
-Currently shipped: **Qwen-Image-2512** (Apache-2.0) — clean, bare, correct. Under consideration:
-**MiniMax-H3-Image** (MiniMax Community License), which produced a brighter, more illustrated
-render. Six MiniMax candidates are staged alongside the current image.
+Currently shipped: the v2 caustic-free **MiniMax-H3-Image** backdrop (MiniMax Community
+License, seed 55 — `fishtank-bg-clean/clean-55.png`), adopted in #159. Shipped before it:
+**Qwen-Image-2512** (Apache-2.0) — clean, bare, correct. This v1 round also put forward
+**MiniMax-H3-Image**, which produced a brighter, more illustrated render; six MiniMax
+candidates are staged alongside the then-current image.
 
 **Options** (see [`contact-sheet.png`](fishtank-bg/contact-sheet.png)):
 
 | Slot | File | Notes |
 |------|------|-------|
-| CURRENT | `current-shipped-qwen.png` | Qwen-Image-2512 · Apache-2.0 (what is live today) |
+| PREVIOUS | `current-shipped-qwen.png` | Qwen-Image-2512 · Apache-2.0 (shipped until the v2 seed-55 backdrop, #159) |
 | #1 | `mm-101.png` | MiniMax-H3 · seed 101 · rock off-centre left |
 | #2 | `mm-410.png` | MiniMax-H3 · seed 410 · small centred rock |
 | #3 | `mm-800.png` | MiniMax-H3 · seed 800 · rock right, strong light |
@@ -54,5 +56,6 @@ The set above baked in a frozen caustic floor and a bright frozen surface, which
 caustics/surface can't fully mask (the backdrop's static light outweighs the procedural light). This
 v2 set is generated so the backdrop contributes only **mood/geometry** — deep teal volume, one distant
 rock, soft light from above, a **plain dark featureless floor** and **no water surface** — leaving all
-light/motion to the game's existing animated caustic tile, light shafts and surface ripples. Same six
-seeds; pick one (or none). See [`contact-sheet.png`](fishtank-bg-clean/contact-sheet.png).
+light/motion to the game's existing animated caustic tile, light shafts and surface ripples.
+Filenames carry the seed. **Status:** `clean-55.png` (seed 55) adopted in #159 — the live
+backdrop. See [`contact-sheet.png`](fishtank-bg-clean/contact-sheet.png).
