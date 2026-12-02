@@ -48,3 +48,11 @@ render. Six MiniMax candidates are staged alongside the current image.
   footer lines.
 - Licence sign-off: territory (Community License excludes US/EU/UK/KR without a waiver) and
   hosted-service considerations are the owner's call.
+
+### Fishtank backdrop (v2) — caustic/surface-free — [`fishtank-bg-clean/`](fishtank-bg-clean/)
+The set above baked in a frozen caustic floor and a bright frozen surface, which the game's animated
+caustics/surface can't fully mask (the backdrop's static light outweighs the procedural light). This
+v2 set is generated so the backdrop contributes only **mood/geometry** — deep teal volume, one distant
+rock, soft light from above, a **plain dark featureless floor** and **no water surface** — leaving all
+light/motion to the game's existing animated caustic tile, light shafts and surface ripples. Same six
+seeds; pick one (or none). See [`contact-sheet.png`](fishtank-bg-clean/contact-sheet.png).
