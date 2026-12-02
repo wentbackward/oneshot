@@ -65,7 +65,9 @@ const CAUSTIC_LEAN = 0.1;
 // so the light texture drifts like real caustics. The shafts
 // above stay the vector volumetric layer; this is the water's
 // SHIMMER texture riding over the scene (the renderer places
-// it, right after the shafts).
+// it, right after the shafts) — FLOOR-CONCENTRATED per row: its
+// blend strength grows quadratically toward the floor so it reads
+// as caustic light on the sand (ticket #159).
 // ============================================================
 
 /** Grid cell in canvas px: the tile's manifest square, so the
@@ -76,9 +78,22 @@ export const CAUSTICS_TILE_CELL = 128;
  *  advance together — light drifting, not a conveyor belt). */
 export const CAUSTICS_TILE_DRIFT = 10;
 
-/** Blend strength over the procedural scene (the shafts' pulse
- *  remains the light's heartbeat; this is texture, not light). */
-export const CAUSTICS_TILE_ALPHA = 0.12;
+/** Floor-normalised blend strength of the caustics tile (ticket
+ *  #159): the per-row alpha is CAUSTICS_TILE_ALPHA x FALLOFF at the
+ *  row's fy (FALLOFF = FALLOFF_MIN + FALLOFF_GAIN x fy^2) — faint up
+ *  the water column, strongest on the floor, so the texture reads as
+ *  caustic light landing on the sand, not a uniform film over the
+ *  whole tank (the caustic-free backdrop carries only mood;
+ *  this layer carries the shimmer). */
+export const CAUSTICS_TILE_ALPHA = 0.34;
+
+/** Falloff at the TOP of the tank (fy = 0): a strict discount of the
+ *  floor alpha, so the light is faint up the column. */
+export const CAUSTICS_TILE_FALLOFF_MIN = 0.15;
+
+/** Quadratic gain of the falloff (factor = FALLOFF_MIN + GAIN x
+ *  fy^2): the factor reaches 1 exactly at the floor (fy = 1). */
+export const CAUSTICS_TILE_FALLOFF_GAIN = 0.85;
 
 /** Paint the caustic shafts for world time t under the given
  *  palette. One save/translate/restore group per shaft. */

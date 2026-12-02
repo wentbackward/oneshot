@@ -1970,7 +1970,9 @@ window.__FISHTANK_ASSETS__ = [{"set":"default","name":"angel-body","w":128,"h":6
   var CAUSTIC_LEAN = 0.1;
   var CAUSTICS_TILE_CELL = 128;
   var CAUSTICS_TILE_DRIFT = 10;
-  var CAUSTICS_TILE_ALPHA = 0.12;
+  var CAUSTICS_TILE_ALPHA = 0.34;
+  var CAUSTICS_TILE_FALLOFF_MIN = 0.15;
+  var CAUSTICS_TILE_FALLOFF_GAIN = 0.85;
   function drawCausticShafts(ctx, width, height, t, palette) {
     const top = width * CAUSTIC_TOP_HALF_WIDTH;
     const bot = width * CAUSTIC_BOTTOM_HALF_WIDTH;
@@ -2528,7 +2530,12 @@ window.__FISHTANK_ASSETS__ = [{"set":"default","name":"angel-body","w":128,"h":6
      *  that scrolls diagonally at CAUSTICS_TILE_DRIFT px of sim
      *  time: the grid is anchored at 0 and one row/column oversized,
      *  so every viewport pixel stays covered at every offset
-     *  (seamless drift, no pop). Flat drawImage rectangles, no
+     *  (seamless drift, no pop), and the pass sets ONE globalAlpha
+     *  PER ROW — the floor falloff CAUSTICS_TILE_ALPHA x (FALLOFF_MIN +
+     *  FALLOFF_GAIN x fy^2), fy the row's normalised vertical position
+     *  from its drawn bottom edge (0 top, 1 floor, pinned at the
+     *  floor): faint up the column, strongest on the sand (ticket
+     *  #159). Flat drawImage rectangles, no
      *  transforms — the same overlay discipline as the background/
      *  gravel passes; the active phase's table supplies the tint.
      */
@@ -2539,9 +2546,10 @@ window.__FISHTANK_ASSETS__ = [{"set":"default","name":"angel-body","w":128,"h":6
       const off = (t * CAUSTICS_TILE_DRIFT % cell + cell) % cell;
       const cols = Math.floor(width / cell) + 2;
       const rows = Math.floor(height / cell) + 2;
-      ctx.globalAlpha = CAUSTICS_TILE_ALPHA;
-      for (let i = 0; i < cols; i += 1) {
-        for (let j = 0; j < rows; j += 1) {
+      for (let j = 0; j < rows; j += 1) {
+        const fy = height > 0 ? Math.min(1, ((j + 1) * cell - off) / height) : 1;
+        ctx.globalAlpha = CAUSTICS_TILE_ALPHA * (CAUSTICS_TILE_FALLOFF_MIN + CAUSTICS_TILE_FALLOFF_GAIN * fy * fy);
+        for (let i = 0; i < cols; i += 1) {
           ctx.drawImage(tex, i * cell - off, j * cell - off, cell, cell);
         }
       }
