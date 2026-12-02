@@ -74,6 +74,9 @@ import {
   CAUSTIC_SWEEP_SPEED,
   CAUSTICS_TILE_CELL,
   CAUSTICS_TILE_DRIFT,
+  CAUSTICS_TILE_ALPHA,
+  CAUSTICS_TILE_FALLOFF_MIN,
+  CAUSTICS_TILE_FALLOFF_GAIN,
 } from "../src/render/caustics.ts";
 import { GRAVEL_TEXTURE_BAND } from "../src/render/renderer.ts";
 import { SURFACE_RIPPLES } from "../src/render/water.ts";
@@ -188,8 +191,14 @@ function makeRecordingCtx(state) {
       if (prop === Symbol.toPrimitive) return undefined;
       return t[prop];
     },
-    set() {
-      return true; // absorb fillStyle / strokeStyle / lineWidth writes
+    set(t, prop, value) {
+      // Property SETS are otherwise absorbed, but globalAlpha is the one
+      // value the caustics-tile pass's floor-concentrated per-row falloff
+      // (ticket #159) is defined in — record it when the boot opts in.
+      if (prop === "globalAlpha" && state.enabled.has("globalAlpha")) {
+        state.emit("globalAlpha", [value]);
+      }
+      return true;
     },
   });
 }
@@ -790,6 +799,92 @@ check("AC4: the caustics-tile grid is seamless-animated — its scroll phase adv
     assert(Math.abs(d - expected) <= EPS,
       `caustics tile: a ${dt}s gap must advance the scroll by ${expected}px (DRIFT x dt), recorded ${d}px`);
   }
+});
+
+check("AC4: the caustics-tile pass is FLOOR-CONCENTRATED — every row blends with alpha = CAUSTICS_TILE_ALPHA x (FALLOFF_MIN + FALLOFF_GAIN x fy^2), fy = the row's normalised vertical position (0 top, 1 floor): faint up the water column, strongest on the sand", async () => {
+  assert(CAUSTICS_TILE_ALPHA > 0, "test setup: the tile must blend");
+  assert(CAUSTICS_TILE_FALLOFF_MIN >= 0 && CAUSTICS_TILE_FALLOFF_MIN < 1,
+    "test setup: the falloff's top-of-column factor must be a strict discount of the floor alpha");
+  const EPS = 1e-9;
+  for (const [t, framesToDrive] of [[0, 0], [undefined, 3]]) {
+    const g = await boot(VIEW_W, VIEW_H, ["drawImage", "globalAlpha"]);
+    if (t === 0) {
+      g.frameAt(0);
+    } else {
+      for (let f = 0; f < framesToDrive; f++) g.tick(1, (f + 1) * FRAME_MS);
+    }
+    // Single rendered frame: the bitmap-draw ordinals are 1 background,
+    // GRAVEL_DRAWS gravel band tiles, then the CAUSTICS_DRAWS caustics
+    // grid (column-major i outer / j inner).
+    const di = g.state.events.filter((ev) => ev.kind === "drawImage");
+    const start = 1 + GRAVEL_DRAWS;
+    assert(di.length >= start + CAUSTICS_DRAWS,
+      `frame carried only ${di.length} bitmap draws — the caustics grid is incomplete`);
+    const tiles = di.slice(start, start + CAUSTICS_DRAWS);
+    // Recover the grid's scroll offset from the recorded columns: the
+    // i = 0 column sits at x = -off, the minimum recorded x.
+    const off = -Math.min(...tiles.map((ev) => ev.args[1]));
+    assert(Math.abs(off - (((g.q("FISH_TANK_WORLD.time") * CAUSTICS_TILE_DRIFT) % CAUSTICS_TILE_CELL) + CAUSTICS_TILE_CELL) % CAUSTICS_TILE_CELL) <= EPS,
+      `recovered tile offset ${off} disagrees with DRIFT x time — the recorded positions no longer define the phase`);
+    // Walk the raw event stream, tracking the context's current
+    // globalAlpha (the pass sets one per row): every caustics grid
+    // drawImage must carry the alpha that preceded it.
+    let alpha = 1;
+    const byRow = new Map(); // y -> { alpha, count }
+    g.state.events.forEach((ev, idx) => {
+      if (ev.kind === "globalAlpha") {
+        alpha = ev.args[0];
+        return;
+      }
+      if (ev.kind !== "drawImage") return;
+      const k = g.state.events.slice(0, idx + 1).filter((e) => e.kind === "drawImage").length - 1;
+      if (k < start || k >= start + CAUSTICS_DRAWS) return;
+      const y = ev.args[3];
+      const row = byRow.get(y) ?? { alpha, count: 0 };
+      assert(row.alpha === alpha, `row at y=${y} mixes two alphas (${row.alpha} and ${alpha})`);
+      row.count += 1;
+      byRow.set(y, row);
+    });
+    assert(byRow.size === CAUSTICS_ROWS,
+      `grid drew ${byRow.size} distinct rows, expected ${CAUSTICS_ROWS}`);
+    const rows = [...byRow.entries()].sort((a, b) => a[0] - b[0]);
+    let prevAlpha = -Infinity;
+    for (const [j, [y, row]] of rows.entries()) {
+      // The row's bottom edge relative to the tank: fy = 0 at the top,
+      // 1 at the floor (rows whose bottom edge is past the floor pin
+      // at the floor's alpha).
+      const fy = Math.min(1, (y + CAUSTICS_TILE_CELL) / VIEW_H);
+      const expected = CAUSTICS_TILE_ALPHA * (CAUSTICS_TILE_FALLOFF_MIN + CAUSTICS_TILE_FALLOFF_GAIN * fy * fy);
+      assert(row.count === CAUSTICS_COLS, `row ${j} at y=${y}: ${row.count} draws, expected the full ${CAUSTICS_COLS}-wide row`);
+      assert(Math.abs(row.alpha - expected) <= EPS,
+        `row ${j} (bottom fy=${fy}): alpha ${row.alpha} != CAUSTICS_TILE_ALPHA x (FALLOFF_MIN + FALLOFF_GAIN x fy^2) = ${expected}`);
+      assert(row.alpha >= prevAlpha - EPS, `rows deepen with y (row ${j} ${row.alpha} < row ${j - 1} ${prevAlpha})`);
+      prevAlpha = row.alpha;
+    }
+    // Behavioural extremes of the falloff: the top of the column is a
+    // STRICT discount, the floor row reaches the full named alpha.
+    assert(rows[0][1].alpha < CAUSTICS_TILE_ALPHA - EPS,
+      `top row alpha ${rows[0][1].alpha} must be strictly fainter than the floor alpha (${CAUSTICS_TILE_ALPHA})`);
+    assert(Math.abs(rows[rows.length - 1][1].alpha - CAUSTICS_TILE_ALPHA) <= EPS,
+      `floor row alpha ${rows[rows.length - 1][1].alpha} must reach CAUSTICS_TILE_ALPHA (${CAUSTICS_TILE_ALPHA})`);
+  }
+});
+
+check("AC4: the caustics-tile pass resets the context's globalAlpha — the pass's last recorded alpha before the next layer is 1", async () => {
+  const g = await boot(VIEW_W, VIEW_H, ["drawImage", "globalAlpha"]);
+  g.frameAt(0);
+  const evs = g.state.events;
+  const di = evs.filter((ev) => ev.kind === "drawImage");
+  const start = 1 + GRAVEL_DRAWS;
+  const lastTileIdx = evs.indexOf(di[start + CAUSTICS_DRAWS - 1]);
+  let resetSeen = false;
+  for (let i = lastTileIdx + 1; i < evs.length; i++) {
+    if (evs[i].kind === "globalAlpha") {
+      resetSeen = evs[i].args[0] === 1;
+      break;
+    }
+  }
+  assert(resetSeen, "after the caustics grid the pass must restore globalAlpha to 1 before the next layer");
 });
 
 check("AC4: gravel and top-decor parallax layers render every frame with their named draw counts, and the near layer drifts faster than the far layer", async () => {
