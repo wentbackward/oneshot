@@ -19,7 +19,7 @@ external assets or libraries):
 ## Distribution
 
 The repo root IS the deployable: `index.html`, `bricks.html`, `asteroids.html`,
-`fishtank.html` are exactly the files a host needs. `scripts/package-oneshot.sh`
+`fishtank.html` and the static `about.html` credits page are exactly the files a host needs. `scripts/package-oneshot.sh`
 bundles them into `dist/oneshot.zip` (folder `oneshot/`, python3 std-lib, byte-
 deterministic) for drop-in hosting — e.g. extract under a WordPress site and
 serve `/oneshot/index.html`. `dist/` is gitignored. The pack's contract is

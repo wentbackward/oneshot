@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>About One-Shot</title>
+<style>
+  /* ============ Retro arcade shell (matches the hub's palette) ============ */
+  :root {
+    --bg: #05070f;
+    --panel: #0b0f14;
+    --ink: #9fb4c7;
+    --dim: #5a6b7d;
+    --bright: #e8f2fb;
+    --accent-about: #fbbf24;
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: monospace;
+  }
+  /* Static CSS starfield — same trick as the hub: faint radial dots, no assets. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background-image:
+      radial-gradient(1px 1px at 25% 35%, rgba(159, 180, 199, 0.5), transparent 55%),
+      radial-gradient(1px 1px at 70% 15%, rgba(159, 180, 199, 0.35), transparent 55%),
+      radial-gradient(1.5px 1.5px at 45% 75%, rgba(159, 180, 199, 0.3), transparent 55%),
+      radial-gradient(1px 1px at 85% 60%, rgba(159, 180, 199, 0.45), transparent 55%);
+    background-size: 420px 420px, 560px 560px, 340px 340px, 480px 480px;
+    pointer-events: none;
+  }
+
+  /* ============ Back link (same pattern as the games) ============ */
+  .hub-back {
+    position: fixed;
+    top: 1rem;
+    right: 1rem;
+    z-index: 10;
+    padding: 0.35rem 0.7rem;
+    background: rgba(5, 7, 15, 0.75);
+    border: 1px solid #1c2430;
+    border-radius: 6px;
+    color: var(--dim);
+    text-decoration: none;
+    font-size: 0.68rem;
+    letter-spacing: 0.22em;
+  }
+  .hub-back:hover, .hub-back:focus-visible {
+    color: var(--bright);
+    border-color: var(--dim);
+    outline: none;
+  }
+
+  /* ============ Layout ============ */
+  .wrap {
+    position: relative;
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2.5rem;
+    padding: 3.5rem 1.25rem 4rem;
+    box-sizing: border-box;
+  }
+  .marquee { text-align: center; }
+  .marquee h1 {
+    margin: 0;
+    font-size: clamp(2rem, 6vw, 3.4rem);
+    letter-spacing: 0.42em;
+    text-indent: 0.42em;
+    color: var(--bright);
+    text-shadow: 0 0 18px rgba(251, 191, 36, 0.4), 0 0 2px rgba(232, 242, 251, 0.8);
+  }
+  .marquee .sub {
+    margin-top: 0.9rem;
+    font-size: 0.78rem;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: var(--dim);
+  }
+  .sheet {
+    width: min(68rem, 100%);
+  }
+  .block {
+    background: var(--panel);
+    border: 1px solid #1c2430;
+    border-radius: 10px;
+    padding: 1.5rem 1.5rem 1.4rem;
+    margin-bottom: 1.4rem;
+  }
+  .block:last-child { margin-bottom: 0; }
+  .label {
+    margin: 0 0 0.9rem;
+    font-size: 0.72rem;
+    font-weight: normal;
+    letter-spacing: 0.3em;
+    color: var(--accent-about);
+  }
+  .block p {
+    margin: 0 0 0.9rem;
+    font-size: 0.85rem;
+    line-height: 1.65;
+  }
+  .block p:last-child { margin-bottom: 0; }
+  .quote {
+    border-left: 2px solid var(--accent-about);
+    padding-left: 0.9rem;
+    color: var(--bright);
+  }
+
+  /* ============ Credits entries ============ */
+  .credit { margin-bottom: 1.3rem; }
+  .credit:last-child { margin-bottom: 0; }
+  .credit h3 {
+    margin: 0 0 0.5rem;
+    font-size: 0.92rem;
+    letter-spacing: 0.18em;
+    color: var(--bright);
+  }
+  .credit .file {
+    margin-left: 0.7rem;
+    font-size: 0.7rem;
+    letter-spacing: 0.1em;
+    color: var(--dim);
+  }
+  .credit ul {
+    margin: 0;
+    padding: 0 0 0 1.1rem;
+    font-size: 0.82rem;
+    line-height: 1.6;
+  }
+  .credit li { margin: 0.4rem 0; }
+  .credit b { color: var(--bright); font-weight: normal; }
+
+  .note {
+    font-size: 0.78rem;
+    line-height: 1.6;
+    color: var(--dim);
+  }
+
+  /* ============ Footer ============ */
+  .footer {
+    text-align: center;
+    font-size: 0.68rem;
+    letter-spacing: 0.22em;
+    color: var(--dim);
+  }
+</style>
+</head>
+<body>
+  <a class="hub-back" href="index.html">&larr; ONE-SHOT</a>
+
+  <div class="wrap">
+    <header class="marquee">
+      <h1>ONE-SHOT</h1>
+      <div class="sub">about &middot; purpose &amp; credits</div>
+    </header>
+
+    <main class="sheet">
+      <!-- ============================ PURPOSE ============================ -->
+      <section class="block" aria-labelledby="purpose-label">
+        <h2 class="label" id="purpose-label">PURPOSE</h2>
+        <p>One-Shot is a dark factory: an autonomous AI dev loop turns a
+        non-technical product owner&rsquo;s plain language into working
+        software. The owner describes outcomes and steers by filing
+        feedback; the loop does the rest &mdash; tickets, implementation in
+        isolated worktrees, independent code review, batched regression
+        gates, ordered squash merges, deploy. Every product on this hub
+        is the loop&rsquo;s own output.</p>
+        <p class="quote">&ldquo;Demonstrates an autonomous AI dev loop
+        building real applications end-to-end: open source software,
+        open-weight models, commodity hardware, non-technical product
+        owner.&rdquo; There is no SaaS dependency in the build, the
+        review, or the deploy path.</p>
+      </section>
+
+      <!-- ============================ CREDITS ============================ -->
+      <section class="block" aria-labelledby="credits-label">
+        <h2 class="label" id="credits-label">MODEL &amp; ASSET CREDITS</h2>
+
+        <div class="credit">
+          <h3>BRICK BREAKER<span class="file">bricks.html</span></h3>
+          <ul>
+            <li><b>Minimal &amp; neon backgrounds, brick and paddle
+            textures</b> &mdash; FLUX.2 [klein] 4B image model,
+            Black Forest Labs &mdash; Apache-2.0; with a pixel-art LoRA
+            by Limbicnation &mdash; Apache-2.0, trained on CC0 data.</li>
+            <li><b>Classic background</b> &mdash; Z-Image Turbo,
+            Tongyi-MAI &mdash; Apache-2.0.</li>
+            <li><b>Ball, ball trail, debris and power-up icons</b>
+            &mdash; hand-drawn pixel grids made in-repo by the dev loop
+            (asset-forge) &mdash; project work, dedicated CC0-1.0.</li>
+          </ul>
+        </div>
+
+        <div class="credit">
+          <h3>FISH TANK<span class="file">fishtank.html</span></h3>
+          <ul>
+            <li><b>Tank backdrop</b> &mdash; Qwen-Image-2512, Alibaba
+            &mdash; Apache-2.0.</li>
+            <li><b>Caustics and gravel tiles</b> &mdash; Z-Image Turbo,
+            Tongyi-MAI &mdash; Apache-2.0.</li>
+            <li><b>Fish, kelp, pebbles and bubbles</b> &mdash;
+            Ming-Image 0.1 Design, inclusionAI &mdash; MIT.</li>
+          </ul>
+        </div>
+
+        <div class="credit">
+          <h3>ASTEROIDS<span class="file">asteroids.html</span></h3>
+          <ul>
+            <li><b>Entirely procedural</b> &mdash; all graphics are
+            canvas vector paths and all audio is synthesized Web Audio.
+            No third-party art or models.</li>
+          </ul>
+        </div>
+
+        <div class="credit">
+          <h3>THE LOOP ITSELF</h3>
+          <ul>
+            <li>Every agent role in this factory runs on open-weight
+            models and open source software on commodity hardware.
+            Image generation goes through asset-forge, a CLI that lives
+            in this repo; per-asset provenance (seed, generation size,
+            hash) is recorded in <span class="file">assets/&lt;game&gt;/manifest.json</span>
+            and <span class="file">LICENSE.txt</span>.</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- =========================== PENDING ============================= -->
+      <section class="block" aria-labelledby="pending-label">
+        <h2 class="label" id="pending-label">UNDER HUMAN REVIEW</h2>
+        <p class="note">Options generated by MiniMax-H3-Image (MiniMax
+        Community License) for a new fish-tank backdrop are staged in
+        HITL/fishtank-bg and have not been adopted into any shipped
+        product. If one is adopted, this page carries its attribution
+        and license terms &mdash; including the in-product attribution
+        the Community License requires &mdash; instead of per-game
+        footer lines.</p>
+      </section>
+
+      <!-- ========================== LICENCES ============================= -->
+      <section class="block" aria-labelledby="licences-label">
+        <h2 class="label" id="licences-label">LICENCES IN THIS REPO</h2>
+        <p class="note">Shipped image assets are published under
+        Apache-2.0, MIT or CC0-1.0; Asteroids and this page carry no
+        third-party assets at all. Where a license requires
+        attribution, this page is it.</p>
+      </section>
+    </main>
+
+    <footer class="footer">
+      every title on this hub is one self-contained .html &mdash; no build, no dependencies
+    </footer>
+  </div>
+</body>
+</html>
