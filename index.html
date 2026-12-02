@@ -151,10 +151,23 @@
     color: #fbbf24;
     animation: blink 1.2s steps(2, start) infinite;
   }
+  a.about {
+    color: var(--dim);
+    text-decoration: none;
+    transition: color 120ms ease;
+  }
+  a.about:hover, a.about:focus-visible {
+    color: #e8f2fb;
+    outline: none;
+  }
+  a.about .go {
+    color: #fbbf24;
+  }
   @keyframes blink { to { visibility: hidden; } }
   @media (prefers-reduced-motion: reduce) {
     .coin { animation: none; }
     a.card { transition: none; }
+    a.about { transition: none; }
   }
 </style>
 </head>
@@ -187,6 +200,7 @@
     </nav>
 
     <footer class="footer">
+      <a class="about" href="about.html">ABOUT ONE-SHOT &middot; CREDITS <span class="go">&#9658;</span></a><br>
       <span class="coin">&#9679; INSERT COIN &#9679;</span><br>
       every title is one self-contained .html &mdash; no build, no dependencies
     </footer>
