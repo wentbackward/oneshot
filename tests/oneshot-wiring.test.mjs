@@ -60,7 +60,7 @@ const workflow = read(".github/workflows/deploy.yml");
 const hub = read("index.html");
 
 // ================================================================
-// 1. Dockerfile: one COPY line, all four root files
+// 1. Dockerfile: one COPY line, all five root files
 // ================================================================
 check("dockerfile: the single /srv/ COPY instruction ships all five root artifacts", () => {
   const srvCopies = dockerfile.match(/^COPY.*\/srv\/\s*$/gm) || [];
@@ -91,7 +91,7 @@ check("gate: the hub check links all three games in index.html", () => {
 });
 
 // ================================================================
-// 3. Packager: FILES is exactly the four root artifacts
+// 3. Packager: FILES is exactly the five root artifacts
 // ================================================================
 check("packager: the FILES array is exactly the five root artifacts", () => {
   const m = /FILES=\(([^)]*)\)/.exec(packager);
