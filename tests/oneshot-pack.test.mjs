@@ -137,7 +137,7 @@ check("about: states the project purpose and credits the shipped models with the
   const models = [
     "FLUX.2",           // bricks: minimal/neon backgrounds + brick/paddle textures
     "Z-Image",          // bricks classic background; fishtank caustics + gravel
-    "Qwen-Image-2512",  // fishtank backdrop
+    "MiniMax-H3",       // fishtank backdrop (caustic/surface-free set, seed 55)
     "Ming-Image",       // fishtank flora, fauna and pebbles
   ];
   for (const model of models) {

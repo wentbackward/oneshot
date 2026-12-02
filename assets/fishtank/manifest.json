@@ -20,15 +20,15 @@
       "name": "bg",
       "file": "bg.png",
       "width": 960,
-      "height": 600,
+      "height": 592,
       "frames": 1,
       "frameWidth": 960,
-      "frameHeight": 600,
+      "frameHeight": 592,
       "alpha": "opaque",
       "tiling": false,
       "category": "background",
       "placeholder": false,
-      "license": "Apache-2.0 (Qwen-Image-2512, Alibaba)",
+      "license": "MiniMax Community License (MiniMax-H3-Image, MiniMax)",
       "set": "default"
     },
     {

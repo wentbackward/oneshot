@@ -58,7 +58,7 @@ import { drawKelp, drawRocks } from "./scenery.ts";
 import { ANGEL_HUE_OFFSET, drawPredator, drawTetras } from "./tetras.ts";
 import { drawBackdrop, drawSurfaceRipples } from "./water.ts";
 import { lightPhaseAt } from "./lighting.ts";
-import { drawCausticShafts, CAUSTICS_TILE_ALPHA, CAUSTICS_TILE_CELL, CAUSTICS_TILE_DRIFT } from "./caustics.ts";
+import { drawCausticShafts, CAUSTICS_TILE_ALPHA, CAUSTICS_TILE_FALLOFF_GAIN, CAUSTICS_TILE_FALLOFF_MIN, CAUSTICS_TILE_CELL, CAUSTICS_TILE_DRIFT } from "./caustics.ts";
 import { BubbleColumn } from "./bubbles.ts";
 import { Substrate } from "./substrate.ts";
 import { Habitat } from "./habitat.ts";
@@ -229,7 +229,12 @@ export class Renderer {
    *  that scrolls diagonally at CAUSTICS_TILE_DRIFT px of sim
    *  time: the grid is anchored at 0 and one row/column oversized,
    *  so every viewport pixel stays covered at every offset
-   *  (seamless drift, no pop). Flat drawImage rectangles, no
+   *  (seamless drift, no pop), and the pass sets ONE globalAlpha
+   *  PER ROW — the floor falloff CAUSTICS_TILE_ALPHA x (FALLOFF_MIN +
+   *  FALLOFF_GAIN x fy^2), fy the row's normalised vertical position
+   *  from its drawn bottom edge (0 top, 1 floor, pinned at the
+   *  floor): faint up the column, strongest on the sand (ticket
+   *  #159). Flat drawImage rectangles, no
    *  transforms — the same overlay discipline as the background/
    *  gravel passes; the active phase's table supplies the tint.
    */
@@ -240,9 +245,14 @@ export class Renderer {
     const off = (((t * CAUSTICS_TILE_DRIFT) % cell) + cell) % cell;
     const cols = Math.floor(width / cell) + 2;
     const rows = Math.floor(height / cell) + 2;
-    ctx.globalAlpha = CAUSTICS_TILE_ALPHA;
-    for (let i = 0; i < cols; i += 1) {
-      for (let j = 0; j < rows; j += 1) {
+    // Row-major: one globalAlpha per row (the floor falloff), then
+    // the row's full width of cells.
+    for (let j = 0; j < rows; j += 1) {
+      // The row's bottom edge relative to the tank (a degenerate
+      // zero-height canvas keeps fy = 1: nothing is visible there).
+      const fy = height > 0 ? Math.min(1, ((j + 1) * cell - off) / height) : 1;
+      ctx.globalAlpha = CAUSTICS_TILE_ALPHA * (CAUSTICS_TILE_FALLOFF_MIN + CAUSTICS_TILE_FALLOFF_GAIN * fy * fy);
+      for (let i = 0; i < cols; i += 1) {
         ctx.drawImage(tex, i * cell - off, j * cell - off, cell, cell);
       }
     }

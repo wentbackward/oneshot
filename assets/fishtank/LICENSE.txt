@@ -8,7 +8,7 @@ Final (non-placeholder) art arriving via docs/ASSET-SOURCING.md
 adds one attribution line per asset below, mirroring the
 `license` field of the manifest entry:
 
-- bg.png — Apache-2.0 (Qwen-Image-2512, Alibaba); generated 2026-11-25, seed 216298011287216 (gen [1280, 832])
+- bg.png — MiniMax Community License (MiniMax-H3-Image, MiniMax); generated 2026-12-01, seed 55 (960×592 as shipped; staged as HITL/fishtank-bg-clean/clean-55.png — the caustic/surface-free v2 set, adopted per ticket #159; Community License terms: in-product attribution — see about.html — and US/EU/UK/KR territory restrictions)
 - caustics-tile.png — Apache-2.0 (Z-Image Turbo, Tongyi-MAI); generated 2026-11-25, seed 250724700054473 (gen [1024, 1024])
 - gravel-tile.png — Apache-2.0 (Z-Image Turbo, Tongyi-MAI); generated 2026-11-25, seed 40290104851425 (gen [1664, 640])
 - kelp-strip.png — MIT (Ming-Image 0.1 Design, inclusionAI); generated 2026-11-25, seed 240382694100880 (gen [896, 1152])
