@@ -820,7 +820,7 @@ check("AC4: the caustics-tile pass is FLOOR-CONCENTRATED — every row blends wi
     }
     // Single rendered frame: the bitmap-draw ordinals are 1 background,
     // GRAVEL_DRAWS gravel band tiles, then the CAUSTICS_DRAWS caustics
-    // grid (column-major i outer / j inner).
+    // grid (row-major j outer / i inner).
     const di = g.state.events.filter((ev) => ev.kind === "drawImage");
     const start = 1 + GRAVEL_DRAWS;
     assert(di.length >= start + CAUSTICS_DRAWS,
