@@ -6,7 +6,7 @@
 // agree with each other, and the deploy workflow must run the same
 // TypeScript/build contracts as the local dev-loop gate:
 //
-//   1. Dockerfile — the single COPY line ships all four root files.
+//   1. Dockerfile — the single COPY line ships all five root files.
 //   2. .devloop.json — the gate's Dockerfile grep pins the EXACT
 //      COPY line, and the hub gate check links all three games.
 //   3. scripts/package-oneshot.sh — the FILES array is exactly the
@@ -33,7 +33,7 @@ const read = (p) => readFileSync(path.join(root, p), "utf8");
 
 // Order is normative: it is the order the Dockerfile COPY line and
 // the gate grep both use.
-const ARTIFACTS = ["index.html", "bricks.html", "asteroids.html", "fishtank.html"];
+const ARTIFACTS = ["index.html", "bricks.html", "asteroids.html", "fishtank.html", "about.html"];
 const GAMES = ["bricks.html", "asteroids.html", "fishtank.html"];
 const COPY_LINE = `COPY ${ARTIFACTS.join(" ")} /srv/`;
 
@@ -62,7 +62,7 @@ const hub = read("index.html");
 // ================================================================
 // 1. Dockerfile: one COPY line, all four root files
 // ================================================================
-check("dockerfile: the single /srv/ COPY instruction ships all four root artifacts", () => {
+check("dockerfile: the single /srv/ COPY instruction ships all five root artifacts", () => {
   const srvCopies = dockerfile.match(/^COPY.*\/srv\/\s*$/gm) || [];
   assert(srvCopies.length === 1, `exactly one /srv/ COPY line expected, found ${srvCopies.length}`);
   assert(srvCopies[0].trim() === COPY_LINE,
@@ -93,7 +93,7 @@ check("gate: the hub check links all three games in index.html", () => {
 // ================================================================
 // 3. Packager: FILES is exactly the four root artifacts
 // ================================================================
-check("packager: the FILES array is exactly the four root artifacts", () => {
+check("packager: the FILES array is exactly the five root artifacts", () => {
   const m = /FILES=\(([^)]*)\)/.exec(packager);
   assert(m, "package-oneshot.sh must define a FILES=(...) array");
   const files = [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
@@ -158,6 +158,16 @@ check("docs: AGENTS.md distribution section lists fishtank.html among the root d
   const section = agents.slice(start, next === -1 ? undefined : next);
   assert(section.includes("`fishtank.html`"),
     "the distribution paragraph must list fishtank.html alongside the other root files");
+});
+
+check("docs: AGENTS.md distribution section lists about.html among the root deployables", () => {
+  const agents = read("AGENTS.md");
+  const start = agents.indexOf("## Distribution");
+  assert(start > -1, "AGENTS.md must keep its Distribution section");
+  const next = agents.indexOf("\n## ", start + 1);
+  const section = agents.slice(start, next === -1 ? undefined : next);
+  assert(section.includes("`about.html`"),
+    "the distribution paragraph must list about.html alongside the other root files");
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
