@@ -774,8 +774,10 @@ check("AC4: the caustics-tile grid is seamless-animated — its scroll phase adv
   assert(CAUSTICS_TILE_DRIFT > 0, "test setup: the tile must scroll");
   const EPS = 1e-9;
   const g = await boot(VIEW_W, VIEW_H, ["drawImage"]);
-  // Tile (1, 0) — the second column of the grid — sits at
-  // CAUSTICS_TILE_CELL - offset(t); the recorded x is the phase.
+  // The tile sitting at that fixed index of the row-major grid
+  // (index k = j x CAUSTICS_COLS + i): its recorded x is a whole
+  // multiple of the cell minus offset(t), so its per-gap delta
+  // IS the scroll phase: exactly -DRIFT x dt.
   const tileX = (slice) => slice.filter((ev) => ev.kind === "drawImage")
     [1 + GRAVEL_DRAWS + CAUSTICS_ROWS].args[1];
   const frames = [];
@@ -806,12 +808,15 @@ check("AC4: the caustics-tile pass is FLOOR-CONCENTRATED — every row blends wi
   assert(CAUSTICS_TILE_FALLOFF_MIN >= 0 && CAUSTICS_TILE_FALLOFF_MIN < 1,
     "test setup: the falloff's top-of-column factor must be a strict discount of the floor alpha");
   const EPS = 1e-9;
-  for (const [t, framesToDrive] of [[0, 0], [undefined, 3]]) {
+  for (const [t, framesToDrive] of [[0, 0], [undefined, 1]]) {
     const g = await boot(VIEW_W, VIEW_H, ["drawImage", "globalAlpha"]);
     if (t === 0) {
-      g.frameAt(0);
+      g.frameAt(0); // one frame at t = 0: the grid sits at offset 0
     } else {
-      for (let f = 0; f < framesToDrive; f++) g.tick(1, (f + 1) * FRAME_MS);
+      // One driven frame after boot: t has advanced a whole number of
+      // fixed steps, so the grid scrolls to a NON-ZERO offset and the
+      // row positions (hence the per-row alphas) shift with it.
+      g.tick(1, framesToDrive * FRAME_MS);
     }
     // Single rendered frame: the bitmap-draw ordinals are 1 background,
     // GRAVEL_DRAWS gravel band tiles, then the CAUSTICS_DRAWS caustics
@@ -839,7 +844,7 @@ check("AC4: the caustics-tile pass is FLOOR-CONCENTRATED — every row blends wi
       if (ev.kind !== "drawImage") return;
       const k = g.state.events.slice(0, idx + 1).filter((e) => e.kind === "drawImage").length - 1;
       if (k < start || k >= start + CAUSTICS_DRAWS) return;
-      const y = ev.args[3];
+      const y = ev.args[2];
       const row = byRow.get(y) ?? { alpha, count: 0 };
       assert(row.alpha === alpha, `row at y=${y} mixes two alphas (${row.alpha} and ${alpha})`);
       row.count += 1;
