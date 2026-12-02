@@ -4329,3 +4329,33 @@ stays synthesized Web Audio everywhere. The contract:
   Alternative: blocking minimax with `avoid_models` (rejected — the project
   owner wants it testable; reachability, not shipping, is what this ticket
   enables).
+
+## 2026-12-02 — Ticket #157: About Oneshot page (purpose + central model/asset credits)
+
+- **`about.html` is a strict static page whose only reference is the hub
+  back link.** The wiring/pack tests assert every `src=`/`href=` on the page
+  equals `index.html` (mirroring the gate idiom used for the games:
+  `grep -E '(src|href)=' <file> | grep -v 'href="index.html"'` → 0). This
+  makes the page immune to accidental asset/CDN drift, and the games are
+  already reachable from the hub, so game links are not needed. Alternative:
+  allow internal links to the games (rejected — the ticket mirrors the
+  single-inert-back-link contract the products carry, and the stricter
+  invariant costs nothing).
+- **Credits enumerate the shipped models only (FLUX.2 [klein] 4B,
+  Z-Image Turbo, Qwen-Image-2512, Ming-Image 0.1 Design, CC0 in-repo
+  pixel art), derived from `assets/*/manifest.json` + `LICENSE.txt`.
+  The staged MiniMax-H3 candidates appear only as “under human review, not
+  shipped” — attribution obligations start at adoption, and the page already
+  promises to carry them on adoption. Alternative: credit staged candidates
+  as if shipped (rejected — would misattribute unshipped assets and
+  overstate license usage).
+- **The `.devloop.json` gate pin and the wiring test moved together in this
+  change.** The wiring test byte-compares the gate’s Dockerfile grep with
+  the actual COPY line, so the pin could not be deferred to the
+  orchestrator without leaving the branch’s gate red; the ticket’s
+  “orchestrator keeps it in sync” note was satisfied inside this commit. The
+  hub gate check additionally gained the `href="about.html"` grep and a
+  new about-self-containment check, per AGENTS.md’s “extend the checks
+  list” guidance. Alternative: a separate gate commit (rejected — the two
+  files form one pinned contract; splitting them creates a red
+  intermediate).
