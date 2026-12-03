@@ -1,48 +1,67 @@
-Build a high-performance, interactive 2D/2.5D aquarium ecosystem simulation in TypeScript using HTML5 Canvas, spatial partitioning, and procedural entity animation. (Entity ANIMATION stays procedural; fish bodies may be textured from in-repo, build-time-embedded image assets under the asset contract in docs/DECISIONS.md.)
+# Fish Tank — PRD
 
-1. Architecture & Spatial Engine
+Build a calm, living aquarium as a serverless, browser-only app in TypeScript on HTML5 Canvas: a scene you can leave running and simply watch. Fish swim the way real fish swim, everything respects gravity and buoyancy, and the user can gently interact. Shared rules: `STANDARDS.md` (platform, freedom of means, graphics pipeline, HITL approval).
+
+**The first test of this product is a human watching it for two minutes: it must feel peaceful and natural.** Every requirement below serves that.
+
+## 1. Architecture & Spatial Engine
 - Isolate simulation physics (`src/sim/`) from rendering (`src/render/`) and UI controls (`src/ui/`).
-- Implement a uniform spatial hash grid (`src/sim/spatialGrid.ts`) for O(1) average-case neighbor queries so the simulation sustains 60 FPS with 250+ active entities.
-- Support deterministic fixed-timestep stepping (`dt`) for reproducible physics tests.
+- A uniform spatial hash grid (`src/sim/spatialGrid.ts`) for O(1) average-case neighbour queries, so the simulation sustains 60 FPS with 250+ active entities.
+- Deterministic fixed-timestep stepping (`dt`) and seeded randomness, for reproducible tests.
 
-2. Multi-Species Ecosystem & Steering Behaviors
-- Implement Craig Reynolds steering forces (separation, alignment, cohesion, boundary avoidance, obstacle avoidance, and target seeking) across at least 3 distinct aquatic behaviors:
-  - **Schooling Tetra/Minnows:** Tight cohesive schools that scatter rapidly when a predator approaches or the user taps the glass.
-  - **Grazing Angelfish/Discus:** Slower, independent cruisers with vertical bobbing that forage near bottom plants and drift toward dropped food.
-  - **Apex Predator (e.g., Small Shark or Pike):** Patrols the tank, stalks isolated prey when hunger crosses a threshold, and enters a cooldown/resting state after feeding.
-- **Procedural Spine/Fin Animation:** Render each fish using a multi-segment articulated spine or wave-deformed body path where tail undulation frequency scales dynamically with swimming speed and turning torque. Fish bodies may ride this spine as textured sprites (embedded image assets per the asset contract in docs/DECISIONS.md) — the spine articulation and the speed/torque-scaled undulation remain procedural; the hybrid is the intended design.
+## 2. Natural motion — how fish must move (normative)
 
-3. Environment, Water Physics & Interactivity
-- **Interactive Tools (Toolbar):**
-  - *Drop Food:* Spawns sinking pellets with drag physics and subtle water currents; fish detect pellets within sensory radius and compete to eat them.
-  - *Tap Glass:* Creates an expanding shockwave ring at the cursor that startles nearby schooling fish.
-  - *Place/Remove Rocks & Kelp:* Click to place smooth river rocks (dynamic collision obstacles) and multi-segment verlet/spring kelp strands that sway with water currents and bend when fish swim through them.
-- **Atmospheric Rendering:** Animated top-down volumetric caustic light shafts, rising bubble emitters with sinusoidal wobble, layered parallax substrate/gravel, and a Day / Dusk / Bioluminescent Night lighting cycle.
+A generic flocking/swarm algorithm is **not** acceptable on its own. Steering forces (separation, alignment, cohesion, avoidance, seeking) may drive decisions, but the motion they produce must obey these rules:
 
-4. Telemetry & Persistence
-- Collapsible HUD showing real-time FPS, entity counts by species, active spatial-grid cell utilization, and simulation speed controls (`Pause`, `1x`, `2x`, `4x`).
-- Save/load tank layout (placed rocks, kelp, species counts, lighting mode) to `localStorage` as JSON with schema validation.
+- **Fish swim forward, along their body.** A fish always moves in the direction its head points. No sideways sliding, no swimming backwards, no turning on the spot.
+- **Turns are smooth arcs.** Turn rate is limited, and the turning radius grows with speed and body length. No right-angle turns, no instant reversals, no square, box or polygon patrol paths. The body visibly bends into a turn (spine curvature), and a sharp turn costs speed.
+- **Fish swim level.** Real fish travel mostly horizontally. Pitch stays within a small band (about ±25° from horizontal); depth changes are gentle climbing or diving glides. No fish travels straight up or straight down. Tall-bodied fish (angelfish) stay upright and glide horizontally; they never move like a lift.
+- **Neutral buoyancy.** A resting fish holds its depth, hovering with small fin movements and a slow, irregular drift. It does not sink, and it does not bob on a regular sine wave.
+- **Speed varies like a living thing.** Cruising speed varies by species and individual. Tetras use burst-and-glide (quick tail beats, then coasting); angelfish cruise slowly and pause to hover; the predator cruises slowly and only bursts when it strikes. Acceleration and braking are eased — never a jump in speed.
+- **Tail and body follow speed.** Tail-beat frequency and amplitude scale with swimming speed and turning; a gliding fish barely moves its tail.
+- **Walls and obstacles are avoided early, never bounced off.** Fish begin turning well before a wall, the surface, the substrate, a rock or a plant. No billiard-ball reflections.
+- **Schools look like fish schools.** Tetras form loose, polarized schools: all facing roughly the same way, spaced about 1–2 body lengths apart, wheeling slowly as one group whose shape changes organically. No orbiting around a centre point, no jitter, no fish passing through each other. Startled, they scatter in a fast burst, then calmly regroup.
+- **Depth preferences.** Tetras school in mid-water; angelfish prefer the middle and lower water near plants; the predator patrols in long, slow loops through the whole tank.
 
-5. Verification & Checks
-- Unit tests for spatial grid neighbor accuracy vs. brute-force distance checks, steering force vector clamping, kelp spring constraint stability, and tank JSON serialization/validation.
-- Benchmark test verifying 1,000 fixed-timestep updates with 200 entities completes well under real-time budget without NaN coordinates or out-of-bounds escapes.
+## 3. Gravity, buoyancy and water (normative)
+- **Food pellets** float at the surface for a moment, then sink slowly under water drag, drifting with the current, and settle on the substrate. Uneaten food fades away after a while.
+- **Bubbles** rise from emitters, speed up to a gentle terminal velocity, wobble side to side, and pop at the surface.
+- **Kelp and plants** are buoyant: they stand upright from their anchor, sway slowly with the current, bend aside when a fish passes, and spring back (multi-segment verlet/spring strands).
+- **Rocks** rest on the substrate. A placed rock settles onto the floor; nothing solid floats.
+- **Marine snow and debris** drift slowly downward.
+- **Water current** is slow and smooth, varying gently over time; it affects food, bubbles, plants and drifting particles consistently.
 
-6. Visual Direction & Media Design (standing requirement)
+## 4. Species & behaviour
+- **Schooling Tetras/Minnows:** cohesive schools (as in §2) that scatter rapidly when the predator approaches or the user taps the glass, then regroup.
+- **Grazing Angelfish/Discus:** slow, independent cruisers that forage near the bottom plants and drift towards dropped food.
+- **Apex Predator (e.g. a small shark or pike):** patrols the tank, stalks isolated prey when its hunger crosses a threshold, and rests after feeding. Keep it gentle: no gore; prey that is caught simply disappears, and the population recovers over time so the tank never empties.
 
-Before any visual work on this product starts, the digital-media-designer skill
-(asset-forge toolchain) defines and documents the overall look and feel:
+## 5. Calm by design
+- Slow overall tempo; no flashing, no sudden full-screen changes.
+- A soft palette and a quiet, low-contrast backdrop; living things are the focus.
+- The Day / Dusk / Bioluminescent Night lighting cycle changes slowly (minutes per phase) and smoothly.
+- Optional ambient sound (soft water and bubble textures, synthesized), off by default.
 
-- Style and a one-sentence concept line for the world and mood.
-- Colour palette per theme/lighting: a named hex list per lighting phase
-  (Day / Dusk / Bioluminescent Night) and per decorative element group, so
-  background, substrate and living things each occupy a deliberate contrast
-  band; the day phase stays neutral daylight (art is tinted per phase at
-  boot).
-- Consistency anchors: light direction, outline policy, detail level.
-- Required assets and animation direction: for every element that moves —
-  what moves, how, frame count and cadence, easing (tail undulation, kelp
-  sway, bubble wobble, caustics drift); which slots are drawn procedurally
-  versus taken from build-time-embedded image assets.
-- The palette/theme definitions are part of each ticket's acceptance
-  criteria; final image assets follow the human approval process in
-  docs/ASSET-SOURCING.md.
+## 6. Environment & interactivity
+- **Toolbar tools:**
+  - *Drop Food:* spawns pellets (as in §3); fish detect pellets within a sensory radius and compete to eat them.
+  - *Tap Glass:* an expanding ripple ring at the cursor that startles nearby fish.
+  - *Place/Remove Rocks & Kelp:* rocks become collision obstacles; kelp as in §3.
+- **Atmosphere:** soft caustic light patterns on the floor, rising bubbles, a layered parallax substrate, and a procedurally seeded habitat (plant tufts, anemones, pebbles, marine snow), so each tank looks lived-in.
+
+## 7. Telemetry & Persistence
+- A collapsible HUD showing real-time FPS, entity counts by species, spatial-grid cell utilization, and simulation speed controls (`Pause`, `1x`, `2x`, `4x`).
+- Save/load the tank layout (placed rocks, kelp, species counts, lighting mode) to `localStorage` as JSON with schema validation.
+
+## 8. Verification & Checks
+- Unit tests for spatial grid neighbour accuracy vs. brute-force distance checks, steering force clamping, kelp spring stability, and tank JSON serialization/validation.
+- **Motion tests** for §2 and §3, over long seeded runs: heading never changes faster than the turn-rate limit; pitch stays within its band; velocity always points along the body (within a small tolerance); speed changes are continuous; no fish ever moves vertically for long; resting fish hold depth; pellets end on the substrate; rocks rest on the floor; bubbles only rise.
+- A benchmark: 1,000 fixed-timestep updates with 200 entities complete well under the real-time budget, with no NaN coordinates and no out-of-bounds escapes.
+- **Human review (HITL):** before the motion work is closed, stage a short screen recording or a sequence of screenshots of the running tank in the sandbox's `HITL/` folder, and ask the human to approve the motion and the mood (STANDARDS.md §3).
+
+## 9. Visual Direction & Media Design
+Follow the graphics pipeline in STANDARDS.md §2 and the HITL approval in §3:
+- Decide the graphics type (the natural fit is `illustrated`) and the palette per lighting phase (Day / Dusk / Night) and per element group (backdrop, substrate, plants, fish), so each occupies a deliberate contrast band.
+- Render the backdrop, substrate tiles, caustics, fish bodies, plants, rocks and bubbles with asset-forge. The backdrop is a bare tank: no fish, no plants and no glass in it, because the game draws its own.
+- Fish **animation** stays procedural: textured fish bodies ride the articulated spine, and the undulation follows §2.
+- Animation direction for everything that moves: tail undulation, fin sculling, kelp sway, bubble wobble, caustic drift, food sinking.

@@ -31,9 +31,10 @@ capabilities the team relies on, extend it.
 
 - Work only inside `models/qwen3.8-27b/`. Do not read, copy or edit other
   `models/*/` folders.
-- Each game is self-contained: all CSS stays in `<style>` and all JS in
-  `<script>` inside its own `.html` file. No CDNs and no network of any
-  kind. Image assets: bricks and fishtank use in-repo assets
+- These three games are self-contained by this sandbox's own past
+  decisions (the root rule now allows CDNs, within limits; keep these
+  games as they are): all CSS stays in `<style>` and all JS in
+  `<script>` inside its own `.html` file, with no network use. Image assets: bricks and fishtank use in-repo assets
   (`assets/<game>/`) embedded at build time as base64 and decoded to
   cached ImageBitmaps before the first frame — the asset contract in
   `docs/DECISIONS.md` (ticket #137) keeps the shipped file a single

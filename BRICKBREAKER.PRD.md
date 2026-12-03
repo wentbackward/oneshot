@@ -1,73 +1,95 @@
-Here is a comprehensive Product Requirement Document (PRD) for a single-page HTML Arkanoid/Breakout clone.
+Product Requirement Document (PRD): Brick Breaker
 
-Product Requirement Document (PRD): Single-Page Brick Breaker
+Shared rules: `STANDARDS.md` (platform, freedom of means, graphics pipeline, HITL approval).
 
 
 1. Product Overview
 
-The goal is to build a classic, responsive, and fully playable Arkanoid-style brick-breaker game contained entirely within a single HTML5 file (combining HTML, CSS, and JavaScript). The game should require no external dependencies, libraries, or asset hosting. In-repo image assets that are embedded into the single file at build time (base64 payloads — no network, no hosting; see the asset contract in docs/DECISIONS.md) satisfy this constraint.
+The goal is to build a classic, responsive, and fully playable Arkanoid-style brick-breaker game as a serverless, browser-only app. It has three play modes, a rich library of hand-designed levels, falling power-ups, selectable visual themes, and local high scores.
 
 2. Core Game Loop & Mechanics
 
 • The Paddle: Positioned at the bottom of the screen. Moves left and right via mouse/touch or keyboard inputs.
-• The Ball: Spawns on the paddle. Launches upward on click/tap and bounces off walls, the paddle, and bricks.
-• The Bricks: Arranged in a grid at the top of the screen. Standard bricks destroy in one hit. Different colors represent different point values or durability.
+• The Ball: Spawns on the paddle. Launches upward on click/tap, Space or Enter, in a slightly randomised direction, and bounces off walls, the paddle, and bricks.
+• The Bricks: Arranged in a grid at the top of the screen. Brick types:
+	• Durability tiers: 1-hit, 2-hit and 3-hit bricks, each with its own colour and point value. A damaged brick shows visible wear (darker shade and a crack per hit taken) and a non-lethal hit plays a short "chip" sound.
+	• Fixed (unbreakable) bricks: deflect the ball, never break, score nothing, and do not count towards clearing the level.
 • Win/Loss:
 	• Win: Destroy all breakable bricks on the screen.
 	• Loss: Allow the ball to fall below the bottom edge of the screen when out of lives.
 
 3. UI/UX & Layout Structure
 
-The interface must fit cleanly on a single screen without scrolling, utilizing a clean "retro arcade" theme.
+The interface must fit cleanly on a single screen without scrolling, on short viewports too, utilizing a clean "retro arcade" theme. The stage keeps its aspect ratio and grows to fill the viewport.
 
 Section	Component	Functionality
-Top Bar	HUD (Heads-Up Display)	Displays Score, Current Level, High Score, and Remaining Lives (represented by small paddle icons or hearts).
+Top Bar	HUD (Heads-Up Display)	Displays Score, Current Level, High Score, and Remaining Lives (represented by small paddle icons or hearts), plus active timed power-ups.
 Center	Game Canvas	The active <canvas> playground where physics, collision detection, and gameplay happen.
 Overlay	Screens (Start / Pause / Game Over)	Absolute-positioned HTML overlays for game states, featuring CTA buttons (e.g., "Start Game", "Try Again").
 
+The start screen holds every pre-run setting, each persisted in browser storage: play mode, difficulty, theme, ball speed, sound (mute + volume), fast-forward strength. It also shows a legend of every power-up capsule and the top-five leaderboard.
 
 4. Feature Requirements & Specifications
 
 
-🎮 Gameplay Mechanics
+🎮 Play Modes
 
-• Ball-Paddle Physics: The ball's bounce angle must change dynamically based on where it hits the paddle (e.g., hitting the far left edge sends the ball sharp left).
-• Progression: Winning a level immediately clears the board and spawns a faster, more challenging brick layout.
-• Power-Ups (Dropped from destroyed bricks):
+• Classic: landscape arena (e.g. 960×600). The standard power-up set and drop rate.
+• Exciting: the classic arena with about twice the capsule drop rate and three extra, explosive capsules (see Power-Ups).
+• Alleyway: a portrait arena (e.g. 480×800) for tall screens and phones, with its own portrait level set — tall corridors and vertical structures, not squeezed landscape walls.
+
+🧱 Levels — a data-driven level library
+
+• Minimum 25 distinct levels for the landscape arena and 25 for the portrait (Alleyway) arena. Levels are not random; each is designed.
+• Levels are data, not code: define a level data model (e.g. a JSON-like table) that holds per level at least an id, a name, the brick grid (one character or code per cell: empty, each durability tier, fixed) and optional per-level modifiers (e.g. ball speed factor, capsule drop factor). Adding a level means adding data only.
+• Levels progress from easy to hard: denser walls, more multi-hit and fixed bricks, shapes that need angled shots (gates, tunnels, overhangs, pockets behind fixed walls). Show the level name on the level banner.
+• After the last level, the sequence repeats at a higher speed.
+• Tests validate the whole library: every level has at least one breakable brick, every grid has the right size, and no breakable brick is sealed off completely by fixed bricks.
+
+⚙️ Difficulty
+
+• Easy / Normal / Hard presets: easier means slower serve, wider paddle and more capsules; harder means faster, narrower and fewer.
+• A ball-speed slider (50–150 %, 5 % steps, a notch at 100 %, live readout, double-click resets) scales ball speed, capsule fall speed and keyboard paddle speed.
+• Settings are snapshotted when a run starts; changes during a run apply to the next run.
+
+🎯 Gameplay Mechanics
+
+• Ball-Paddle Physics: The ball's bounce angle must change dynamically based on where it hits the paddle (e.g., hitting the far left edge sends the ball sharp left). Bricks sit far enough from the side walls that every column is reachable by an angled shot.
+• Progression: Winning a level immediately clears the board and spawns the next, more challenging brick layout.
+• Power-Ups (capsules dropped from destroyed bricks; timed effects last long enough to matter, around 10–12 s, and show their remaining time):
 	• Expand Paddle: Temporarily increases paddle width.
 	• Extra Ball: Spawns a second ball into active play.
 	• Sticky Paddle: The ball catches on the paddle and waits for user click to launch again.
+	• Extra Life: Restores one life.
+	• Score Multiplier: Brick points ×2 for a time.
+	• Exciting mode only: Invulnerable Ball (smashes straight through breakable bricks, with a glow), Multiball ×10 (every ball fans out into ten), Blast Radius (brick hits detonate and damage nearby bricks).
+
+⏩ Time Warp
+
+• Holding the right mouse button fast-forwards the game (strength 1.5× / 2× / 3×, chosen on the start screen; off is an option). Releasing returns to normal speed.
 
 ⌨️ Control Schemes
 
-• Desktop: Left/Right Arrow keys or A/D keys. Smooth tracking via Mouse cursor movement across the canvas footprint.
+• Desktop: Left/Right Arrow keys or A/D keys. Smooth tracking via Mouse cursor movement across the canvas footprint. Space or Enter launches. Escape or P pauses and resumes. F toggles native full screen (a button too).
 • Mobile / Touch: Direct drag-and-drop touch tracking anywhere along the horizontal axis of the screen.
+• Testing aid: secret keys skip to the next level (Shift+L) or the previous one (Shift+K).
 
 💾 Audio & Data Persistence
 
-• Synthesized Audio: All sound effects (ball hit, brick break, power-up catch, game over) must use the native browser Web Audio API (generating square/sine waves) to avoid external audio file dependencies.
-• Local Storage: High score must persist in the browser's localStorage so it remains intact upon refreshing the page.
+• Synthesized Audio: All sound effects (ball hit, wall bounce, brick break, brick chip, power-up catch, game over) must use the native browser Web Audio API (generating square/sine waves) to avoid external audio file dependencies. Sound can be muted and its volume set.
+• Local Storage: High score and a local top-five leaderboard persist in the browser's localStorage so they remain intact upon refreshing the page. A button resets them. Corrupt stored values fall back to safe defaults.
 
 5. Technical Constraints
 
-• Single File Boundary: All CSS styling and JavaScript logic must live inside <style> and <script> tags within one index.html file.
-• Performance: Pure vanilla JavaScript rendering on a 2d Canvas context, hitting a stable 60 FPS using requestAnimationFrame.
+• Platform: a serverless, browser-only app (one file or several — see STANDARDS.md).
+• Performance: rendering on a 2D Canvas context, hitting a stable 60 FPS using requestAnimationFrame; no allocation churn in the game loop (pool balls, capsules and particles).
 • Responsive Scaling: The canvas element must scale dynamically to fit mobile viewports and desktop resolutions seamlessly.
 
-6. Visual Direction & Media Design (standing requirement)
+6. Visual Direction & Media Design
 
-Before any visual work on this product starts, the digital-media-designer skill
-(asset-forge toolchain) defines and documents the overall look and feel:
+Follow the graphics pipeline in STANDARDS.md §2 and the HITL approval in §3:
 
-- Style and a one-sentence concept line for the world and mood.
-- Colour palette per theme: a named hex list per selectable theme (pixel art:
-  8-32 colours, the spec's `palette`; every pixel asset snaps to it). The
-  Classic, Neon and Minimal themes each carry their own palette and their own
-  generated asset set; gameplay pieces pop, backgrounds recede.
-- Consistency anchors: light direction, outline policy, detail level.
-- Required assets and animation direction: for every element that moves —
-  what moves, how, frame count and cadence, easing; slots too small for
-  diffusion (roughly 16 px and below) are hand-drawn with `forge draw`.
-- The palette/theme definitions are part of each ticket's acceptance
-  criteria; final image assets follow the human approval process in
-  docs/ASSET-SOURCING.md.
+• Decide the graphics type (pixel or illustrated) and one palette per theme before any visual work.
+• Three selectable themes — Classic, Neon and Minimal — each with its own palette and its own asset set rendered by asset-forge: background, paddle, ball and ball trail, brick skins per tier, debris, and capsule icons. The choice persists.
+• Gameplay pieces pop, backgrounds recede. Animation direction for everything that moves (ball trail, brick wear and break debris, capsule fall, paddle expand).
+• The human approves the look and the final assets before adoption.

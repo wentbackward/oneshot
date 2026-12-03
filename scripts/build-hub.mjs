@@ -7,13 +7,21 @@
 // the card title links to). A product's label is its <title>.
 //
 // model.json: { "name": "...", "slug": "<folder name>", "notes": "...",
-//               "accent": "#rrggbb" (optional) }
+//               "accent": "#rrggbb" (optional),
+//               "ship": ["app-folder/", ...] (optional) }
+//
+// "ship" lists sandbox folders that deploy whole (multi-file apps). Every
+// file in them ships; a shipped folder with an index.html is also listed
+// on the card as a product.
+//
+// --list-shipped prints every shipped path (repo-relative), one per line;
+// scripts/package-oneshot.sh uses it, so the picker and the package agree.
 //
 // The output is static HTML + CSS, no JS (the hub gate forbids <script>).
 //
 // Usage:  node scripts/build-hub.mjs           # write index.html
 //         node scripts/build-hub.mjs --check   # exit 1 if index.html is stale
-import { readFileSync, writeFileSync, readdirSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -27,6 +35,31 @@ const esc = (s) =>
   String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 // ============ Discovery ============
+// Every file under dir (recursively, dotfiles skipped), relative to dir, sorted.
+function walk(dir, prefix = "") {
+  const out = [];
+  for (const name of readdirSync(dir).sort()) {
+    if (name.startsWith(".")) continue;
+    const full = path.join(dir, name);
+    if (statSync(full).isDirectory()) out.push(...walk(full, `${prefix}${name}/`));
+    else out.push(prefix + name);
+  }
+  return out;
+}
+
+function shipFolders(slug, meta, dir) {
+  const ship = meta.ship ?? [];
+  if (!Array.isArray(ship)) throw new Error(`models/${slug}/model.json: "ship" must be an array of folders`);
+  return ship.map((raw) => {
+    const folder = String(raw).replace(/\/+$/, "");
+    if (!folder || folder.startsWith("/") || folder.split("/").some((part) => part === ".." || part === "." || part === ""))
+      throw new Error(`models/${slug}/model.json: ship entry "${raw}" must be a plain relative folder`);
+    if (!existsSync(path.join(dir, folder)) || !statSync(path.join(dir, folder)).isDirectory())
+      throw new Error(`models/${slug}/model.json: ship folder "${raw}" does not exist`);
+    return folder;
+  });
+}
+
 function titleOf(file) {
   const m = /<title>([\s\S]*?)<\/title>/i.exec(readFileSync(file, "utf8"));
   return m ? m[1].trim() : null; // already HTML text: keep entities as written
@@ -42,10 +75,15 @@ export function loadModels() {
     if (meta.slug !== slug) throw new Error(`models/${slug}/model.json: slug "${meta.slug}" must equal the folder name`);
     if (!meta.name) throw new Error(`models/${slug}/model.json: "name" is required`);
     const dir = path.join(MODELS_DIR, slug);
-    const products = readdirSync(dir)
-      .filter((f) => f.endsWith(".html") && f !== "index.html")
-      .sort()
-      .map((f) => ({ file: f, title: titleOf(path.join(dir, f)) || esc(f) }));
+    const topHtml = readdirSync(dir).filter((f) => f.endsWith(".html")).sort();
+    const folders = shipFolders(slug, meta, dir);
+    const entries = [
+      ...topHtml.filter((f) => f !== "index.html"),
+      ...folders.filter((f) => existsSync(path.join(dir, f, "index.html"))).map((f) => `${f}/index.html`),
+    ];
+    const products = entries.map((f) => ({ file: f, title: titleOf(path.join(dir, f)) || esc(f) }));
+    const shipped = [...topHtml, ...folders.flatMap((f) => walk(path.join(dir, f), `${f}/`))]
+      .map((f) => `models/${slug}/${f}`);
     models.push({
       slug,
       name: meta.name,
@@ -53,6 +91,7 @@ export function loadModels() {
       accent: HEX.test(meta.accent || "") ? meta.accent : DEFAULT_ACCENT,
       hasHub: existsSync(path.join(dir, "index.html")),
       products,
+      shipped,
     });
   }
   return models;
@@ -67,7 +106,7 @@ function renderCard(m, i) {
     : `<h2>${esc(m.name)}</h2>`;
   const list = m.products.length
     ? `<ul class="builds">\n${m.products
-        .map((p) => `          <li><a href="${base}${encodeURI(p.file)}">${p.title} <span class="file">${esc(p.file)}</span></a></li>`)
+        .map((p) => `          <li><a href="${base}${p.file.split("/").map(encodeURIComponent).join("/")}">${p.title} <span class="file">${esc(p.file)}</span></a></li>`)
         .join("\n")}\n        </ul>`
     : `<p class="empty">no builds yet</p>`;
   return `      <section class="card" style="--accent: ${m.accent}" aria-label="${esc(m.name)}">
@@ -148,7 +187,7 @@ ${models.map(renderCard).join("\n")}
 
     <footer class="footer">
       <a href="about.html">ABOUT ONE-SHOT &middot; CREDITS <span class="go">&#9658;</span></a><br>
-      same PRDs, different local models &mdash; every title is one self-contained .html
+      same PRDs, different local models &mdash; compare what each one built
     </footer>
   </div>
 </body>
@@ -158,6 +197,10 @@ ${models.map(renderCard).join("\n")}
 
 // ============ Main ============
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (process.argv.includes("--list-shipped")) {
+    for (const f of ["index.html", "about.html", ...loadModels().flatMap((m) => m.shipped)]) console.log(f);
+    process.exit(0);
+  }
   const html = render(loadModels());
   if (process.argv.includes("--check")) {
     const current = existsSync(OUT) ? readFileSync(OUT, "utf8") : "";

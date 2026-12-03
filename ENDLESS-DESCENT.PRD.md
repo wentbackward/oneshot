@@ -1,3 +1,5 @@
+Shared rules: `STANDARDS.md` (platform, freedom of means, graphics pipeline, HITL approval).
+
 # Product Requirements Document: "The Endless Descent"
 
 **Status:** Revised MVP specification
@@ -69,14 +71,16 @@ Design philosophy:
 3. After its static assets load, gameplay requires no network service. The
    only optional network integration is the player-configured LLM narrator
    (§12).
-4. No external libraries, CDNs, remote fonts, images, or audio assets are
-   permitted at runtime. Visuals use emoji, CSS, and Canvas shapes; sound
-   uses Web Audio synthesis.
+4. Libraries (vendored or from a CDN) are allowed under the repo's
+   freedom-of-means rule. No remote fonts, images, or audio assets: visuals
+   use emoji, CSS, and Canvas shapes; sound uses Web Audio synthesis.
 5. Runtime catalogs and browser assets are checked-in deployable artifacts.
    Offline authoring/validation tools may produce them, but a player-facing
    build step is not required on the host.
-6. The hub, packaging manifest, Dockerfile, and gate tests must include the
-   complete `endless-descent/` application, not merely its HTML entry point.
+6. The complete `endless-descent/` application deploys, not merely its HTML
+   entry point: list `endless-descent/` under `"ship"` in the sandbox's
+   `model.json` (root `AGENTS.md`), and keep its gate tests in the sandbox's
+   `checks.json`.
 7. Generating one floor must take **< 100 ms at p95** over 1,000 seeded
    generation cases on the reference laptop: 4-core 8th-generation Intel
    Core i5 or equivalent, 8 GB RAM, 1280×720 viewport, current stable
@@ -1113,5 +1117,5 @@ skill (asset-forge toolchain) defines and documents the overall look and feel:
 - Required assets and animation direction: for every element that moves —
   what moves, how, frame count and cadence, easing.
 - The palette/theme definitions are part of each ticket's acceptance
-  criteria; final image assets follow docs/ASSET-SOURCING.md (where
-  applicable).
+  criteria; final image assets follow the graphics pipeline and the HITL
+  approval in `STANDARDS.md` §2–3.

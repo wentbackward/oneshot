@@ -28,7 +28,7 @@
 // python3 (std-lib zipfile), which the packager itself depends on.
 // Run: node tests/oneshot-pack.test.mjs
 // ================================================================
-import { readFileSync, existsSync, readdirSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -69,13 +69,22 @@ for i in sorted(zf.infolist(), key=lambda i: i.filename):
   });
 }
 
-// Every sandbox (a models/<slug>/ with a model.json) and its top-level .html files.
+// Every sandbox (a models/<slug>/ with a model.json), its top-level .html
+// files and the files of the folders its model.json "ship" array names.
+const walk = (dir, pre = "") => readdirSync(dir).sort().filter((n) => !n.startsWith(".")).flatMap((n) =>
+  statSync(path.join(dir, n)).isDirectory() ? walk(path.join(dir, n), `${pre}${n}/`) : [pre + n]);
 const SANDBOXES = readdirSync(path.join(root, "models"))
   .filter((slug) => existsSync(path.join(root, "models", slug, "model.json")))
   .sort()
   .map((slug) => {
-    const html = readdirSync(path.join(root, "models", slug)).filter((f) => f.endsWith(".html")).sort();
-    return { slug, html, products: html.filter((f) => f !== "index.html"), hasHub: html.includes("index.html") };
+    const dir = path.join(root, "models", slug);
+    const top = readdirSync(dir).filter((f) => f.endsWith(".html")).sort();
+    const ship = (JSON.parse(read(`models/${slug}/model.json`)).ship || []).map((f) => f.replace(/\/+$/, ""));
+    const shipFiles = ship.flatMap((f) => walk(path.join(dir, f), `${f}/`));
+    return { slug, html: [...top, ...shipFiles], products: [
+      ...top.filter((f) => f !== "index.html"),
+      ...ship.filter((f) => existsSync(path.join(dir, f, "index.html"))).map((f) => `${f}/index.html`),
+    ], hasHub: top.includes("index.html"), top };
   });
 const SHIPPED = ["index.html", "about.html",
   ...SANDBOXES.flatMap((s) => s.html.map((f) => `models/${s.slug}/${f}`))];
@@ -155,7 +164,7 @@ for (const sb of SANDBOXES.filter((x) => x.hasHub)) {
     assert(/href=["']\.\.\/\.\.\/index\.html["']/.test(read(`models/${sb.slug}/index.html`)),
       `models/${sb.slug}/index.html must link back to ../../index.html`);
   });
-  for (const game of sb.products) {
+  for (const game of sb.top.filter((f) => f !== "index.html")) {
     check(`models/${sb.slug}/${game}: links back to its hub with a relative index.html href`, () => {
       assert(/href=["']index\.html["']/.test(read(`models/${sb.slug}/${game}`)),
         `models/${sb.slug}/${game} must carry the back link to index.html`);
