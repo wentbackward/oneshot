@@ -11,22 +11,34 @@ The whole factory runs on **open source software, open-weight models, and
 commodity hardware**. There is no SaaS dependency in the build, the review,
 or the deploy path.
 
-## Products
+## Models and products
 
-Current output — each one a single self-contained `.html` (vanilla HTML5 +
-CSS + Canvas 2D + Web Audio, no CDNs, no network, no dependencies — open
-the file and it runs; asteroids is fully procedural, while bricks and
-fishtank carry in-repo, build-time-embedded placeholder art — the asset
-contract lives in `docs/DECISIONS.md`):
+The factory is a test bench for small / local open-weight models. The
+specs (`*.PRD.md` at the root) stay the same; each model builds them in
+its own sandbox folder, `models/<slug>/`. The hub (`index.html`) is a
+model picker: choose a model and see everything it has produced.
 
 **👉 https://oneshot.paulgresham.com/**
 
-| # | Product | File |
-|---|---------|------|
-| 01 | **Brick Breaker** — a brick-breaker with three play modes, eight timed powerups, persistent hi-score, full screen, and a hold-right-mouse time warp | [`bricks.html`](bricks.html) |
-| 02 | **Asteroids** — a vector asteroid shooter with splitting rocks, drone raids, waves, and a score attack | [`asteroids.html`](asteroids.html) |
-| 03 | **Fish Tank** — a living aquarium: caustic light shafts, drifting surface ripples, and endless rising bubbles on a fixed-step sim | [`fishtank.html`](fishtank.html) |
-| — | **Hub** — the index page linking the products | [`index.html`](index.html) |
+| Model | Sandbox | Products |
+|-------|---------|----------|
+| **Qwen3.8 27B** | [`models/qwen3.8-27b/`](models/qwen3.8-27b/) | Brick Breaker, Asteroids, Fish Tank |
+
+Each product is a single self-contained `.html` (vanilla HTML5 + CSS +
+Canvas 2D + Web Audio, no CDNs, no network — open the file and it runs).
+
+### Test a new model
+
+```bash
+scripts/new-model.sh gemma4-12b "Gemma 4 12B"   # create models/gemma4-12b/
+scripts/use-model.sh gemma4-12b                  # write ACTIVE_MODEL
+git add -A && git commit -m "chore: start the gemma4-12b sandbox"
+```
+
+Then point the dev loop at the model and give it a PRD. The root
+`AGENTS.md` tells every agent to work only in `models/$(cat ACTIVE_MODEL)/`.
+After the sandbox gains a product, run `node scripts/build-hub.mjs` to
+refresh the picker (the gate fails until you do).
 
 Every product ships with hermetic test suites that boot the real code in a
 `node:vm` sandbox, and every merge is gated by the full loop.
@@ -50,9 +62,10 @@ steers by filing feedback.
 
 ## Local development
 
-`node` runs the suites — no toolchain to install:
+Run every sandbox gate (each `models/<slug>/checks.json`) and the root suites:
 
 ```bash
+scripts/check-models.sh
 for f in tests/*.test.mjs; do node "$f"; done
 ```
 
@@ -61,16 +74,16 @@ retunable in the browser console while running.
 
 ## Packaging for static hosts
 
-The repo root is the deployable. `scripts/package-oneshot.sh` bundles the
-deliverables into `dist/oneshot.zip` (folder `oneshot/`, byte-deterministic)
-— drop it on any static host, e.g. a WordPress site, and serve
+`scripts/package-oneshot.sh` writes `dist/oneshot/` (the picker, `about.html`
+and each sandbox's `.html` files) and the same tree as `dist/oneshot.zip`
+(byte-deterministic). Drop it on any static host and serve
 `/oneshot/index.html`.
 
 ## Deployment (Docker + Caddy, same pattern as world-cal)
 
-`Dockerfile` is a single `caddy:latest` stage (no build step — the files ARE
-the artifacts) serving the products from `/srv`. Push to `main` →
-`.github/workflows/deploy.yml`: suite loop → build/push
+`Dockerfile` is a single `caddy:latest` stage serving `dist/oneshot/` from
+`/srv` (old root game URLs redirect to the Qwen3.8 27B sandbox). Push to
+`main` → `.github/workflows/deploy.yml`: gates → package → build/push
 `ghcr.io/wentbackward/oneshot:{latest,sha}` via the automatic
 `GITHUB_TOKEN` → SSH to the VPS → anonymous `docker pull` (public package,
 no token on the VPS) → `docker run --name oneshot --network infra_app-net`.

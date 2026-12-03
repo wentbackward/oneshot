@@ -431,14 +431,14 @@ check("tsc --noEmit (strict, src-scoped) exits 0", () => {
 });
 
 // ================================================================
-// Criterion: .devloop.json gate wiring — fishtank checks
+// Criterion: checks.json gate wiring — fishtank checks
 // present, with npm ci ordered before the fresh/typecheck checks
 // ================================================================
-check(".devloop.json pins the fishtank gate (size, doctype, canvas, rAF, self-containment, npm ci, --check, typecheck)", () => {
-  const cfg = JSON.parse(readFileSync(path.join(root, ".devloop.json"), "utf8"));
+check("checks.json pins the fishtank gate (size, doctype, canvas, rAF, self-containment, npm ci, --check, typecheck)", () => {
+  const cfg = JSON.parse(readFileSync(path.join(root, "checks.json"), "utf8"));
   const checks = Array.isArray(cfg.checks) ? cfg.checks : [];
   const ft = checks.filter((c) => c.includes("fishtank.html"));
-  assert(ft.length >= 4, `.devloop.json needs several fishtank.html checks, found ${ft.length}`);
+  assert(ft.length >= 4, `checks.json needs several fishtank.html checks, found ${ft.length}`);
   assert(ft.some((c) => /test -s fishtank\.html/.test(c)), "missing: test -s fishtank.html");
   assert(ft.some((c) => /<!doctype html>/i.test(c)), "missing: doctype check on fishtank.html");
   assert(ft.some((c) => /<canvas/.test(c)), "missing: <canvas check on fishtank.html");
@@ -454,7 +454,7 @@ check(".devloop.json pins the fishtank gate (size, doctype, canvas, rAF, self-co
   assert(tcIdx >= 0, "missing: npm run typecheck gate check");
   const ciIdx = checks.findIndex((c) => /^npm ci\b/.test(c.trim()));
   assert(ciIdx === 0,
-    `npm ci must be the FIRST .devloop.json check so a clean worktree installs the locked toolchain before any test/build/typecheck command, found at index ${ciIdx}`);
+    `npm ci must be the FIRST checks.json check so a clean worktree installs the locked toolchain before any test/build/typecheck command, found at index ${ciIdx}`);
   assert(ciIdx < buildIdx, "npm ci must run BEFORE the build-freshness check");
   assert(ciIdx < tcIdx, "npm ci must run BEFORE the typecheck");
   const loopIdx = checks.findIndex((c) => /for f in tests\/\*\.test\.mjs/.test(c));

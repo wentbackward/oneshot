@@ -1,0 +1,6 @@
+{
+  "name": "Qwen3.8 27B",
+  "slug": "qwen3.8-27b",
+  "notes": "First model in the factory. Built campaigns 1-3 (asteroids, brick breaker, fish tank).",
+  "accent": "#5cf2b0"
+}
