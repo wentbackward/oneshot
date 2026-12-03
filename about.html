@@ -172,7 +172,7 @@
         feedback; the loop does the rest &mdash; tickets, implementation in
         isolated worktrees, independent code review, batched regression
         gates, ordered squash merges, deploy. Every product on this hub
-        is the loop&rsquo;s own output, and the hub groups them by the
+        is the loop&rsquo;s own output, grouped on the hub by the
         small / local model that drove the loop.</p>
         <p class="quote">&ldquo;Demonstrates an autonomous AI dev loop
         building real applications end-to-end: open source software,
@@ -181,49 +181,33 @@
         review, or the deploy path.</p>
       </section>
 
+      <!-- ============================ MODELS ============================= -->
+      <section class="block" aria-labelledby="models-label">
+        <h2 class="label" id="models-label">HOW MODELS ARE TESTED</h2>
+        <p>Every model under test gets the same product specs and the same
+        tools. Each one works alone in its own sandbox and cannot reuse
+        another model&rsquo;s code. Pick a model on the hub to see
+        everything it has built, and compare the results side by side.</p>
+      </section>
+
       <!-- ============================ CREDITS ============================ -->
       <section class="block" aria-labelledby="credits-label">
-        <h2 class="label" id="credits-label">MODEL &amp; ASSET CREDITS</h2>
-        <p>The games below were built by the <b>Qwen3.8 27B</b> sandbox.
-        Other models build the same specs in their own sandboxes; pick
-        a model on the hub to compare.</p>
+        <h2 class="label" id="credits-label">SHARED TOOLS &amp; CREDITS</h2>
 
         <div class="credit">
-          <h3>BRICK BREAKER<span class="file">bricks.html</span></h3>
+          <h3>ASSET-FORGE<span class="file">image generation</span></h3>
           <ul>
-            <li><b>Brick and paddle textures across all sets, plus the
-            minimal &amp; neon backgrounds</b> &mdash; FLUX.2 [klein]
-            4B image model, Black Forest Labs &mdash; Apache-2.0; with
-            a pixel-art LoRA by Limbicnation &mdash; Apache-2.0,
-            trained on CC0 data.</li>
-            <li><b>Classic background</b> &mdash; Z-Image Turbo,
-            Tongyi-MAI &mdash; Apache-2.0.</li>
-            <li><b>Ball, ball trail, debris and power-up icons</b>
-            &mdash; hand-drawn pixel grids made in-repo by the dev loop
-            (asset-forge) &mdash; project work, dedicated CC0-1.0.</li>
-          </ul>
-        </div>
-
-        <div class="credit">
-          <h3>FISH TANK<span class="file">fishtank.html</span></h3>
-          <ul>
-            <li><b>Tank backdrop</b> (the caustic/surface-free
-            set, seed 55) &mdash; MiniMax-H3-Image, MiniMax
-            &mdash; MiniMax Community License (attribution
-            obligation met by this page).</li>
-            <li><b>Caustics and gravel tiles</b> &mdash; Z-Image Turbo,
-            Tongyi-MAI &mdash; Apache-2.0.</li>
-            <li><b>Fish, kelp, pebbles and bubbles</b> &mdash;
-            Ming-Image 0.1 Design, inclusionAI &mdash; MIT.</li>
-          </ul>
-        </div>
-
-        <div class="credit">
-          <h3>ASTEROIDS<span class="file">asteroids.html</span></h3>
-          <ul>
-            <li><b>Entirely procedural</b> &mdash; all graphics are
-            canvas vector paths and all audio is synthesized Web Audio.
-            No third-party art or models.</li>
+            <li>An image-generation skill that the dev loop gives to
+            every model. It runs on the loop&rsquo;s own hardware, and
+            each sandbox records per-asset provenance (seed, generation
+            size, hash) in its <span class="file">LICENSE.txt</span>.</li>
+            <li><b>MiniMax-H3-Image</b>, MiniMax &mdash; MiniMax Community
+            License. That licence asks for attribution; this page is
+            it.</li>
+            <li>Also offered through asset-forge, under open licences
+            that need no attribution: FLUX.2 [klein] 4B, Black Forest
+            Labs (Apache-2.0); Z-Image Turbo, Tongyi-MAI (Apache-2.0);
+            Ming-Image 0.1 Design, inclusionAI (MIT).</li>
           </ul>
         </div>
 
@@ -231,37 +215,9 @@
           <h3>THE LOOP ITSELF</h3>
           <ul>
             <li>Every agent role in this factory runs on open-weight
-            models and open source software on commodity hardware.
-            Image generation goes through asset-forge, a CLI on
-            the loop's own hardware; per-asset provenance (seed,
-            generation size, hash) is recorded in
-            <span class="file">LICENSE.txt</span> alongside the
-            per-asset manifest.</li>
+            models and open source software on commodity hardware.</li>
           </ul>
         </div>
-      </section>
-
-      <!-- =========================== PENDING ============================= -->
-      <section class="block" aria-labelledby="pending-label">
-        <h2 class="label" id="pending-label">UNDER HUMAN REVIEW</h2>
-        <p class="note">Candidate backdrops generated by
-        MiniMax-H3-Image (MiniMax Community License) have not been
-        adopted into any shipped product: two unshipped classic-set
-        options staged in <span class="file">assets/bricks/</span>
-        (listed under <span class="file">bg.candidates</span> in its
-        manifest). If one is adopted, this page carries its
-        attribution and license terms &mdash; including the in-product
-        attribution the Community License requires &mdash; instead of
-        per-game footer lines.</p>
-      </section>
-
-      <!-- ========================== LICENCES ============================= -->
-      <section class="block" aria-labelledby="licences-label">
-        <h2 class="label" id="licences-label">LICENCES IN THIS REPO</h2>
-        <p class="note">Shipped image assets are published under
-        Apache-2.0, MIT, CC0-1.0 or the MiniMax Community License;
-        Asteroids and this page carry no third-party assets at all.
-        Where a license requires attribution, this page is it.</p>
       </section>
     </main>
 

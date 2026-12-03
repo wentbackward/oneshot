@@ -135,26 +135,15 @@ check("about: links back to the hub with a relative index.html href", () => {
     "about.html must carry the back link to index.html");
 });
 
-check("about: states the project purpose and credits the shipped models with their licences", () => {
+check("about: states the purpose and the site-wide credits (asset-forge, MiniMax-H3), not per-model ones", () => {
   const about = read("about.html");
-  // Purpose: the project's framing (owner steer, ticket #157).
-  assert(/autonomous AI dev loop/i.test(about),
-    "about.html must state the autonomous AI dev loop purpose");
-  assert(/non-technical product owner/i.test(about),
-    "the purpose must name the non-technical product owner");
-  // Credits: the image models shipped in assets/*/manifest.json + LICENSE.txt,
-  // each named alongside its licence.
-  const models = [
-    "FLUX.2",           // bricks: minimal/neon backgrounds + brick/paddle textures
-    "Z-Image",          // bricks classic background; fishtank caustics + gravel
-    "MiniMax-H3",       // fishtank backdrop (caustic/surface-free set, seed 55)
-    "Ming-Image",       // fishtank flora, fauna and pebbles
-  ];
-  for (const model of models) {
-    assert(about.includes(model), `credits must name the shipped model: ${model}`);
-  }
-  for (const licence of ["Apache-2.0", "MIT", "CC0"]) {
-    assert(about.includes(licence), `credits must name the licence: ${licence}`);
+  assert(/autonomous AI dev loop/i.test(about), "about.html must state the autonomous AI dev loop purpose");
+  assert(/non-technical product owner/i.test(about), "the purpose must name the non-technical product owner");
+  assert(/asset-forge/i.test(about), "credits must name the shared asset-forge skill");
+  assert(about.includes("MiniMax-H3") && about.includes("MiniMax Community"),
+    "credits must attribute MiniMax-H3-Image under the MiniMax Community License");
+  for (const slug of SANDBOXES.map((x) => x.slug)) {
+    assert(!about.includes(slug), `about.html is site-wide: it must not name the ${slug} sandbox`);
   }
 });
 
