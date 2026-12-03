@@ -64,8 +64,8 @@ sandboxes run it in their `checks.json`.
   sandbox. Never edit it by hand; re-run the script after a sandbox gains
   or loses a product.
 - `about.html` — static purpose + credits page.
-- `scripts/new-model.sh <slug> "<Name>"` — create a sandbox.
-  `scripts/use-model.sh <slug>` — make it active (commit `ACTIVE_MODEL`).
+- `scripts/new-model.sh <slug> "<Name>"` — create a sandbox (and commit it).
+  `scripts/use-model.sh <slug>` — make it active (and commit `ACTIVE_MODEL`).
 - `scripts/check-models.sh [slug...]` — run each sandbox's `checks.json`.
 - `.devloop.json` — the root gate: picker freshness, root tests, then
   `scripts/check-models.sh` over every sandbox.

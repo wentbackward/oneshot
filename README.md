@@ -37,15 +37,36 @@ be single self-contained `.html` files.
 ### Test a new model
 
 ```bash
-scripts/new-model.sh gemma4-12b "Gemma 4 12B"   # create models/gemma4-12b/
-scripts/use-model.sh gemma4-12b                  # write ACTIVE_MODEL
-git add -A && git commit -m "chore: start the gemma4-12b sandbox"
+scripts/new-model.sh gemma4-12b "Gemma 4 12B"   # create + commit models/gemma4-12b/
+scripts/use-model.sh gemma4-12b                  # write + commit ACTIVE_MODEL
+git push
 ```
+
+Each script commits only its own files (add `--no-commit` to skip the
+commit). Neither one pushes.
 
 Then point the dev loop at the model and give it a PRD. The root
 `AGENTS.md` tells every agent to work only in `models/$(cat ACTIVE_MODEL)/`.
 After the sandbox gains a product, run `node scripts/build-hub.mjs` to
 refresh the picker (the gate fails until you do).
+
+To return to a model you tested before, run `scripts/use-model.sh <slug>`,
+then `git push`.
+
+### One model at a time per repo
+
+This repo runs **one model test at a time**. Three things are shared by
+everyone who works in it:
+
+- `ACTIVE_MODEL` is committed, so switching models switches every clone.
+- `index.html` (the picker) is committed, so two new sandboxes conflict.
+- GitHub tickets are shared, so each loop would see the other's tickets.
+
+To run two tests at the same time, copy the repo into a separate GitHub
+repo for the second test. It then has its own `ACTIVE_MODEL` and its own
+tickets. When that test is done, bring its sandbox back here with a pull
+request that adds only `models/<slug>/`, then run
+`node scripts/build-hub.mjs` here to refresh the picker.
 
 Every product ships with hermetic test suites that boot the real code in a
 `node:vm` sandbox, and every merge is gated by the full loop.

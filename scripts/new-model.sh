@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
 # new-model.sh — create an empty sandbox for a new model under test.
 #
-# Usage:  scripts/new-model.sh <slug> "<Display Name>" ["notes"] ["#accent"]
+# Usage:  scripts/new-model.sh <slug> "<Display Name>" ["notes"] ["#accent"] [--no-commit]
 #   e.g.  scripts/new-model.sh gemma4-12b "Gemma 4 12B"
 #
 # Creates models/<slug>/ with model.json, AGENTS.md, checks.json,
-# docs/DECISIONS.md, HITL/README.md and tests/, then rebuilds the root picker. It does NOT
-# make the new sandbox active: run scripts/use-model.sh <slug> for that.
+# docs/DECISIONS.md, HITL/README.md and tests/, rebuilds the root picker, and
+# commits exactly those (unless --no-commit). It does NOT make the new
+# sandbox active: run scripts/use-model.sh <slug> for that.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib/commit-paths.sh
+. "$ROOT/scripts/lib/commit-paths.sh"
+commit=1; args=()
+for a in "$@"; do [ "$a" = --no-commit ] && commit=0 || args+=("$a"); done
+set -- "${args[@]+"${args[@]}"}"
 slug=${1:-}; name=${2:-}; notes=${3:-}; accent=${4:-}
 [ -n "$slug" ] && [ -n "$name" ] || { echo "usage: scripts/new-model.sh <slug> \"<Display Name>\" [\"notes\"] [\"#accent\"]" >&2; exit 2; }
 [[ "$slug" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || { echo "new-model: slug must be lower-case letters, digits, '.' and '-'" >&2; exit 2; }
@@ -42,4 +48,6 @@ printf '# HITL — graphics decisions for %s\n\nSee ../../STANDARDS.md section 3
 touch "$dir/tests/.gitkeep"
 
 node "$ROOT/scripts/build-hub.mjs"
-echo "new-model: created models/$slug/. Next: scripts/use-model.sh $slug"
+echo "new-model: created models/$slug/"
+if [ "$commit" -eq 1 ]; then commit_paths "$ROOT" "chore: add the $slug sandbox ($name)" "models/$slug" index.html; fi
+echo "next: scripts/use-model.sh $slug"
