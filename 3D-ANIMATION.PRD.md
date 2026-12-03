@@ -1,3 +1,5 @@
+Shared rules: `STANDARDS.md` (platform, freedom of means, graphics pipeline, HITL approval).
+
 Build an interactive 3D hardware showcase and thermal airflow visualizer in TypeScript using Three.js, featuring a procedurally modeled dual/triple-fan flagship graphics card on a studio display stand.
 
 1. Architecture & Decoupled State
@@ -44,5 +46,5 @@ Before any visual work on this product starts, the digital-media-designer skill
   view interpolation, thermal transitions); which textures/materials are
   procedural versus supplied files.
 - The palette/theme definitions are part of each ticket's acceptance
-  criteria; final image assets follow docs/ASSET-SOURCING.md (where
-  applicable).
+  criteria; final image assets follow the graphics pipeline and the HITL
+  approval in `STANDARDS.md` §2–3.

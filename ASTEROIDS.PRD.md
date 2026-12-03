@@ -1,35 +1,25 @@
 ## Brief
-Create a complete, playable arcade action game in a single index.html file using vanilla HTML5, CSS, and JavaScript. 
+Create a complete, playable arcade action game as a serverless, browser-only app using HTML5, CSS, and JavaScript. Shared rules: `STANDARDS.md` (platform, freedom of means).
 
 ## Concept: "Asteroid Horizon" — a fast-paced 2D top-down space shooter where the player controls a ship that rotates, thrusts, shoots lasers, and dodges/destroys incoming waves of asteroids and enemy drones.
 
 ## Requirements:
-1. Self-contained: Put all CSS inside <style> and all JS inside <script> tags within a single index.html file. Do not use external libraries, CDNs, or image assets (use Canvas 2D shapes, vector paths, or procedural particles).
-2. Game Loop & Physics: Smooth requestAnimationFrame loop, velocity/friction movement, screen wrapping or boundary collision, and collision detection between lasers, player, and hazards.
-3. UI & State: Start screen, live score, health/lives counter, wave counter, and a Game Over / Restart screen.
-4. Controls: Arrow keys or WASD to move/rotate, Spacebar to shoot.
-5. Polish: Add basic particle explosions on impact, sound effects using the browser Web Audio API (procedural beep/noise synthesis so no external audio files are needed), and clean retro/arcade styling.
+1. Fully geometric: this is the collection's one fully geometric product. Every visual is drawn in code — Canvas 2D shapes, vector paths and procedural particles. No image assets and no asset-forge (this overrides `STANDARDS.md` §2).
+2. Game Loop & Physics: Smooth requestAnimationFrame loop at 60 fps, frame-rate-independent movement, screen wrapping, and collision detection between lasers, player, and hazards.
+3. UI & State: Start screen, live score, hull points (HP), wave counter, and a Game Over / Restart screen.
+4. Controls: Arrow keys or WASD to move/rotate, Spacebar to shoot. Enter starts; Enter or R restarts after Game Over. F toggles full screen.
+5. Polish: particle explosions on impact, sound effects using the browser Web Audio API (procedural beep/noise synthesis, no audio files), and clean retro/arcade vector styling.
 
-Return ONLY valid raw HTML code inside a single markdown code block. No conversational filler, no explanations before or after.
+## Gameplay detail
+- **Ship handling:** thrust accelerates the ship along its heading up to a top speed; releasing thrust coasts with inertia and gradually settles to rest. A flickering engine flame shows while thrusting. Rotation is at a steady turn rate.
+- **Lasers:** fire on Space with a short cooldown while held; beams wrap around the screen edges and expire after a fixed lifetime.
+- **Asteroids split:** large rocks split into 2 medium, medium into 2 small, small are destroyed. Smaller rocks score less than larger ones (e.g. 20 / 10 / 5). Rocks have irregular vector outlines and varied drift speeds.
+- **Drones:** enemy drones chase the player and can be shot (worth more than a rock, e.g. 25).
+- **Waves:** numbered waves with rising difficulty — more large rocks each wave and, from wave 2, a growing number of drones. A wave ends when every hazard is destroyed; a short pause (about 3 s) and a wave banner precede the next.
+- **Damage:** the ship starts with 3 HP; a collision costs 1 HP, bursts particles, and grants brief invulnerability (the ship blinks). 0 HP is Game Over.
+- **Tuning:** gameplay values are named constants, grouped at the top of the code.
 
-
-## Visual Direction & Media Design (standing requirement)
-
-Before any visual work on this product starts, the digital-media-designer skill
-(asset-forge toolchain) defines and documents the overall look and feel:
-
-- Style and a one-sentence concept line for the world and mood.
-- Colour palette per theme: a named hex list per selectable theme (pixel art:
-  8–32 colours, the spec's `palette`; every pixel asset snaps to it). Contrast
-  hierarchy: gameplay pieces pop, backgrounds recede.
-- Consistency anchors: light direction, outline policy, detail level.
-- Required assets and animation direction: for every element that moves —
-  what moves, how, frame count and cadence, easing.
-- The palette/theme definitions are part of each ticket's acceptance
-  criteria; final image assets follow docs/ASSET-SOURCING.md (where
-  applicable).
-
-Asteroids-specific: rendering stays FULLY PROCEDURAL (Canvas shapes / vector
-paths, no image assets). The digital-media-designer still defines the
-palette, themes and animation direction, and the implementer realises it in
-vector code and procedural animation.
+## Visual direction
+- Define, before visual work, a palette (named hex list) and a contrast plan: ship, lasers and hazards pop against a dark, calm background.
+- Animation direction for everything that moves: engine flame flicker, explosion particles, laser trails, invulnerability blink.
+- All of it is realised in vector code and procedural animation.

@@ -13,8 +13,12 @@ so the results can be compared side by side (see `README.md`).
   wins where it differs from this file.
 - Never read, copy or edit another model's sandbox. Each model must solve
   the PRDs on its own; copying would spoil the test.
-- The PRDs at the repo root (`*.PRD.md`) and the reference data in
-  `game-data/` are shared, read-only inputs.
+- The PRDs at the repo root (`*.PRD.md`), the shared product standards in
+  `STANDARDS.md` and the reference data in `game-data/` are shared,
+  read-only inputs. Read `STANDARDS.md` before any product work: it sets the
+  platform (serverless, browser-only app — one file or many), the graphics
+  pipeline (decide type and palette, render with asset-forge) and the HITL
+  step where a human selects and approves graphics.
 - Per-sandbox paths: the decision log is `models/<slug>/docs/DECISIONS.md`,
   tests are `models/<slug>/tests/*.test.mjs`, the gate is
   `models/<slug>/checks.json`. Any build tooling (`package.json`, `src/`,
@@ -25,6 +29,33 @@ so the results can be compared side by side (see `README.md`).
 Sandboxes today:
 
 - `models/qwen3.8-27b/` — Qwen3.8 27B: asteroids, brick breaker, fish tank.
+
+## Freedom of means — and its limits
+
+Models may use whatever means get the job done: libraries, CDNs, npm
+packages, build steps, several files, generated assets. A PRD can still
+set product rules (for example "one file" or "procedural visuals only");
+those rules are part of the spec. What no model may do is compromise
+engineering practice:
+
+- **Pin exact versions.** Every remote URL names an exact version
+  (`three@0.170.0`, never `latest` or a bare major); every npm dependency
+  is locked in a committed `package-lock.json`.
+- **Integrity on every remote `<script>`/`<link>`.** Add an SRI hash
+  (`integrity="sha384-…" crossorigin="anonymous"`), so a compromised CDN
+  cannot serve other code to visitors.
+- **Tests stay hermetic.** Tests must not download anything at run time:
+  test against a locked local copy of the same version (an npm dev
+  dependency), not the CDN.
+- **Licences must allow redistribution**; record each in the sandbox's
+  `docs/DECISIONS.md`.
+- **No secrets, no tracking, no runtime backend** the static host cannot
+  serve.
+- The rest of good practice still applies: tests first, readable code,
+  named constants, the 60 fps budget, the sandbox gate green.
+
+`scripts/check-external-refs.mjs` enforces the first two rules; new
+sandboxes run it in their `checks.json`.
 
 ## Root (factory + showcase — not model work)
 
@@ -45,8 +76,9 @@ Sandboxes today:
 
 `scripts/package-oneshot.sh` builds `dist/oneshot/` (the served tree) and
 `dist/oneshot.zip` (folder `oneshot/`, byte-deterministic): `index.html`,
-`about.html` and, per sandbox, `models/<slug>/*.html`. Nothing else ships
-(no sources, tests or raw assets). Its contract is locked by
+`about.html` and, per sandbox, `models/<slug>/*.html` plus every file in
+the folders its `model.json` lists under `"ship"` (multi-file apps). Nothing
+else ships. `node scripts/build-hub.mjs --list-shipped` prints the list. Its contract is locked by
 `tests/oneshot-pack.test.mjs` and the cross-wiring by
 `tests/oneshot-wiring.test.mjs`.
 

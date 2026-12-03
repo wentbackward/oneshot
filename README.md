@@ -24,8 +24,15 @@ model picker: choose a model and see everything it has produced.
 |-------|---------|----------|
 | **Qwen3.8 27B** | [`models/qwen3.8-27b/`](models/qwen3.8-27b/) | Brick Breaker, Asteroids, Fish Tank |
 
-Each product is a single self-contained `.html` (vanilla HTML5 + CSS +
-Canvas 2D + Web Audio, no CDNs, no network — open the file and it runs).
+Shared rules for every spec live in [`STANDARDS.md`](STANDARDS.md):
+serverless browser-only apps, a graphics look decided first and rendered
+with asset-forge (Asteroids alone stays fully geometric), and a human
+approval step (HITL) for graphics.
+
+Models may use any means (libraries, CDNs, build steps) as long as
+engineering practice holds: pinned versions, SRI hashes, hermetic tests
+(see "Freedom of means" in `AGENTS.md`). The Qwen3.8 27B games happen to
+be single self-contained `.html` files.
 
 ### Test a new model
 

@@ -6,9 +6,12 @@ for all sandboxes; this file holds the rules for this sandbox only.
 
 ## Layout
 
-- `*.html` at the top of this folder are the products. Each one is a single,
-  self-contained file. The root picker (`../../index.html`) lists every
-  top-level `.html` here automatically, labelled by its `<title>`.
+- Products: a top-level `*.html` here, or a multi-file app in its own
+  folder. List each app folder in `model.json` under `"ship": ["app/"]`:
+  every file in it deploys, and its `index.html` is the entry. The root
+  picker (`../../index.html`) lists every top-level `.html` and every
+  shipped `<folder>/index.html` automatically, labelled by its `<title>`.
+  Nothing else in the sandbox deploys.
 - `index.html` (optional) is this model's own hub. It must link each product
   by a bare relative href (`href="bricks.html"`) and link back to the picker
   with `href="../../index.html"`.
@@ -24,7 +27,16 @@ for all sandboxes; this file holds the rules for this sandbox only.
 
 - Work only inside `models/__SLUG__/`. Do not read, copy or edit other
   `models/*/` folders: each model must solve the PRDs on its own.
-- The PRDs (`../../*.PRD.md`) are read-only inputs.
-- Each product: vanilla HTML5 + CSS + Canvas 2D + Web Audio. No CDNs, no
-  network. A product may link only to `index.html` (its back link).
+- The PRDs (`../../*.PRD.md`) and `../../STANDARDS.md` are read-only
+  inputs. `STANDARDS.md` sets the platform, the graphics pipeline and the
+  HITL approval step.
+- `HITL/` holds graphics decisions waiting for the human: one folder per
+  decision with numbered options and a contact sheet, listed under
+  "Pending decisions" in `HITL/README.md` (`STANDARDS.md` §3).
+- Freedom of means: libraries, CDNs, build steps and several files are all
+  allowed, within the limits in the root `AGENTS.md` ("Freedom of means"):
+  pinned versions, SRI hashes on remote scripts, hermetic tests, licences
+  recorded. The gate runs `../../scripts/check-external-refs.mjs`.
+- Each product links back to `index.html` (this sandbox's hub), if you
+  build one.
 - Keep the 60 fps target: no allocation churn in hot paths.

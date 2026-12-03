@@ -2,9 +2,10 @@
 # package-oneshot.sh — build the served tree and the drop-in demo package.
 #
 # What ships: the picker (index.html), about.html, and for every sandbox
-# models/<slug>/ (one with a model.json) its top-level *.html files — the
-# products plus the model's own hub. Each is a self-contained single file,
-# so packaging is a pure copy. Sources, tests and raw assets never ship.
+# models/<slug>/ (one with a model.json) its top-level *.html files plus
+# every file in the folders its model.json "ship" array names (multi-file
+# apps). Packaging is a pure copy. Sources and tests never ship unless a
+# sandbox puts them in a shipped folder.
 #
 # Usage:  scripts/package-oneshot.sh
 # Output: dist/oneshot/      the served tree (the Dockerfile copies it)
@@ -18,14 +19,9 @@ OUT_DIR="$ROOT/dist"
 TREE="$OUT_DIR/oneshot"
 OUT="$OUT_DIR/oneshot.zip"
 
-FILES=("index.html" "about.html")
-for d in "$ROOT"/models/*/; do
-  [ -f "$d/model.json" ] || continue
-  slug=$(basename "$d")
-  for f in "$d"*.html; do
-    [ -f "$f" ] && FILES+=("models/$slug/$(basename "$f")")
-  done
-done
+# One source of truth with the picker: build-hub.mjs decides what ships
+# (top-level *.html of each sandbox + the folders its model.json "ship" lists).
+mapfile -t FILES < <(node "$ROOT/scripts/build-hub.mjs" --list-shipped)
 
 # Fail loudly on a missing root source — a partial package is worse than none.
 for f in index.html about.html; do
