@@ -1,0 +1,33 @@
+{
+  "_comment": "This model's own gate. scripts/check-models.sh runs each command with this folder as the working directory.",
+  "checks": [
+    "npm ci",
+    "test -s bricks.html",
+    "head -c 15 bricks.html | tr -d '\\0' | grep -qi '<!doctype html>'",
+    "grep -q 'requestAnimationFrame' bricks.html",
+    "grep -qE 'class=\"game\"|id=\"game\"|<canvas' bricks.html",
+    "grep -qi 'monospace' bricks.html",
+    "[ \"$(grep -E '(src|href)=' bricks.html | grep -v 'href=\"index.html\"' | wc -l)\" -eq 0 ]",
+    "[ \"$(grep -E '(src|href)=' asteroids.html | grep -v 'href=\"index.html\"' | wc -l)\" -eq 0 ]",
+    "grep -q 'href=\"bricks.html\"' index.html && grep -q 'href=\"asteroids.html\"' index.html && grep -q 'href=\"fishtank.html\"' index.html && grep -q 'href=\"../../index.html\"' index.html && [ \"$(grep -c '<script' index.html)\" -eq 0 ]",
+    "grep -qE '^[[:space:]]*#game[[:space:]]*\\{[^}]*cursor:[[:space:]]*none' bricks.html",
+    "[ \"$(grep 'data-difficulty=' bricks.html | grep -c selected)\" -eq 1 ] && grep 'data-difficulty=\"normal\"' bricks.html | grep -q selected",
+    "[ \"$(grep 'data-mode=' bricks.html | grep -c selected)\" -eq 1 ] && grep 'data-mode=\"classic\"' bricks.html | grep -q selected",
+    "grep -q 'id=\"btn-mute\"' bricks.html && grep -q 'id=\"sound-volume\"' bricks.html",
+    "grep -q 'id=\"leaderboard-start\"' bricks.html && grep -q 'id=\"btn-reset-hiscore\"' bricks.html",
+    "grep -q 'ENGINE_FLAME_MIN_PX' asteroids.html",
+    "grep -q 'ASTEROID_R_LARGE' asteroids.html",
+    "grep -q 'toggleFullscreen' bricks.html",
+    "grep -q 'toggleFullscreen' asteroids.html",
+    "test -s fishtank.html",
+    "head -c 15 fishtank.html | tr -d '\\0' | grep -qi '<!doctype html>'",
+    "grep -q 'requestAnimationFrame' fishtank.html",
+    "grep -qE '<canvas' fishtank.html",
+    "[ \"$(grep -E '(src|href)=' fishtank.html | grep -v 'href=\"index.html\"' | wc -l)\" -eq 0 ]",
+    "node scripts/build-fishtank.mjs --check",
+    "node scripts/embed-bricks-assets.mjs --check",
+    "! grep -qE '<(img|audio|link)[ >]' bricks.html && ! grep -qE '<(img|audio|link)[ >]' fishtank.html",
+    "npm run typecheck",
+    "for f in tests/*.test.mjs; do timeout 60 node \"$f\" || exit 1; done"
+  ]
+}

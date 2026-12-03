@@ -1,15 +1,3 @@
-.git
-.github
-.pi
-.devloop.json
-.devloop/
-dist
-docs
-infra
-scripts
-tests
-*.md
-pi-
-tmp/
-node_modules
-.DS_Store
+# Only the packaged tree goes into the image (run scripts/package-oneshot.sh first).
+*
+!dist/oneshot/

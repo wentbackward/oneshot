@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# use-model.sh — choose which sandbox the dev loop works in.
+#
+# Usage:  scripts/use-model.sh            # show the active model and the choices
+#         scripts/use-model.sh <slug>     # make models/<slug>/ the active sandbox
+#
+# Writes the slug to ACTIVE_MODEL at the repo root. The root AGENTS.md tells
+# every agent to work only inside models/$(cat ACTIVE_MODEL)/. Commit the
+# change on main before you start the loop, so every worktree sees it.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [ "$#" -eq 0 ]; then
+  echo "active: $(cat "$ROOT/ACTIVE_MODEL" 2>/dev/null || echo none)"
+  for d in "$ROOT"/models/*/; do [ -f "$d/model.json" ] && echo "  $(basename "$d")"; done
+  exit 0
+fi
+[ -f "$ROOT/models/$1/model.json" ] || { echo "use-model: no sandbox models/$1 (create it with scripts/new-model.sh)" >&2; exit 1; }
+printf '%s\n' "$1" > "$ROOT/ACTIVE_MODEL"
+echo "use-model: active sandbox is now models/$1/"

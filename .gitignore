@@ -7,5 +7,6 @@ node_modules/
 dist/
 private/
 docs/*.pdf
+models/*/docs/*.pdf
 
 __pycache__/

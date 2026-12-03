@@ -2,23 +2,22 @@
 // ================================================================
 // Unit tests — the deployable one-shot package (hub + packager)
 //
-// This repo doubles as its own distribution: index.html (the hub)
-// and the game files in the repo root ARE the deployable artifacts.
-// scripts/package-oneshot.sh bundles them under a single `oneshot/`
-// folder so the demo can be dropped into any static host (e.g. a
-// WordPress site) at any mount depth.
+// The served tree is the picker (index.html), about.html and each
+// model sandbox's top-level .html files (models/<slug>/*.html).
+// scripts/package-oneshot.sh copies them to dist/oneshot/ and zips
+// them under a single `oneshot/` folder so the demo can be dropped
+// into any static host at any mount depth.
 //
 // Criteria covered:
-//  1. The hub is a self-contained page: valid doctype, no <script>,
-//     no external references (the repo-wide "one file, no deps"
-//     rule), and it links ALL games by bare relative hrefs.
-//  2. Every game links back to the hub (relative `index.html`), and
-//     the back link is inert: plain markup, no boot-time JS queries
-//     (the vm suites boot the game files — a queried id would need
-//     a stub, which is what keeps this a two-line addition).
+//  1. The picker is a self-contained page: valid doctype, no <script>,
+//     no external references, and it links EVERY sandbox product by
+//     a relative href (models/<slug>/<file>.html).
+//  2. In a sandbox that has its own hub, every product links back to
+//     that hub (relative `index.html`) and the hub links back to the
+//     picker (`../../index.html`).
 //  3. The packager runs green: it emits dist/oneshot.zip whose
-//     members are EXACTLY oneshot/{index,bricks,asteroids,fishtank}.html,
-//     each byte-identical to the repo copy (sha256 compared).
+//     members are EXACTLY the picker, about.html and every sandbox's
+//     top-level .html, each byte-identical to the repo copy.
 //  4. The archive is deterministic: two consecutive builds produce
 //     byte-identical zips (pinned ZipInfo timestamps).
 //  5. The about page (about.html) joins the deployable surface: same
@@ -29,7 +28,7 @@
 // python3 (std-lib zipfile), which the packager itself depends on.
 // Run: node tests/oneshot-pack.test.mjs
 // ================================================================
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -70,7 +69,16 @@ for i in sorted(zf.infolist(), key=lambda i: i.filename):
   });
 }
 
-const GAMES = ["bricks.html", "asteroids.html", "fishtank.html"];
+// Every sandbox (a models/<slug>/ with a model.json) and its top-level .html files.
+const SANDBOXES = readdirSync(path.join(root, "models"))
+  .filter((slug) => existsSync(path.join(root, "models", slug, "model.json")))
+  .sort()
+  .map((slug) => {
+    const html = readdirSync(path.join(root, "models", slug)).filter((f) => f.endsWith(".html")).sort();
+    return { slug, html, products: html.filter((f) => f !== "index.html"), hasHub: html.includes("index.html") };
+  });
+const SHIPPED = ["index.html", "about.html",
+  ...SANDBOXES.flatMap((s) => s.html.map((f) => `models/${s.slug}/${f}`))];
 
 // ================================================================
 // 1. The hub: self-contained, links both games relatively
@@ -89,11 +97,13 @@ check("hub: doctype, pure-CSS (no <script>), zero external references", () => {
   }
 });
 
-check("hub: links ALL games by bare relative hrefs (works at any mount depth)", () => {
+check("hub: links EVERY sandbox product by a relative href (works at any mount depth)", () => {
   const idx = read("index.html");
-  for (const game of GAMES) {
-    assert(new RegExp(`href=["']${game.replace(".", "\\.")}["']`).test(idx),
-      `hub must link ${game} with a bare relative href`);
+  assert(SANDBOXES.length > 0, "at least one model sandbox must exist");
+  for (const sb of SANDBOXES) {
+    for (const f of sb.products) {
+      assert(idx.includes(`href="models/${sb.slug}/${f}"`), `picker must link models/${sb.slug}/${f}`);
+    }
   }
 });
 
@@ -151,12 +161,17 @@ check("about: states the project purpose and credits the shipped models with the
 // ================================================================
 // 2. Back links: inert relative markup in every game
 // ================================================================
-for (const game of GAMES) {
-  check(`${game}: links back to the hub with a relative index.html href`, () => {
-    const src = read(game);
-    assert(/href=["']index\.html["']/.test(src),
-      `${game} must carry the back link to index.html`);
+for (const sb of SANDBOXES.filter((x) => x.hasHub)) {
+  check(`models/${sb.slug}/index.html: links back to the picker with ../../index.html`, () => {
+    assert(/href=["']\.\.\/\.\.\/index\.html["']/.test(read(`models/${sb.slug}/index.html`)),
+      `models/${sb.slug}/index.html must link back to ../../index.html`);
   });
+  for (const game of sb.products) {
+    check(`models/${sb.slug}/${game}: links back to its hub with a relative index.html href`, () => {
+      assert(/href=["']index\.html["']/.test(read(`models/${sb.slug}/${game}`)),
+        `models/${sb.slug}/${game} must carry the back link to index.html`);
+    });
+  }
 }
 
 // ================================================================
@@ -169,10 +184,10 @@ function buildZip() {
   return zipPath;
 }
 
-check("packager: zip members are EXACTLY oneshot/{index,bricks,asteroids,fishtank,about}.html, byte-identical to the repo", () => {
+check("packager: zip members are EXACTLY the picker, about.html and every sandbox .html, byte-identical to the repo", () => {
   const zipPath = buildZip();
   const manifest = zipManifest(zipPath);
-  const expected = ["about.html", "asteroids.html", "bricks.html", "fishtank.html", "index.html"].map((g) => "oneshot/" + g);
+  const expected = [...SHIPPED].sort().map((g) => "oneshot/" + g);
   const got = manifest.map((m) => m.name);
   assert(JSON.stringify(got) === JSON.stringify(expected),
     `zip members must be exactly ${expected.join(", ")} in that order, got [${got.join(", ")}]`);
@@ -190,6 +205,17 @@ check("packager: deterministic — two consecutive builds are byte-identical", (
   const second = sha(readFileSync(zipPath));
   assert(first === second,
     `consecutive builds must produce identical archives, got ${first.slice(0, 12)} vs ${second.slice(0, 12)}`);
+});
+
+check("packager: dist/oneshot/ (the tree the Dockerfile copies) holds exactly the shipped files", () => {
+  buildZip();
+  for (const f of SHIPPED) {
+    assert(sha(readFileSync(path.join(root, "dist/oneshot", f))) === sha(readFileSync(path.join(root, f))),
+      `dist/oneshot/${f} must be byte-identical to the repo copy`);
+  }
+  const extra = execFileSync("find", [path.join(root, "dist/oneshot"), "-type", "f"], { encoding: "utf8" })
+    .trim().split("\n").length;
+  assert(extra === SHIPPED.length, `dist/oneshot/ must hold ${SHIPPED.length} files, found ${extra}`);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
