@@ -24,6 +24,95 @@ export interface OrchestratorConfig {
 	toolTimeoutMinutes: number;
 }
 
+/** Review-loop budget (ticket #105): the per-ticket should-fix follow-up cap. */
+export interface ReviewConfig {
+	/** Max should-fix re-dispatches per ticket before the tail is accepted (accept-tail, skill §4). */
+	maxFollowupDepth: number;
+}
+
+/** The polish budget default (ticket #105): two should-fix rounds, then the tail is accepted. */
+export const DEFAULT_MAX_FOLLOWUP_DEPTH = 2;
+
+/** The loop's label state machine — the ONLY loop state (GitHub issue labels), pinned here as the
+ * single vocabulary so code, docs/SPEC.md and the freshness pin (tests/unit/spec-freshness.test.ts)
+ * cannot drift (ticket #110). The flow: in-progress → in-review → approved → gated → merged,
+ * with blocked reachable from any phase. A new label enters here AND in SPEC.md in the same change. */
+export const LOOP_LABELS = ["dl/in-progress", "dl/in-review", "dl/approved", "dl/gated", "dl/merged", "dl/blocked"] as const;
+
+/** The documented label FAMILY heads (the complement to `LOOP_LABELS`, ticket #143).
+ * Family labels CLASSIFY — the affected area of a ticket — and are NOT part of the
+ * lifecycle state machine: the doctor's lifecycle scan (and the label-driven loop
+ * logic) exempts them. The spec-freshness drift sweep accepts a family HEAD token
+ * (`dl/area`) as covered by its head + "/", so every `dl/area/<x>` label is exempt
+ * without being enumerated one by one. Pure data; no behaviour. */
+export const LOOP_LABEL_FAMILIES = ["dl/area/"] as const;
+
+/** Every key of `.devloop.json` the loop ACCEPTS — the single source of truth for the config
+ * schema (ticket #110). Dot-path form, nested groups listed before their leaves; `checks[].*`
+ * are the element keys of the `checks` array. `cleanup.stale_days` is read shell-side by
+ * `scripts/cleanup-worktrees.sh` (via the shared `cfg` reader) — it is part of the same
+ * `.devloop.json` surface even though the TS parser does not consume it. Adding a key the
+ * parser (or a loop script) honours WITHOUT adding it here AND in docs/SPEC.md's configuration
+ * table is what the config-key freshness pin makes red. Residual, by design (the conservative
+ * mandate): the pin enforces equivalence between THIS LIST and the SPEC table, not between
+ * the list and the parser — a key omitted from BOTH list and SPEC stays green; the list's
+ * own completeness is held by review, and each parser-accepting site adds its keys here. */
+export const DEVLOOP_CONFIG_KEYS = [
+	"base_branch",
+	"remote",
+	"fast_check",
+	"format",
+	"format_extensions",
+	"checks",
+	"checks[].name",
+	"checks[].command",
+	"checks[].heavy",
+	"checks[].summary",
+	"gate_setup",
+	"gate_worktree",
+	"worktree_dir",
+	"factory",
+	"scenarios",
+	"scenarios.dir",
+	"scenarios.run",
+	"scenarios.run_seconds",
+	"scenarios.judge",
+	"scenarios.judge_seconds",
+	"scenarios.pass",
+	"scenarios.min_satisfaction",
+	"scenarios.sealed",
+	"child_silence_minutes",
+	"notes_dir",
+	"logs_dir",
+	"heavy",
+	"heavy.slots",
+	"heavy.memory_max",
+	"heavy.port_env",
+	"heavy.port_base",
+	"heavy.port_step",
+	"heavy.clean_temp",
+	"heavy.clean_temp_minutes",
+	"heavy.poll_seconds",
+	"stop_gate",
+	"stop_gate.require_clean_tree",
+	"stop_gate.max_blocks",
+	"merge",
+	"merge.method",
+	"merge.delete_branch",
+	"policy",
+	"policy.posture",
+	"policy.repos",
+	"policy.secondaries",
+	"policy.token_ttl_minutes",
+	"orchestrator",
+	"orchestrator.tool_timeout_minutes",
+	"review",
+	"review.max_followup_depth",
+	"cleanup",
+	"cleanup.stale_days",
+	"deploy",
+] as const;
+
 /** Permission-policy posture (permission-policy spec §3): what an UNMATCHED call does. */
 export type PolicyPosture = "allow" | "ask";
 
@@ -90,6 +179,8 @@ export interface DevloopConfig {
 	policy: PolicyConfig;
 	/** Tool-call bound (spec 2026-11-15 §2); always present, defaults when the block is absent. */
 	orchestrator: OrchestratorConfig;
+	/** Per-ticket should-fix budget (ticket #105); always present, defaults when the block is absent. */
+	review: ReviewConfig;
 	deploy?: string;
 }
 
@@ -134,6 +225,22 @@ export function parsePolicyBlock(raw: unknown): PolicyConfig {
 		: [];
 	const ttl = typeof o.token_ttl_minutes === "number" && Number.isFinite(o.token_ttl_minutes) && o.token_ttl_minutes > 0 ? o.token_ttl_minutes : 10;
 	return { posture: o.posture === "ask" ? "ask" : "allow", repos, secondaries, tokenTtlMinutes: ttl };
+}
+
+/** Parse the `review` block (ticket #105). Absent block or absent key ⇒ the default, silently
+ * (the default is a sane floor, not a complaint). A PRESENT but invalid max_followup_depth
+ * (negative, non-integer, non-numeric) falls back to the default WITH a warning — the operator
+ * wrote a value and it must be heard as rejected, not silently lost. A malformed block (not an
+ * object) coerces to the default silently — the same discipline as the policy block. */
+export function parseReviewBlock(raw: unknown): ReviewConfig & { warning: string | null } {
+	const o = (typeof raw === "object" && raw !== null && !Array.isArray(raw)) ? (raw as Record<string, unknown>) : null;
+	if (o === null || !("max_followup_depth" in o)) return { maxFollowupDepth: DEFAULT_MAX_FOLLOWUP_DEPTH, warning: null };
+	const v = o.max_followup_depth;
+	if (typeof v === "number" && Number.isInteger(v) && v >= 0) return { maxFollowupDepth: v, warning: null };
+	return {
+		maxFollowupDepth: DEFAULT_MAX_FOLLOWUP_DEPTH,
+		warning: `review.max_followup_depth: ${JSON.stringify(v)} is not a non-negative integer — falling back to ${DEFAULT_MAX_FOLLOWUP_DEPTH}`,
+	};
 }
 
 /** Root of the main worktree containing cwd (mirrors scripts/lib/common.sh dl_main_root). */
@@ -183,6 +290,10 @@ export function loadConfig(cwd: string, env: NodeJS.ProcessEnv = process.env): D
 	// honoured — 0/negative/string would become a bogus bound (an instant or imaginary timeout).
 	const oc = (raw.orchestrator ?? {}) as Record<string, unknown>;
 	const toolTimeout = num(oc.tool_timeout_minutes, -1);
+	// review.max_followup_depth (ticket #105): a bad VALUE warns (the operator's value is heard
+	// and rejected); an absent key or malformed block falls back silently (parseReviewBlock).
+	const rb = parseReviewBlock(raw.review);
+	if (rb.warning) console.warn(`devloop config: ${rb.warning}`);
 	const checks: CheckSpec[] = checksRaw.map((c, i) => {
 		if (typeof c === "string") return { name: `check-${i + 1}`, command: c, heavy: true };
 		const o = (c ?? {}) as Record<string, unknown>;
@@ -223,6 +334,7 @@ export function loadConfig(cwd: string, env: NodeJS.ProcessEnv = process.env): D
 		merge: { method: str(mg.method, "squash"), deleteBranch: bool(mg.delete_branch, true) },
 		policy: parsePolicyBlock(raw.policy),
 		orchestrator: { toolTimeoutMinutes: toolTimeout > 0 ? toolTimeout : 45 },
+		review: { maxFollowupDepth: rb.maxFollowupDepth },
 		deploy: str(raw.deploy) || undefined,
 	};
 }

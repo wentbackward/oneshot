@@ -14,6 +14,9 @@
 # When the scenario store is on (dark-factory spec §5), the
 # scenario stage (scenario-stage.sh) then runs on the train top: a red stage is TRAIN RED (no record), the
 # stage's exit 2 propagates as the gate's exit 2, and a failed check prints `scenarios skipped` instead.
+# Every terminal path also records the LAST-GATE ARTIFACT <state>/gate-last.txt (one line:
+# `result=green|red ts=<ms> detail=<failing-checks|gate_setup|scenarios|-> logdir=<logs>`) — the
+# board's "last gate" source (ticket #103); additive, it carries no new exit-code contract.
 #
 # Exit: 0 TRAIN GREEN (recorded for merge-train.sh), 1 TRAIN RED (includes gate_setup failure),
 # 2 usage/config (includes a stage usage/config error), 3 rebase conflict (the output names the branch:
@@ -55,6 +58,14 @@ logs=$(dl_logs_dir)
 mkdir -p "$logs" "$DL_STATE" || dl_die "cannot create $logs"
 train_file=$(dl_train_file)
 rm -f "$train_file"
+last_file="$DL_STATE/gate-last.txt"
+# gate_record RESULT DETAIL — write the last-gate artifact (ticket #103): the board reads it,
+# nothing else consumes it. tmp+rename so a concurrent read never sees a torn line.
+gate_record() {
+  local ts
+  ts=$(date +%s%3N)
+  printf 'result=%s ts=%s detail=%s logdir=%s\n' "$1" "$ts" "$2" "$logs" >"$last_file.tmp.$$" && mv "$last_file.tmp.$$" "$last_file"
+}
 cd "$gate" || exit 2
 
 git fetch -q --prune "$DL_REMOTE" || dl_die "git fetch $DL_REMOTE failed"
@@ -74,18 +85,255 @@ upstream_of() {
   fi
 }
 
+# --- codified conflict rules (ticket #134) -------------------------------------
+# The rebase step auto-resolves a conflict only when EVERY unmerged file is covered by
+# a deterministic rule; a single uncovered file refuses exactly as before (exit 3,
+# branch named). The rules:
+#   docs/DECISIONS.md — decisions-chronological-union: keep both additions, ordered by
+#     the date line (`- YYYY-MM-DD …`), the lower train branch breaking ties; entries
+#     already present in the shared context collapse (union, not concatenation) — and a
+#     context entry that the upper side rewrote to a same-dated amendment is dropped
+#     together with its stale twin (modify-vs-append, ticket #145 folded into #134):
+#     the upper side's final line survives, a stale duplicate never does. ONLY in the
+#     tail-append shape: if either side deviates from BASE above the base's last
+#     dated-entry line (a mid-file divergence), the file is UNCOVERED and the whole
+#     conflict refuses exactly as an uncovered file (ticket #154) — the re-emit sorts
+#     the dated entries and pushes the non-entry remainder to the tail, reordering
+#     body content (a section header landed at the tail of the 2026-11-30 feat/134
+#     rebase) instead of refusing.
+#   tests/smoke.sh — smoke-additive-both: an additive hunk on either side survives
+#     (`git merge-file --union` keeps both, in file order, lower branch first).
+# Each resolution is logged `auto-resolved: <rule> on <file>` (the gate output) and
+# the resolved file is kept beside the gate logs. An uncovered file, or one with no
+# stage blob at all, refuses exactly as before. Only a missing BASE stage (add/add)
+# resolves against an empty side; a missing ours/theirs stage is a deletion
+# (delete/modify, modify/delete) and refuses exactly like an uncovered file — a
+# codified rule never swallows a deletion.
+
+RULE_DECISIONS="decisions-chronological-union"
+RULE_SMOKE="smoke-additive-both"
+
+# conflict_rule FILE — echo the rule covering FILE, or nothing.
+conflict_rule() {
+  case "$1" in
+    docs/DECISIONS.md) printf '%s\n' "$RULE_DECISIONS" ;;
+    tests/smoke.sh) printf '%s\n' "$RULE_SMOKE" ;;
+  esac
+}
+
+# stage_blob FILE STAGE — the staged blob sha of an unmerged file (1 base, 2 ours, 3 theirs).
+stage_blob() {
+  git ls-files -u -- "$1" | awk -v s="$2" '$3 == s { print $2; exit }'
+}
+
+# enc_name — percent-encode the ref/path characters a filename needs escaped ('%'
+# first, then '/' and '.'): injective — '%' never occurs in a valid git refname,
+# so branches like feat/a/b and feat/a.b no longer collapse onto the same
+# keep-beside-logs artifact (the old tr collapsed both to '_').
+enc_name() {
+  printf '%s' "$1" | sed -e 's/%/%25/g' -e 's/\//%2F/g' -e 's/\./%2E/g'
+}
+
+# resolve_decisions BASE-TMP OURS-TMP THEIRS-TMP — the chronological union described
+# above, with the modify-vs-append extension (ticket #145 folded into #134). Shared
+# head lines print verbatim; then every entry of either tail sorted by date, branch
+# rank (ours first) and position, deduped against each other AND against the head
+# (an entry the context already carries is not re-appended); any non-entry tail line
+# (the file is one line per entry — prose is the exception) rides after the entries,
+# ours first then theirs, never dropped.
+# THE AMENDMENT EXTENSION: a stale line is a dated ours-tail entry that base carried
+# past the shared prefix and theirs no longer carries (ours kept it, theirs rewrote
+# or deleted it); a novel line is a dated theirs-tail entry base never carried (the
+# rewrite). A stale line is dropped — its amendment kept, the duplicate gone — only
+# when the counts of stale and novel entries on its date line agree exactly and are
+# non-zero: the amend keeps the entry's date (it rewords the decision line, not the
+# decision day), so a same-day rewrite yields exactly one new line per old line. Any
+# disagreement keeps the plain union for that date — conservative: an amendment line
+# is never lost, and an ambiguous shape at worst leaves the stale line beside it
+# instead of inventing a drop. Detection is over the three stage blobs (content
+# level); no git diff is consulted.
+DECISIONS_ENTRY_RE='^- [0-9]{4}-[0-9]{2}-[0-9]{2}[[:space:]]'
+resolve_decisions() {
+  local -a a b c
+  mapfile -t c <"$1"
+  mapfile -t a <"$2"
+  mapfile -t b <"$3"
+  local n=${#a[@]} m=${#b[@]} clen=${#c[@]} p=0 i j
+  while [ "$p" -lt "$n" ] && [ "$p" -lt "$m" ] && [ "${a[$p]}" = "${b[$p]}" ]; do
+    p=$((p + 1))
+  done
+  # MID-FILE REFUSAL (ticket #154): the re-emit prints the shared head verbatim, then
+  # the dated entries sorted by date line, then any non-entry tail lines LAST — that
+  # preserves file order only when the divergence is TAIL-CLASS, i.e. neither side
+  # deviates from BASE above the base's last dated-entry line. Measured against the
+  # base (not the ours/theirs shared head, whose last entry index is always BELOW the
+  # divergence index by construction — the literal head-relative test can never fire):
+  # either side's common prefix with the base ending above that line puts body content
+  # into the re-emitted region → UNCOVERED → refuse (caller exits 3, branch named).
+  # A base with no dated-entry line (add/add, prose-only) has no reference line and
+  # stays ruled; the boundary (prefix exactly AT the last entry line) is the
+  # modify-vs-append amend shape the #145 fold handles, and stays ruled.
+  if [ "$clen" -gt 0 ]; then
+    local eb=-1 k p1=0 p2=0
+    for ((k = 0; k < clen; k++)); do [[ "${c[k]}" =~ $DECISIONS_ENTRY_RE ]] && eb=$k; done
+    if [ "$eb" -ge 0 ]; then
+      while [ "$p1" -lt "$clen" ] && [ "$p1" -lt "$n" ] && [ "${c[$p1]}" = "${a[$p1]}" ]; do p1=$((p1 + 1)); done
+      while [ "$p2" -lt "$clen" ] && [ "$p2" -lt "$m" ] && [ "${c[$p2]}" = "${b[$p2]}" ]; do p2=$((p2 + 1)); done
+      { [ "$p1" -lt "$eb" ] || [ "$p2" -lt "$eb" ]; } && return 1
+    fi
+  fi
+  for ((i = 0; i < p; i++)); do printf '%s\n' "${a[$i]}"; done
+  local seen drop btmp ctmp d cs cn
+  seen=$(mktemp); drop=$(mktemp); btmp=$(mktemp); ctmp=$(mktemp)
+  # Seed the dedup map with the shared head: a tail entry the context ALREADY
+  # carries in the prefix must not be re-appended (dedup against the context,
+  # not only against the tails).
+  { for ((i = 0; i < p; i++)); do printf '%s\n' "${a[i]}"; done } >"$seen"
+  { for ((i = 0; i < m; i++)); do printf '%s\n' "${b[i]}"; done } >"$btmp"
+  { for ((i = p; i < clen; i++)); do printf '%s\n' "${c[i]}"; done } >"$ctmp"
+  # stale/novel as the block above describes; dates parallel the line arrays.
+  local -a stale=() novel=() stale_dates=() novel_dates=()
+  for ((i = p; i < n; i++)); do
+    [[ "${a[$i]}" =~ $DECISIONS_ENTRY_RE ]] || continue
+    grep -Fxq -- "${a[$i]}" "$ctmp" || continue
+    grep -Fxq -- "${a[$i]}" "$btmp" && continue
+    stale+=("${a[$i]}")
+  done
+  for ((i = p; i < m; i++)); do
+    [[ "${b[$i]}" =~ $DECISIONS_ENTRY_RE ]] || continue
+    grep -Fxq -- "${b[$i]}" "$1" && continue
+    novel+=("${b[$i]}")
+  done
+  for ((i = 0; i < ${#stale[@]}; i++)); do
+    stale_dates[i]=$(printf '%s' "${stale[i]}" | cut -c3-12)
+  done
+  for ((i = 0; i < ${#novel[@]}; i++)); do
+    novel_dates[i]=$(printf '%s' "${novel[i]}" | cut -c3-12)
+  done
+  for ((i = 0; i < ${#stale[@]}; i++)); do
+    d=${stale_dates[i]} cs=0 cn=0
+    for ((j = 0; j < ${#stale[@]}; j++)); do
+      [ "${stale_dates[j]}" = "$d" ] && cs=$((cs + 1))
+    done
+    for ((j = 0; j < ${#novel[@]}; j++)); do
+      [ "${novel_dates[j]}" = "$d" ] && cn=$((cn + 1))
+    done
+    if [ "$cs" = "$cn" ] && [ "$cs" -ge 1 ]; then
+      printf '%s\n' "${stale[i]}" >>"$drop"
+    fi
+  done
+  {
+    for ((i = p; i < n; i++)); do
+      if [[ "${a[$i]}" =~ $DECISIONS_ENTRY_RE ]]; then
+        printf '%s\t0\t%s\t%s\n' "$(printf '%s' "${a[$i]}" | cut -c3-12)" "$i" "${a[$i]}"
+      fi
+    done
+    for ((i = p; i < m; i++)); do
+      if [[ "${b[$i]}" =~ $DECISIONS_ENTRY_RE ]]; then
+        printf '%s\t1\t%s\t%s\n' "$(printf '%s' "${b[$i]}" | cut -c3-12)" "$i" "${b[$i]}"
+      fi
+    done
+  } | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2n -k3,3n | awk -F'\t' '
+    FILENAME == ARGV[1] { seen[$0] = 1; next }
+    FILENAME == ARGV[2] { drop[$0] = 1; next }
+    { line = $4; for (i = 5; i <= NF; i++) line = line "\t" $i; if (!(line in seen) && !(line in drop)) { seen[line] = 1; print line } }
+  ' "$seen" "$drop" -
+  rm -f "$seen" "$drop" "$btmp" "$ctmp"
+  for ((i = p; i < n; i++)); do
+    [[ "${a[$i]}" =~ $DECISIONS_ENTRY_RE ]] || printf '%s\n' "${a[$i]}"
+  done
+  for ((i = p; i < m; i++)); do
+    [[ "${b[$i]}" =~ $DECISIONS_ENTRY_RE ]] || printf '%s\n' "${b[$i]}"
+  done
+}
+
+# stack_branch BRANCH — replay BRANCH onto $base_ref: rule-resolve fully covered
+# conflicts (logging each), refuse everything else (exit 3, branch named — the
+# original contract). $logs holds the resolved-file artifacts.
+stack_branch() {
+  local branch=$1 advance rule file entry sb so st d unmerged unresolved refused
+  local -a covered=()
+  advance=rebase
+  while :; do
+    if [ "$advance" = rebase ]; then
+      git rebase -q --onto "$base_ref" "$(upstream_of "$branch")" >/dev/null 2>&1 && return 0
+    else
+      GIT_EDITOR=true git rebase --continue >/dev/null 2>&1 && return 0
+    fi
+    advance="continue"
+    unmerged=$(git diff --name-only --diff-filter=U)
+    [ -n "$unmerged" ] || break
+    covered=()
+    unresolved=""
+    refused=""
+    while IFS= read -r file; do
+      [ -n "$file" ] || continue
+      rule=$(conflict_rule "$file")
+      sb=$(stage_blob "$file" 1); so=$(stage_blob "$file" 2); st=$(stage_blob "$file" 3)
+      # A missing STAGE 2 or STAGE 3 is a deletion shape (delete/modify,
+      # modify/delete): refuse exactly like an uncovered file. Only a missing
+      # STAGE 1 (add/add) proceeds — resolved against the empty base side.
+      if [ -z "$rule" ] || [ -z "$so" ] || [ -z "$st" ]; then
+        unresolved=$file
+        break
+      fi
+      covered+=("$file|$rule|$sb|$so|$st")
+    done <<<"$unmerged"
+    [ -z "$unresolved" ] || break
+    d=$logs/rebase-auto-$(enc_name "$branch").d
+    mkdir -p "$d"
+    for entry in "${covered[@]}"; do
+      IFS='|' read -r file rule sb so st <<<"$entry"
+      # Only the BASE stage can be missing here (add/add): that side is EMPTY —
+      # resolve against it (the guard keeps a cat-file fatal out of the gate
+      # output). Missing ours/theirs was already refused above.
+      [ -n "$sb" ] && git cat-file blob "$sb" >"$d/base" || : >"$d/base"
+      git cat-file blob "$so" >"$d/ours"
+      git cat-file blob "$st" >"$d/theirs"
+      case "$rule" in
+        "$RULE_DECISIONS")
+          resolve_decisions "$d/base" "$d/ours" "$d/theirs" >"$d/resolved" || {
+            # Ticket #154: the divergence from the base sits above the file's last
+            # dated-entry line — a mid-file shape the rule cannot re-emit in order:
+            # UNCOVERED, refuse exactly like an uncovered file.
+            refused=$file
+            break
+          }
+          ;;
+        "$RULE_SMOKE") git merge-file -p --union "$d/ours" "$d/base" "$d/theirs" >"$d/resolved" ;;
+      esac
+      cp -f "$d/resolved" "$file"
+      git add -- "$file"
+      cp -f "$d/resolved" "$logs/rebase-auto-$(enc_name "$branch")-$(enc_name "$file").txt"
+      printf 'auto-resolved: %s on %s\n' "$rule" "$file"
+    done
+    if [ -n "$refused" ]; then
+      rm -rf "$d"
+      printf 'auto-resolve refused: %s (mid-file divergence — not a tail-append shape)\n' "$refused"
+      break
+    fi
+    rm -rf "$d"
+    if git diff --cached --quiet; then
+      # The resolution reproduces the current state: the commit is empty — skip it.
+      GIT_EDITOR=true git rebase --skip >/dev/null 2>&1 && return 0
+    else
+      continue
+    fi
+  done
+  git rebase --abort >/dev/null 2>&1
+  git checkout -q --detach "$DL_REMOTE/$DL_BASE"
+  gate_record red "rebase-conflict-at-$branch"
+  echo "TRAIN rebase conflict at $branch"
+  exit 3
+}
+
 for branch in "$@"; do
   git rev-parse -q --verify "$DL_REMOTE/$branch^{commit}" >/dev/null ||
     dl_die "$DL_REMOTE/$branch does not exist (push the branch first)"
   source_head=$(git rev-parse "$DL_REMOTE/$branch")
   git branch -q -f "train-$branch" "$source_head"
   git checkout -q "train-$branch"
-  if ! git rebase -q --onto "$base_ref" "$(upstream_of "$branch")" >/dev/null 2>&1; then
-    git rebase --abort >/dev/null 2>&1
-    git checkout -q --detach "$DL_REMOTE/$DL_BASE"
-    echo "TRAIN rebase conflict at $branch"
-    exit 3
-  fi
+  stack_branch "$branch"
   base_ref="train-$branch"
   previous=$branch
   records+="$branch $source_head $(git rev-parse HEAD) pending"$'\n'
@@ -95,6 +343,7 @@ done
 setup=$(cfg gate_setup "")
 if [ -n "$setup" ]; then
   if ! bash -c "$setup" >"$logs/train-setup.log" 2>&1; then
+    gate_record red gate_setup
     echo "gate_setup failed (log: $logs/train-setup.log)"
     echo "TRAIN RED"
     exit 1
@@ -113,6 +362,7 @@ check_field() {
 
 all_green=yes
 summary=""
+failures=""
 count=$(cfg_len checks)
 for ((i = 0; i < count; i++)); do
   name=$(check_field "$i" name "check-$((i + 1))")
@@ -126,7 +376,7 @@ for ((i = 0; i < count; i++)); do
   fi
   rc=$?
   echo "$name rc=$rc (log: $log)"
-  [ "$rc" -eq 0 ] || all_green=""
+  [ "$rc" -eq 0 ] || { all_green=""; failures="${failures:+$failures,}$name"; }
   pattern=$(check_field "$i" summary "")
   if [ -n "$pattern" ]; then
     summary+="$(grep -E -- "$pattern" "$log" | tail -n 3)"$'\n'
@@ -174,6 +424,7 @@ if [ "$scen_on" = on ] && [ -n "$all_green" ]; then
   if [ "$scen_rc" -ne 0 ]; then
     git checkout -q --detach "$DL_REMOTE/$DL_BASE"
     [ "$scen_rc" -eq 2 ] && exit 2
+    gate_record red scenarios
     echo "TRAIN RED"
     exit 1
   fi
@@ -184,8 +435,10 @@ fi
 git checkout -q --detach "$DL_REMOTE/$DL_BASE"
 if [ -n "$all_green" ]; then
   printf '%s' "$records" >"$train_file"
+  gate_record green -
   echo "TRAIN GREEN"
   exit 0
 fi
+gate_record red "$failures"
 echo "TRAIN RED"
 exit 1

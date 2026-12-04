@@ -11,6 +11,7 @@ missing() {
   echo "MISSING $*"
   problems=$((problems + 1))
 }
+problem() { printf 'PROBLEM %s\n' "$*"; problems=$((problems + 1)); }
 optional() { echo "note    $*"; }
 
 if command -v git >/dev/null 2>&1; then ok "git $(git --version | cut -d' ' -f3)"; else missing "git"; fi
@@ -21,11 +22,19 @@ if command -v gh >/dev/null 2>&1; then
   if gh auth status >/dev/null 2>&1; then ok "gh (authenticated)"; else missing "gh is not logged in (gh auth login)"; fi
 else missing "gh (GitHub CLI) for issues and PRs"; fi
 if command -v flock >/dev/null 2>&1; then ok "flock"; else optional "flock not found: heavy.sh uses lock directories"; fi
-if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
-  ok "systemd user scopes (heavy.memory_max is enforced)"
-else optional "no systemd user manager: heavy.memory_max is not enforced"; fi
-
+# Loaded before the systemd check so the report can say whether a memory cap is even configured:
+# "heavy.memory_max is enforced" is only true when the config actually sets one.
 dl_load_config
+memcap=$(cfg heavy.memory_max "")
+if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+  if [ -n "$memcap" ]; then ok "systemd user scopes (heavy.memory_max is enforced)"
+  else ok "systemd user scopes (ready; no heavy.memory_max configured)"; fi
+elif [ -n "$memcap" ]; then
+  optional "no systemd user manager: heavy.memory_max is not enforced"
+else
+  optional "no systemd user manager (no heavy.memory_max configured — nothing to enforce)"
+fi
+
 if [ -z "$DL_ROOT" ]; then
   missing "a git repository (run inside the project)"
 elif [ ! -f "$DL_CONFIG" ]; then
@@ -247,6 +256,55 @@ if [ -n "$DL_ROOT" ] && git -C "$DL_ROOT" remote get-url "$DL_REMOTE" >/dev/null
   done < <(git -C "$DL_ROOT" for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null)
 fi
 
+# Stale lifecycle labels (ticket #143): the label line IS the loop state — at most one
+# lifecycle label (dl/in-progress, dl/in-review, dl/approved, dl/gated, dl/merged) is
+# current at a time, each transition retiring the previous. Accumulation — an OPEN issue
+# carrying >1, a CLOSED issue carrying one other than dl/merged — is NOTED, never counted
+# (the same collector-not-bulldozer stance as the orphan-branch scan above): the repair is
+# a one-line edit the operator makes with consent. dl/blocked and dl/area/* pause and
+# classify, respectively — they are not lifecycle labels and never count. The scan is
+# skipped silently when gh is missing, unauthenticated or the tracker query fails: a
+# degraded tracker is already named by the auth check above, and the scan must not turn
+# the outage into per-issue noise.
+LC_LIFECYCLE=(dl/in-progress dl/in-review dl/approved dl/gated dl/merged)
+lc_is_lifecycle() { local l; for l in "${LC_LIFECYCLE[@]}"; do [ "$1" = "$l" ] && return 0; done; return 1; }
+lc_pairs() { # LC_PAIRS ISSUE_LIST_JSON -> one "<number><TAB><label>" line per attached label
+  if command -v jq >/dev/null 2>&1; then
+    jq -r '.[] | .number as $n | (.labels // [])[] | "\($n)\t\(.name)"' <<<"$1"
+  else
+    python3 -c 'import json,sys
+for r in json.loads(sys.stdin.read()):
+    for l in (r.get("labels") or []):
+        print("%d\t%s" % (r["number"], l["name"]))' <<<"$1"
+  fi
+}
+lc_scan_state() { # LC_SCAN_STATE STATE — note the stale accumulations among that state's issues
+  local state=$1 rows
+  rows=$(gh issue list --state "$state" --json number,labels --limit 500 2>/dev/null) || return 0
+  local -A have=()
+  local n l
+  while IFS=$'\t' read -r n l; do
+    [ -n "$n" ] || continue
+    lc_is_lifecycle "$l" || continue
+    have[$n]="${have[$n]:+${have[$n]}, }$l"
+  done < <(lc_pairs "$rows")
+  local seps
+  for n in "${!have[@]}"; do
+    if [ "$state" = open ]; then
+      seps=${have[$n]//[^,]}
+      [ $(( ${#seps} + 1 )) -gt 1 ] &&
+        optional "stale lifecycle labels: open #${n} carries ${have[$n]} — each transition retires the previous (want at most one)"
+    else
+      [ "${have[$n]}" != "dl/merged" ] &&
+        optional "stale lifecycle labels: closed #${n} carries ${have[$n]} — a closed issue ends with dl/merged (+ dl/area/*, dl/blocked)"
+    fi
+  done
+}
+if [ -n "$DL_ROOT" ] && command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+  lc_scan_state open
+  lc_scan_state closed
+fi
+
 # Extension runtime: the installed extension imports typebox and the pi package at load time;
 # a repo missing either dies inside pi with an inscrutable load error, so doctor catches it here.
 # Resolution is probed with Node's own resolver FROM THE EXTENSION DIRECTORY — the same lookup
@@ -293,6 +351,55 @@ for (const pkg of ["typebox", "@earendil-works/pi-coding-agent"]) {
       ok "extension runtime (node $(node --version), typebox, pi-coding-agent)"
     fi
   fi
+fi
+# Provider tool-name grammar probe (ticket #107 — #99's pin as an operational surface):
+# a STATIC validation of the registered control-plane tool names against the strictest
+# common provider function-name grammar — NO live API call (the doctor stays offline).
+# The names and the grammar come from the extension's single source (toolnames.ts), so
+# this check and the unit-test pin share one list and one ruler. The provider is taken
+# from MULTIPI_PROVIDER (documented operator seam), falling back to PI_PROVIDER (pi's
+# shell-tool session env); MULTIPI_PROBE_TOOL_NAMES (colon-separated) is the diagnostic
+# seam that what-ifs a name change (empty = unset). The evaluator is pure node, so the
+# one-shot never drags the pi runtime in — the same compute-then-tally discipline as
+# the factory and policy reports: node prints one JSON object, doctor applies the lines.
+probe_src=""
+for cand in "$DL_ROOT/.pi/extensions/multipi-devloop/src" "$scripts_dir/../extension/src"; do
+  if [ -f "$cand/toolnames.ts" ]; then probe_src=$cand; break; fi
+done
+if [ -z "$probe_src" ]; then
+  optional "provider tool-name grammar probe unavailable (extension source not found)"
+elif ! command -v node >/dev/null 2>&1; then
+  optional "provider tool-name grammar probe skipped (node not found)"
+else
+  probe_err=$(mktemp)
+  # EXIT trap owns the temp file until the normal path resets it (the factory pattern):
+  # a mid-run death cannot leak it.
+  trap 'rm -f "$probe_err"' EXIT
+  probe_json=$(
+    PROBE_SRC=$probe_src node --input-type=module -e '
+const m = await import(process.env.PROBE_SRC + "/toolnames.ts");
+process.stdout.write(JSON.stringify(m.probeToolNameGrammar(m.toolNamesFromEnv(process.env), m.resolveProvider(process.env))));
+' 2>"$probe_err"
+  )
+  if [ -z "$probe_json" ]; then
+    perr_first=$(head -n 1 "$probe_err")
+    optional "provider tool-name grammar probe unavailable (node import failed${perr_first:+: $perr_first})"
+  else
+    p_provider=$(json_get provider <<<"$probe_json")
+    p_strict=$(json_get strict <<<"$probe_json")
+    p_count=$(json_get count <<<"$probe_json")
+    [ "$p_strict" = "true" ] && p_provider="$p_provider (grammar-strict)"
+    echo "        provider      $p_provider"
+    bad_n=$(json_len bad <<<"$probe_json")
+    bi=0
+    while [ "$bi" -lt "$bad_n" ]; do
+      problem "provider $p_provider rejects tool name $(json_get "bad.$bi" <<<"$probe_json") (grammar ^[A-Za-z][A-Za-z0-9_-]*\$)"
+      bi=$((bi + 1))
+    done
+    [ "$bad_n" -eq 0 ] && ok "provider tool-name grammar ($p_count tools)"
+  fi
+  rm -f "$probe_err"
+  trap - EXIT
 fi
 [ "$problems" -eq 0 ] && echo "doctor: ready" || echo "doctor: $problems problem(s)"
 [ "$problems" -eq 0 ]

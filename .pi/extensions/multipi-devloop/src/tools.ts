@@ -1,12 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Type, type TSchema } from "typebox";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import type { AgentToolResult, AgentToolUpdateCallback, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { loadConfig, resolvePaths, resolveState, repoSlugFromRemote, scenariosOn, type DevloopConfig, type Paths } from "./config.ts";
-import { readState, updateState, pruneDead, runningCount, type DispatchEntry, type DispatchState } from "./state.ts";
+import { TOOL_NAMES } from "./toolnames.ts";
+import { readState, updateState, pruneDead, reconcileState, runningCount, unseenTerminals, ackTerminals, readSeen, terminalTime, type DispatchEntry, type DispatchState } from "./state.ts";
 import {
 	branchSlug,
 	worktreePath,
@@ -21,9 +22,10 @@ import {
 	buildScenarioComment,
 } from "./brief.ts";
 import * as childreg from "./childreg.ts";
-import { spawnPi, type ChildResult } from "./child.ts";
+import { spawnPi, parentModelArg, type ChildResult } from "./child.ts";
 import { discoverRoles, findRole } from "./roles.ts";
-import { listOpenIssues, listClosedIssueNumbers, addLabel, latestComment, addComment, type Issue } from "./issues.ts";
+import { listOpenIssues, listClosedIssueNumbers, setLifecycleLabel, latestComment, issueComments, addComment, type Issue } from "./issues.ts";
+import { countShouldFixRounds, acceptTailDue } from "./polish.ts";
 import { scanStore, coveredTicketsFromScan } from "./scenarios.ts";
 import {
 	evaluateStopGate,
@@ -33,6 +35,10 @@ import {
 	readCounter,
 	writeCounter,
 	resetCounter,
+	driveStatePath,
+	readDriveState,
+	writeDriveState,
+	resetDriveState,
 } from "./stopgate.ts";
 import { runGateTrain, type GateOutcome } from "./gate.ts";
 import { runMergeTrain, type MergeOutcome } from "./merge.ts";
@@ -128,13 +134,175 @@ export function noteFilePath(ctx: ToolContext, branch: string): string {
 /** Abort controllers for children this session spawned (session-lifetime registry). */
 const controllers = new Map<string, AbortController>();
 
+/** Soft per-role duration hints for the receipt (a hint, not a timer — the child's silence
+ * watchdog, the board's OVER BOUND tag and devloop_cancel are the real net for a stuck child). */
+const EXPECTED_MINUTES: Record<string, number> = {
+	implementer: 45,
+	"code-reviewer": 15,
+	verifier: 20,
+	nalyst: 15,
+	"scenario-writer": 15,
+};
+
+/** The child's full report file (the receipt names it; written on completion). */
+export function reportFilePath(ctx: ToolContext, key: string): string {
+	return path.join(ctx.stateDir, "reports", `${key}.md`);
+}
+
+/** Persist the child's full report beside the dispatch state, after any side-effect
+ * warnings have been appended to the entry. Atomic (tmp + rename), like the state writers.
+ * Carries a usage footer (the pre-#133 tool result showed it; the report file is the
+ * post-mortem surface now). */
+function writeReportFile(ctx: ToolContext, key: string, res: ChildResult): void {
+	const e = readState(ctx.stateDir)[key];
+	if (!e || e.status === "running") return;
+	const p = reportFilePath(ctx, key);
+	mkdirSync(path.dirname(p), { recursive: true });
+	const u = res.usage;
+	const footer = `\n\n[usage: tokens in/out ${u.input}/${u.output} · $${u.cost.toFixed(4)}]`;
+	const tmp = `${p}.tmp.${process.pid}.${Date.now()}`;
+	writeFileSync(tmp, e.report ? `${e.report.replace(/\n+$/, "")}${footer}\n` : `(no report)${footer}\n`);
+	renameSync(tmp, p);
+}
+
+/** Fire-and-poll receipt (ticket #133): the dispatch contract the orchestrator acts on.
+ * The child key, ticket, role, branch, worktree, notes/plan path, the report file path and
+ * a duration hint — the session is free again, the child keeps running. */
+function dispatchReceipt(ctx: ToolContext, role: string, key: string, ticket: number | undefined, entry: DispatchEntry, extra: { notes?: string; plan?: string }): AgentToolResult<DispatchDetails | undefined> {
+	const id = ticket !== undefined ? ` #${ticket}` : "";
+	const branchPart = entry.branch ? ` (${entry.branch})` : "";
+	const minutes = EXPECTED_MINUTES[role] ?? 15;
+	const lines: string[] = [
+		`DISPATCHED ${role}${id}${branchPart} -> running`,
+		`  key: ${key}`,
+	];
+	if (entry.branch) lines.push(`  branch: ${entry.branch}`);
+	lines.push(`  worktree: ${entry.worktree}`);
+	if (extra.notes) lines.push(`  notes: ${extra.notes}`);
+	if (extra.plan) lines.push(`  plan file: ${extra.plan}`);
+	lines.push(`  report: ${reportFilePath(ctx, key)} (written when the child finishes)`);
+	lines.push(`  expected: ~${minutes} min — the child runs in the BACKGROUND; this session stays free. Poll devloop_status to collect the report (at most once per turn); the watchdog wakes the session when a report lands.`);
+	const details: DispatchDetails = {
+		role,
+		ticket,
+		key,
+		branch: entry.branch,
+		worktree: entry.worktree,
+		notes: extra.notes,
+		reportPath: reportFilePath(ctx, key),
+		expectedMinutes: minutes,
+		status: "dispatched",
+		aborted: false,
+	};
+	return { ...text(lines.join("\n")), details };
+}
+
+/** Role-specific side effects that run when the child reaches a terminal state. */
+type CompletionFn = (ctx: ToolContext, key: string, entry: DispatchEntry, res: ChildResult, warns: string[]) => Promise<void>;
+
+/** Wire the completion handler to the child's promise (fire-and-poll, #133): the terminal
+ * state, the report file and the outcome-driven side effects land AFTER the receipt has
+ * resolved — never inside the tool call. Failures are contained (a side effect that throws
+ * must never surface as an unhandled rejection of a settled tool call). */
+function attachCompletion(ctx: ToolContext, promise: Promise<ChildResult>, key: string, entry: DispatchEntry, completer?: CompletionFn): void {
+	void promise.then((res) => completeChild(ctx, key, entry, completer, res), () => {
+		/* spawnPi never rejects: a spawn failure resolves with exitCode 1 */
+	});
+}
+
+async function completeChild(ctx: ToolContext, key: string, entry: DispatchEntry, completer: CompletionFn | undefined, res: ChildResult): Promise<void> {
+	try {
+		finishEntry(ctx, key, entry, res);
+		const warns: string[] = [];
+		if (completer) await completer(ctx, key, entry, res, warns);
+		if (warns.length > 0) {
+			// A side effect that failed (PR open, scenario comment) is surfaced where the report
+			// is collected: appended to the entry's report, so the late-report tail shows it.
+			updateState(ctx.stateDir, (s) => {
+				const e = s[key];
+				if (e && e.status !== "running") {
+					e.report = `${e.report ?? ""}\n\nWARNING: ${warns.join("; ")}`.replace(/^\n+/, "");
+				}
+			});
+		}
+		writeReportFile(ctx, key, res);
+	} catch (e) {
+		console.error(`devloop child-complete handler error (${key}): ${(e as Error).message}`);
+	}
+}
+
+/** Implementer completion: refresh the remote view, then the outcome-driven side effects
+ * (PR + dl/in-review on DONE; dl/blocked on BLOCKED) — the terminal-line classifier decides,
+ * not the transport's stop reason (the pre-#133 rule, now running post-receipt). */
+async function implementerCompletion(ctx: ToolContext, key: string, entry: DispatchEntry, res: ChildResult, warns: string[]): Promise<void> {
+	const ticket = Number(key);
+	git(["fetch", "-q", ctx.cfg.remote], ctx.cfg.root); // child pushed; refresh the main repo's view
+	const verdict = classifyReport(entry.role, res.finalText);
+	if (verdict === "done" && !res.aborted) {
+		try {
+			execFileSync("bash", [path.join(ctx.scriptsDir, "open-pr.sh"), entry.branch ?? `feat/${ticket}`], {
+				cwd: ctx.cfg.root,
+				env: process.env,
+				stdio: ["ignore", "pipe", "pipe"],
+			});
+			// The try covers BOTH the PR open and the lifecycle label set; the warn names the
+			// step neutrally (ticket #143 review round 2: a label failure after a successful
+			// PR open must not read as a PR failure).
+			setLifecycleLabel(ctx.repoSlug, ticket, "dl/in-review");
+		} catch (e) {
+			warns.push(`PR/label step failed: ${(e as Error).message.split("\n")[0]}`);
+		}
+	} else if (verdict === "blocked") {
+		try {
+			// dl/blocked REPLACES the in-flight state it pauses (ticket #143); the unblock
+			// drops it and the re-dispatch re-sets dl/in-progress (skill §1.2).
+			setLifecycleLabel(ctx.repoSlug, ticket, "dl/blocked");
+		} catch {
+			/* labelling is best-effort; the report carries the reason */
+		}
+	}
+}
+
+/** Scenario-writer completion: DONE posts the scenario TITLES (the dark-mode review list);
+ * BLOCKED labels the ticket dl/blocked (the #11 rule, now running post-receipt). */
+async function scenarioWriterCompletion(ctx: ToolContext, key: string, entry: DispatchEntry, res: ChildResult, warns: string[]): Promise<void> {
+	const ticket = Number(key.replace("scenario-writer-", ""));
+	const verdict = classifyReport(entry.role, res.finalText);
+	if (verdict === "done" && !res.aborted) {
+		// Only this ticket's own lines (t<ticket>-) may land on its review list; a writer
+		// reporting a foreign id cannot pollute it.
+		const lines = scenarioLinesForTicket(ticket, parseScenarioLines(res.finalText));
+		if (lines.length > 0) {
+			try {
+				addComment(ctx.repoSlug, ticket, buildScenarioComment(ticket, lines));
+			} catch (e) {
+				warns.push(`could not comment the scenarios: ${(e as Error).message.split("\n")[0]}`);
+			}
+		}
+	} else if (verdict === "blocked") {
+		try {
+			setLifecycleLabel(ctx.repoSlug, ticket, "dl/blocked");
+		} catch {
+			/* labelling is best-effort; the report carries the reason */
+		}
+	}
+}
+
 export interface DispatchDetails {
 	role: string;
 	ticket?: number;
+	/** The dispatch-state key the child runs under (the devloop_cancel target). */
+	key: string;
 	branch?: string;
 	worktree: string;
-	status: string;
-	aborted: boolean;
+	/** The notes file path (implementer). */
+	notes?: string;
+	/** Where the child's full report lands on completion. */
+	reportPath: string;
+	/** Soft expected-duration hint (minutes). */
+	expectedMinutes: number;
+	status: "dispatched";
+	aborted: false;
 }
 
 function text(result: string): { content: { type: "text"; text: string }[]; details: undefined } {
@@ -146,6 +314,31 @@ function inFlightList(state: DispatchState): string {
 		.filter(([, e]) => e.status === "running")
 		.map(([k, e]) => `#${k} ${e.role} (${e.branch ?? e.worktree})`);
 	return rows.length ? rows.join("; ") : "(none)";
+}
+
+/** Report tail for the late-report surface: the last few non-empty lines, bounded, the
+ * terminal line (STATUS/VERDICT) at the end is what the orchestrator acts on. */
+function reportTail(report: string | undefined, maxLines = 4, maxChars = 400): string {
+	if (!report) return "(no report)";
+	const lines = report.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "");
+	const tail = lines.slice(-maxLines).join("\n");
+	return tail.length > maxChars ? `…${tail.slice(-maxChars)}` : tail;
+}
+
+/** Render the late-report section (non-table on purpose: the structural pin keeps the
+ * operator board to its pipe tables). Empty input yields the (none) fallback line. */
+function lateReportsBlock(late: Array<[string, DispatchEntry]>): string[] {
+	if (late.length === 0) return ["(none)"];
+	const lines: string[] = [];
+	for (const [k, e] of late) {
+		// Numeric keys are tickets; ad-hoc keys (review-/analyst-/verifier-/scenario-writer-)
+		// are not ticket numbers and name plainly (#121 review round 2).
+		const id = /^\d+$/.test(k) ? `#${k}` : k;
+		const when = e.endedAt ? new Date(e.endedAt).toISOString().slice(0, 16).replace("T", " ") : "?";
+		lines.push(`- ${id} ${e.role} (${e.branch ?? e.worktree}) -> ${e.status} — ended ${when}`);
+		for (const l of reportTail(e.report).split("\n")) lines.push(`  ${l}`);
+	}
+	return lines;
 }
 
 function git(args: string[], cwd: string): void {
@@ -211,7 +404,7 @@ interface DispatchParams {
 	focus?: string;
 }
 
-async function dispatchImpl(ctx: ToolContext, params: DispatchParams, signal: AbortSignal | undefined, onUpdate: AgentToolUpdateCallback<unknown> | undefined): Promise<AgentToolResult<DispatchDetails | undefined>> {
+async function dispatchImpl(ctx: ToolContext, params: DispatchParams, signal: AbortSignal | undefined, onUpdate: AgentToolUpdateCallback<unknown> | undefined, parentModel?: string): Promise<AgentToolResult<DispatchDetails | undefined>> {
 	const role = findRole(ctx.bundledAgentsDir, params.role, ctx.projectAgentsDir);
 	if (!role) {
 		return { ...text(`Unknown role '${params.role}'. Available roles: ${findRoleNames(ctx).join(", ") || "(none)"}`), isError: true };
@@ -237,16 +430,17 @@ async function dispatchImpl(ctx: ToolContext, params: DispatchParams, signal: Ab
 			signal,
 			onUpdate,
 			ticket: params.ticket,
+			parentModel,
 		});
-		const res = await ac.promise;
-		finishEntry(ctx, key, entry, res, signal);
-		return reportResult(role.name, params.ticket, entry, res);
+		attachCompletion(ctx, ac.promise, key, entry);
+		return dispatchReceipt(ctx, role.name, key, params.ticket, entry, {});
 	}
 
 	// ---- analyst: spec/feedback -> ticket plan (no ticket, no capacity slot) --
 	if (params.role === "analyst") {
 		if (!params.spec && !params.focus) return { ...text("analyst requires `spec` (a spec path) or `focus` (operator feedback)"), isError: true };
-		const state = pruneDead(readState(ctx.stateDir));
+		const state = readState(ctx.stateDir);
+		pruneDead(state);
 		const slug = branchSlug(params.spec ? path.basename(params.spec) : "operator-feedback") || "analysis";
 		const key = `analyst-${slug}`;
 		if (state[key]?.status === "running") {
@@ -266,10 +460,10 @@ async function dispatchImpl(ctx: ToolContext, params: DispatchParams, signal: Ab
 			worktree: ctx.cfg.root,
 			signal,
 			onUpdate,
+			parentModel,
 		});
-		const res = await ac.promise;
-		finishEntry(ctx, key, analystEntry, res, signal);
-		return reportResult(role.name, undefined, analystEntry, res, `\nplan file: ${planPath}`);
+		attachCompletion(ctx, ac.promise, key, analystEntry);
+		return dispatchReceipt(ctx, role.name, key, undefined, analystEntry, { plan: planPath });
 	}
 
 	// ---- scenario-writer: holdout scenarios for a ticket (repo root, no worktree, no capacity slot)
@@ -280,7 +474,8 @@ async function dispatchImpl(ctx: ToolContext, params: DispatchParams, signal: Ab
 			return { ...text("the scenario store is off in this repo's config (a `scenarios` block or `factory: dark` turns it on) — there is nowhere to write the ticket's scenarios"), isError: true };
 		}
 		const key = `scenario-writer-${ticket}`; // distinct from the implementer's <ticket> key
-		const state = pruneDead(readState(ctx.stateDir));
+		const state = readState(ctx.stateDir);
+		pruneDead(state);
 		if (state[key]?.status === "running") {
 			return { ...text(`a scenario-writer for #${ticket} is already running. In-flight: ${inFlightList(state)}`), isError: true };
 		}
@@ -301,42 +496,15 @@ async function dispatchImpl(ctx: ToolContext, params: DispatchParams, signal: Ab
 			storeDir: ctx.paths.scenariosDir,
 			repoRoot: ctx.cfg.root,
 		});
-		const ac = spawnAndTrack(ctx, key, role, { task: brief, worktree: ctx.cfg.root, signal, onUpdate, ticket });
-		const res = await ac.promise;
-		finishEntry(ctx, key, entry, res, signal);
-
-		// Outcome-driven side effects, routed through the terminal-line classifier (#22):
-		// DONE -> the ticket gets the scenario TITLES only (the dark-mode review list);
-		// BLOCKED (e.g. the store lies inside the repository) -> dl/blocked.
-		let extra = "";
-		const verdict = classifyReport(role.name, res.finalText);
-		if (verdict === "done" && !res.aborted) {
-			// Only this ticket's own lines (t<ticket>-) may land on its review list; a writer
-			// reporting a foreign id cannot pollute it.
-			const lines = scenarioLinesForTicket(ticket, parseScenarioLines(res.finalText));
-			if (lines.length === 0) {
-				extra = "\n(no scenario lines for this ticket in the report; nothing commented)";
-			} else {
-				try {
-					addComment(ctx.repoSlug, ticket, buildScenarioComment(ticket, lines));
-					extra = `\nscenarios on the ticket (${lines.length}, titles only): ${lines.map((l) => l.id).join(", ")}`;
-				} catch (e) {
-					extra = `\nWARNING: could not comment the scenarios: ${(e as Error).message.split("\n")[0]}`;
-				}
-			}
-		} else if (verdict === "blocked") {
-			try {
-				addLabel(ctx.repoSlug, ticket, "dl/blocked");
-			} catch {
-				/* labelling is best-effort; the report carries the reason */
-			}
-		}
-		return reportResult(role.name, ticket, entry, res, extra);
+		const ac = spawnAndTrack(ctx, key, role, { task: brief, worktree: ctx.cfg.root, signal, onUpdate, ticket, parentModel });
+		attachCompletion(ctx, ac.promise, key, entry, scenarioWriterCompletion);
+		return dispatchReceipt(ctx, role.name, key, ticket, entry, {});
 	}
 
 	// ---- code-reviewer: reviews an existing pushed branch -------------------
 	if (params.role === "code-reviewer") {
-		const state = pruneDead(readState(ctx.stateDir));
+		const state = readState(ctx.stateDir);
+		pruneDead(state);
 		const ticket = params.ticket;
 		if (ticket === undefined) return { ...text("code-reviewer requires `ticket` (the branch defaults to the ticket's dispatch branch)"), isError: true };
 		const entry = state[String(ticket)];
@@ -367,10 +535,10 @@ async function dispatchImpl(ctx: ToolContext, params: DispatchParams, signal: Ab
 			onUpdate,
 			ticket,
 			branch,
+			parentModel,
 		});
-		const res = await ac.promise;
-		finishEntry(ctx, key, reviewEntry, res, signal);
-		return reportResult(role.name, ticket, reviewEntry, res);
+		attachCompletion(ctx, ac.promise, key, reviewEntry);
+		return dispatchReceipt(ctx, role.name, key, ticket, reviewEntry, {});
 	}
 
 	// ---- implementer: the full deterministic pipeline -----------------------
@@ -378,11 +546,11 @@ async function dispatchImpl(ctx: ToolContext, params: DispatchParams, signal: Ab
 	if (ticket === undefined) return { ...text("implementer requires `ticket`"), isError: true };
 
 	// Local refusals first (no GitHub dependency): busy ticket, then capacity.
-	// Locked read-modify-write: the prune is persisted and concurrent dispatches can't lose entries.
-	const state = updateState(ctx.stateDir, (s) => {
-		pruneDead(s);
-		return s;
-	});
+	// Persisted read-modify-write: dead running entries are reclaimed to crashed (with
+	// endedAt) BEFORE the busy check, so an orphaned child (the dispatch tool bound resolved
+	// while the child kept running, then died) frees its ticket and slot — the stale-
+	// "already running" refusal of ticket #121 can no longer happen.
+	const state = reconcileState(ctx.stateDir).state;
 	const prev = state[String(ticket)];
 	if (prev?.status === "running") {
 		return { ...text(`ticket #${ticket} already has an implementer running. In-flight: ${inFlightList(state)}`), isError: true };
@@ -410,7 +578,7 @@ async function dispatchImpl(ctx: ToolContext, params: DispatchParams, signal: Ab
 	const branch = prev?.branch ?? (slug ? `feat/${ticket}-${slug}` : `feat/${ticket}`);
 	const worktree = prev?.worktree ?? worktreePath(ctx.cfg.root, ticket, ctx.paths.worktreeDir);
 	ensureWorktree(ctx, branch, worktree, !prev);
-	addLabel(ctx.repoSlug, ticket, "dl/in-progress");
+	setLifecycleLabel(ctx.repoSlug, ticket, "dl/in-progress");
 
 	const key = String(ticket);
 	const entry: DispatchEntry = {
@@ -438,37 +606,9 @@ async function dispatchImpl(ctx: ToolContext, params: DispatchParams, signal: Ab
 		reviewNote,
 	});
 	persistEntry(ctx, key, entry);
-	const ac = spawnAndTrack(ctx, key, role, { task: brief, worktree, signal, onUpdate });
-	const res = await ac.promise;
-	finishEntry(ctx, key, entry, res, signal);
-	git(["fetch", "-q", ctx.cfg.remote], ctx.cfg.root); // child pushed; refresh the main repo's view
-
-	// Outcome-driven side effects: PR + labels. The report contract (STATUS line) decides, not the
-	// transport's stop reason — a child that delivered DONE but exited oddly still did the job.
-	let extra = "";
-	const verdict = classifyReport(role.name, res.finalText);
-	if (verdict === "done" && !res.aborted) {
-		try {
-			const out = execFileSync("bash", [path.join(ctx.scriptsDir, "open-pr.sh"), branch], {
-				cwd: ctx.cfg.root,
-				env: process.env,
-				stdio: ["ignore", "pipe", "pipe"],
-			})
-				.toString()
-				.trim();
-			addLabel(ctx.repoSlug, ticket, "dl/in-review");
-			extra = `\nPR: ${out}`;
-		} catch (e) {
-			extra = `\nWARNING: could not open the PR: ${(e as Error).message.split("\n")[0]}`;
-		}
-	} else if (verdict === "blocked") {
-		try {
-			addLabel(ctx.repoSlug, ticket, "dl/blocked");
-		} catch {
-			/* labelling is best-effort; the report carries the reason */
-		}
-	}
-	return reportResult(role.name, ticket, entry, res, extra);
+	const ac = spawnAndTrack(ctx, key, role, { task: brief, worktree, signal, onUpdate, parentModel });
+	attachCompletion(ctx, ac.promise, key, entry, implementerCompletion);
+	return dispatchReceipt(ctx, role.name, key, ticket, entry, { notes: noteFilePath(ctx, branch) });
 }
 
 function findRoleNames(ctx: ToolContext): string[] {
@@ -480,7 +620,7 @@ function spawnAndTrack(
 	ctx: ToolContext,
 	key: string,
 	role: { name: string; filePath: string; tools?: string[]; model?: string },
-	opts: { task: string; worktree: string; signal?: AbortSignal; onUpdate?: AgentToolUpdateCallback<unknown>; ticket?: number; branch?: string },
+	opts: { task: string; worktree: string; signal?: AbortSignal; onUpdate?: AgentToolUpdateCallback<unknown>; ticket?: number; branch?: string; parentModel?: string },
 ): { promise: Promise<ChildResult>; controller: AbortController } {
 	const controller = new AbortController();
 	if (opts.signal) {
@@ -508,6 +648,9 @@ function spawnAndTrack(
 		appendSystemPrompt: role.filePath,
 		tools: role.tools,
 		model: role.model,
+		// #130 / spec §6.1: without a role model the child rides the parent session's
+		// model; neither set ⇒ no --model (the settings-default fast path).
+		parentModel: opts.parentModel,
 		role: role.name,
 		cwd: opts.worktree,
 		signal: controller.signal,
@@ -554,13 +697,25 @@ function spawnAndTrack(
 /** Record a freshly-created dispatch entry as running (idempotent per key). */
 function persistEntry(ctx: ToolContext, key: string, entry: DispatchEntry): void {
 	updateState(ctx.stateDir, (state) => {
-		state[key] = { ...state[key], ...entry };
+		// (#121 review M1) The fresh entry is the entry: every caller passes a complete one,
+		// and the old merge carried the PREVIOUS generation's terminal fields (stale
+		// endedAt/report/error/stopReason) into the new running entry — when that generation
+		// was itself reaped, reapDead's `endedAt ??= now` kept the stale value, terminalTime
+		// equaled the already-acked time, and the second orphan never resurfaced. The pid
+		// stamp is a separate updateState, so the merge bought nothing.
+		state[key] = { ...entry };
 	});
 }
 
 /** Record the terminal state of a dispatch entry (state key = ticket or ad-hoc). */
 export function finishEntry(ctx: ToolContext, key: string, entry: DispatchEntry, res: { exitCode: number; finalText: string; aborted: boolean; stopReason?: string; errorMessage?: string; stderr: string }, signal?: AbortSignal): void {
 	updateState(ctx.stateDir, (state) => {
+		// Generation guard (#121): the reap-then-re-dispatch race. This entry belongs to the
+		// generation that STARTED with this startedAt; if the key now carries a different
+		// startedAt, a re-dispatch took over while the old child's finish was in flight, and a
+		// stale terminal would stomp the new child's running entry.
+		const cur = state[key];
+		if (cur && cur.startedAt !== entry.startedAt) return;
 		entry.report = res.finalText || res.stderr || res.errorMessage || "";
 		entry.stopReason = res.stopReason;
 		if (res.errorMessage) entry.error = res.errorMessage;
@@ -568,6 +723,7 @@ export function finishEntry(ctx: ToolContext, key: string, entry: DispatchEntry,
 		// contract (STATUS for implementer/analyst/verifier/scenario-writer, VERDICT for the
 		// reviewer). Marker quotes in the body never decide; no terminal marker -> crashed (#22).
 		entry.status = res.aborted || signal?.aborted ? "interrupted" : classifyReport(entry.role, res.finalText);
+		entry.endedAt = Date.now();
 		// Keep the live pid recorded at spawn time (the entry object still carries the 0 placeholder).
 		state[key] = { ...entry, pid: state[key]?.pid ?? entry.pid };
 	});
@@ -584,25 +740,6 @@ function statusStamp(ms: number): string {
 /** 123456 -> "123k" for the status line. */
 function compactTokens(n: number): string {
 	return n >= 1000 ? `${Math.round(n / 100) / 10}k` : String(n);
-}
-
-function usageLine(res: { usage: { input: number; output: number; cost: number; totalTokens: number } }): string {
-	const u = res.usage;
-	return `tokens in/out ${u.input}/${u.output} · $${u.cost.toFixed(4)}`;
-}
-
-function reportResult(role: string, ticket: number | undefined, entry: DispatchEntry, res: { finalText: string; aborted: boolean; stopReason?: string; errorMessage?: string; stderr: string; usage: { input: number; output: number; cost: number; totalTokens: number } }, extra = ""): AgentToolResult<DispatchDetails | undefined> {
-	const head = `${role} #${ticket ?? "?"} (${entry.branch ?? entry.worktree}) -> ${entry.status}`;
-	const transport = res.stopReason && res.stopReason !== "end" ? ` [transport: stopReason=${res.stopReason}${res.errorMessage ? ` error="${res.errorMessage}"` : ""}]` : "";
-	const body = res.aborted
-		? "interrupted before completion"
-		: res.finalText || res.errorMessage || res.stderr || `(no output; stopReason=${res.stopReason ?? "n/a"})` + transport;
-	const isError = res.aborted || (res.stopReason !== "end" && !res.aborted);
-	return {
-		...text(`${head}${transport}\n[${usageLine(res)}]\n\n${body}${extra}`),
-		details: { role, ticket, branch: entry.branch, worktree: entry.worktree, status: entry.status, aborted: res.aborted } as DispatchDetails,
-		...(isError ? { isError: true } : {}),
-	};
 }
 
 function ensureWorktree(ctx: ToolContext, branch: string, worktree: string, fresh: boolean): void {
@@ -624,7 +761,8 @@ function ensureWorktree(ctx: ToolContext, branch: string, worktree: string, fres
 // Cancel
 // ---------------------------------------------------------------------------
 export function cancelImpl(ctx: ToolContext, key: string): AgentToolResult<undefined> {
-	const state = pruneDead(readState(ctx.stateDir));
+	const state = readState(ctx.stateDir);
+	pruneDead(state);
 	const entry = state[key];
 	if (!entry) return { ...text(`no dispatch known for '${key}'`), isError: true };
 	if (entry.status !== "running") return { ...text(`dispatch '${key}' is ${entry.status}, not running`), isError: true };
@@ -639,7 +777,10 @@ export function cancelImpl(ctx: ToolContext, key: string): AgentToolResult<undef
 	}
 	updateState(ctx.stateDir, (s) => {
 		const e = s[key];
-		if (e) e.status = "interrupted";
+		if (e && e.status === "running") {
+			e.status = "interrupted";
+			e.endedAt = Date.now();
+		}
 	});
 	return { ...text(`cancel sent for '${key}' (pid ${entry.pid || "?"}); the worktree is kept for a re-dispatch`) };
 }
@@ -721,7 +862,8 @@ function gitHeadAndDirty(worktree: string): { head?: string; dirty?: number } {
 const PAUSE_EXIT_GRACE_MS = 15_000;
 
 export async function pauseImpl(ctx: ToolContext): Promise<AgentToolResult<undefined>> {
-	const state = pruneDead(readState(ctx.stateDir));
+	const state = readState(ctx.stateDir);
+	pruneDead(state);
 	const runningKeys = Object.keys(state).filter((k) => state[k]?.status === "running");
 	const now = Date.now();
 
@@ -740,7 +882,10 @@ export async function pauseImpl(ctx: ToolContext): Promise<AgentToolResult<undef
 	for (const key of runningKeys) {
 		updateState(ctx.stateDir, (s) => {
 			const e = s[key];
-			if (e && e.status === "running") e.status = "interrupted";
+			if (e && e.status === "running") {
+				e.status = "interrupted";
+				e.endedAt = Date.now();
+			}
 		});
 	}
 
@@ -752,7 +897,8 @@ export async function pauseImpl(ctx: ToolContext): Promise<AgentToolResult<undef
 	const laggards = childreg.runningChildren().map((c) => c.key);
 
 	// 3) Per-child forensics (re-read: statuses are now 'interrupted') + board snapshot.
-	const after = pruneDead(readState(ctx.stateDir));
+	const after = readState(ctx.stateDir);
+	pruneDead(after);
 	const interruptedKeys = Object.keys(after).filter((k) => after[k]?.status === "interrupted");
 	const children: HandoffChild[] = interruptedKeys.map((key) => {
 		const e = after[key]!;
@@ -811,12 +957,24 @@ export async function evaluateSettle(cwd: string): Promise<{ entries: { type: "c
 		const ctx = buildContext(cwd);
 		const cfg = ctx.cfg;
 		const [fc, issues, closed] = await Promise.all([runFastCheck(cfg.fastCheck ?? null, ctx.cfg.root), listOpenIssues(ctx.repoSlug), listClosedIssueNumbers(ctx.repoSlug)]);
-		const state = pruneDead(readState(ctx.stateDir));
+		// Reclaimed (persisted) state: a child that died out from under a bounded dispatch is
+		// crashed here, not phantom-running — its slot and its ticket free for the drive below.
+		const { state } = reconcileState(ctx.stateDir);
 		const running = Object.values(state).filter((e) => e.status === "running" && e.role === "implementer").length;
-		// Startability rule (spec §4): with the store on, only tickets covered by a valid
-		// t<ticket>- scenario drive the loop; a missing store dir scans to [] (nothing covered)
-		// and an unreadable store likewise covers nothing (fail-closed).
+		// Phased loop drive (ticket #147): each open issue carries its own facts (phase labels,
+		// its implementer entry's status, whether its review is RUNNING) so the gate classifies
+		// the drive clauses — dispatchable / delivered-awaiting-review / approved-awaiting-gate /
+		// gated-awaiting-merge — and every clause names the tickets it counts. A child in
+		// flight (implementer or running review) drives NOTHING: the 2026-11-25 livelock
+		// miscounted in-pipeline tickets as "startable" and re-injected one identical message
+		// per settle. A terminal entry (crashed/interrupted/blocked) still drives the dispatch
+		// clause, and a done entry with no RUNNING review drives the review clause (the #121/
+		// #124 shapes, now owned by the classification in stopgate.ts).
 		const storeOn = scenariosOn(cfg);
+		// Repeat-breaker state (ticket #147): persisted next to the bounded counter file (it
+		// survives session restarts; any change to the drive state resets the count).
+		const dpath = driveStatePath(ctx.cfg.root);
+		const dstate = readDriveState(dpath);
 		const decision = evaluateStopGate({
 			fastCheckPassed: fc.passed,
 			fastCheckTail: fc.tail,
@@ -824,11 +982,17 @@ export async function evaluateSettle(cwd: string): Promise<{ entries: { type: "c
 			requireCleanTree: cfg.stopGate.requireCleanTree,
 			maxBlocks: cfg.stopGate.maxBlocks,
 			currentBlocks: readCounter(counterPath(ctx.cfg.root)),
-			issues: issues.map((i) => ({
-				number: i.number,
-				blocked: i.labels.includes("dl/blocked"),
-				deps: [...i.body.matchAll(/Depends on #(\d+)/g)].map((m) => Number(m[1])),
-			})),
+			issues: issues.map((i) => {
+				const impl = state[String(i.number)];
+				return {
+					number: i.number,
+					blocked: i.labels.includes("dl/blocked"),
+					deps: [...i.body.matchAll(/Depends on #(\d+)/g)].map((m) => Number(m[1])),
+					labels: i.labels,
+					implementer: impl?.role === "implementer" ? impl.status : undefined,
+					reviewRunning: state[`review-${i.number}`]?.status === "running",
+				};
+			}),
 			closed,
 			inFlight: Object.entries(state)
 				.filter(([, e]) => e.status === "running" && e.role === "implementer")
@@ -838,14 +1002,36 @@ export async function evaluateSettle(cwd: string): Promise<{ entries: { type: "c
 			cap: cfg.heavy.slots,
 			scenariosOn: storeOn,
 			covered: storeOn ? coveredTicketsFromScan(scanStore(ctx.paths.scenariosDir)) : [],
+			lastDriveFingerprint: dstate?.fp,
+			driveBlocks: dstate?.n ?? 0,
 		});
 		if (decision.action === "pass") {
-			if (decision.gaveUp) resetCounter(counterPath(ctx.cfg.root));
+			if (decision.gaveUp) {
+				// The exhausted red-fast-check/dirty clause gives up BEFORE classifying the
+				// drive: that settle never evaluated the drive state, so its repeat file
+				// survives — a green return under the identical fingerprint CONTINUES the
+				// K-cycle (n=K → release) instead of re-burning a full 3-block cycle (ticket
+				// #147 review round 2).
+				resetCounter(counterPath(ctx.cfg.root));
+			} else {
+				// A passed settle that DID evaluate the drive (the K-cycle release or a
+				// settle where no clause drives) ends the repeat state: a drive state that
+				// vanishes and later returns must restart the K-cycle from block 1, not
+				// inherit a stale (fingerprint, K) — the audit line's "any change re-blocks"
+				// promise (ticket #147 review follow-up). The non-gaveUp pass is the only
+				// path that clears the file.
+				resetDriveState(dpath);
+			}
+			// The K-repeat release audit rides the console — never the bounded-counter file.
+			if (decision.audit) console.error(decision.audit);
 			return undefined; // let the agent settle
 		}
 		if (decision.bumpCounter) {
 			const cp = counterPath(ctx.cfg.root);
 			writeCounter(cp, readCounter(cp) + 1);
+		} else if (decision.fingerprint) {
+			// A drive block: advance the repeat state (a fresh fingerprint restarts the count).
+			writeDriveState(dpath, decision.fingerprint, (dstate && dstate.fp === decision.fingerprint ? dstate.n : 0) + 1);
 		}
 		return {
 			entries: [{ type: "custom_message", customType: "devloop-stop-gate", content: decision.message, display: true }],
@@ -872,21 +1058,10 @@ export async function formatEditedFile(cwd: string, filePath: string): Promise<v
 // ---------------------------------------------------------------------------
 // Tool registrations
 // ---------------------------------------------------------------------------
-/** The registered control-plane tool names — the single source of truth (one name per tool,
- * no aliases). Underscored, not dotted: the OpenAI function-name grammar
- * (`^[A-Za-z][A-Za-z0-9_-]*$`) rejects a dot, so a dot makes the whole request
- * fail on every grammar-validating provider (observed: Kimi 400). The
- * `tests/unit/tools.test.ts` grammar pin keeps this list portable. Used verbatim in every
- * `name:` field AND every `runBounded(...)` label below — the labels are operator-visible
- * log/reconciliation text and must agree with the registered name. */
-export const TOOL_NAMES = {
-	dispatch: "devloop_dispatch",
-	cancel: "devloop_cancel",
-	pause: "devloop_pause",
-	gate: "devloop_gate",
-	merge: "devloop_merge",
-	status: "devloop_status",
-} as const;
+// The registered control-plane tool names live in ./toolnames.ts (the single
+// source of truth shared with the provider tool-name grammar probe, #107)
+// and are re-exported verbatim below for existing importers.
+export { TOOL_NAMES } from "./toolnames.ts";
 
 const DispatchSchema = Type.Object({
 	role: Type.String({ description: "implementer | code-reviewer | verifier | analyst | scenario-writer" }),
@@ -906,9 +1081,26 @@ export function makeTools(instructions?: string): Array<ToolDefinition<TSchema, 
 		label: "Dispatch dev-loop role agent",
 		promptGuidelines: instructions ? [instructions] : undefined,
 		description:
-			"Dispatch one role agent (implementer / code-reviewer / verifier / analyst / scenario-writer) as an isolated headless child. Implementer runs in its own git worktree; analyst and scenario-writer run at the repo root (no worktree, no capacity slot). For implementer and scenario-writer pass the ticket; everything else (branch, worktree, ports, notes path, brief) is computed deterministically. Blocks until the child reports. At most N implementers run concurrently (N = heavy.slots); a further dispatch is refused with the in-flight list.",
+			"Dispatch one role agent (implementer / code-reviewer / verifier / analyst / scenario-writer) as an isolated headless child. Implementer runs in its own git worktree; analyst and scenario-writer run at the repo root (no worktree, no capacity slot). For implementer and scenario-writer pass the ticket; everything else (branch, worktree, ports, notes path, brief) is computed deterministically. FIRE-AND-POLL: spawns the child and returns a RECEIPT immediately (child key, branch, worktree, notes path, report file path, expected duration) — the child keeps running in the background and the session stays free; the report is collected at the next devloop_status (presented exactly once; the watchdog wakes the session when a report lands). At most N implementers run concurrently (N = heavy.slots); a further dispatch is refused with the in-flight list.",
 		parameters: DispatchSchema,
-		execute: (_id, params: Params<typeof DispatchSchema>, signal, onUpdate, toolCtx) => runBounded(TOOL_NAMES.dispatch, toolCtx, (c) => dispatchImpl(c, params, signal, onUpdate)),
+		execute: (_id, params: Params<typeof DispatchSchema>, signal, onUpdate, toolCtx) => {
+			// The child outlives the tool call (fire-and-poll, #133): once the receipt resolves,
+			// further onUpdate calls would hit a settled call — drop them, never throw.
+			let live = true;
+			const guarded: AgentToolUpdateCallback<unknown> | undefined = onUpdate
+				? (u) => {
+					if (!live) return;
+					try {
+						onUpdate(u);
+					} catch {
+						/* settled tool call: post-receipt updates are dropped, not fatal */
+					}
+				}
+				: undefined;
+			return runBounded(TOOL_NAMES.dispatch, toolCtx, (c) => dispatchImpl(c, params, signal, guarded, parentModelArg(toolCtx.model))).finally(() => {
+				live = false;
+			});
+		},
 	});
 
 	const cancelSchema = Type.Object({
@@ -966,19 +1158,37 @@ export function makeTools(instructions?: string): Array<ToolDefinition<TSchema, 
 	const status = defineTool({
 		name: TOOL_NAMES.status,
 		label: "Dev-loop status",
-		description: "Show the loop's current state: in-flight children, open tickets with dl/ labels, capacity, and the last green gate record.",
+		description: "Show the loop's current state: in-flight children, open tickets with dl/ labels, capacity, and the last green gate record. Reclaims orphaned children (a dead pid reclassifies running -> crashed, freeing the slot and allowing a re-dispatch) and lists the children that reached a terminal state since the last status (late reports, with their report tail).",
 		parameters: Type.Object({}),
 		execute: (_id: string, _p: unknown, _s: AbortSignal | undefined, _u: unknown, toolCtx: { cwd: string }): Promise<AgentToolResult<undefined>> =>
 			runBounded(TOOL_NAMES.status, toolCtx, async (ctx) => {
-				const state = pruneDead(readState(ctx.stateDir));
+				// The reconcile pass: dead running entries are reclassified crashed WITH endedAt
+				// and persisted, so this status (and the board, and the next dispatch) all agree
+				// the slot is free. Late reports surface the terminals since the last status, then
+				// ack them (a re-terminal of the same child carries a new endedAt and resurfaces).
+				const { state } = reconcileState(ctx.stateDir);
+				const late = unseenTerminals(state, readSeen(ctx.stateDir));
 				const kids = Object.entries(state)
 					.map(([k, e]) => `| #${k} | ${e.role} | ${e.branch ?? "-"} | ${e.status} | ${new Date(e.startedAt).toISOString().slice(0, 16).replace("T", " ")} |`)
 					.join("\n");
 				const issues = listOpenIssues(ctx.repoSlug)
 					.map((i) => {
-						const labels = i.labels.filter((l) => l.startsWith("dl/")).join(", ") || "-";
+						const labels = i.labels.filter((l) => l.startsWith("dl/"));
+						const labelNames = labels.join(", ") || "-";
 						const deps = [...i.body.matchAll(/Depends on #(\d+)/g)].map((m) => `#${m[1]}`).join(" ");
-						return `| #${i.number} | ${i.title} | ${labels} | ${deps || "-"} |`;
+						// Polish depth (ticket #105): only a ticket in the review window can accrue
+						// should-fix rounds; a tracker blip there degrades to "-" (status never fails
+						// on an auxiliary probe) and an at-cap depth is flagged for the accept-tail branch.
+						let polish = "-";
+						if (labels.includes("dl/in-review") || labels.includes("dl/approved")) {
+							try {
+								const rounds = countShouldFixRounds(issueComments(ctx.repoSlug, i.number));
+								polish = `${rounds}/${ctx.cfg.review.maxFollowupDepth}${acceptTailDue(rounds, ctx.cfg.review.maxFollowupDepth) ? " cap" : ""}`;
+							} catch {
+								/* depth unknown; the row still renders */
+							}
+						}
+						return `| #${i.number} | ${i.title} | ${labelNames} | ${deps || "-"} | ${polish} |`;
 					})
 					.join("\n");
 				const running = Object.values(state).filter((e) => e.status === "running" && e.role === "implementer").length;
@@ -989,8 +1199,15 @@ export function makeTools(instructions?: string): Array<ToolDefinition<TSchema, 
 				} catch {
 					/* no record */
 				}
+				// (#121 review M2) The ack is the LAST fallibility-free step: the tracker calls
+				// above can error the tool after the report is rendered — if the ledger were
+				// updated first, a gh blip would consume the late report and it would never
+				// surface again. Building the text first means an errored status re-lists it next.
+				if (late.length > 0) {
+					ackTerminals(ctx.stateDir, Object.fromEntries(late.map(([k, e]) => [k, terminalTime(e)])));
+				}
 				return text(
-					[`# devloop status`, "", `Implementers in flight: ${running}/${ctx.cfg.heavy.slots}`, "", "## Children", "| ticket | role | branch | status | since |", "|---|---|---|---|---|", kids || "| - | - | - | (none) | - |", "", "## Open tickets", "| # | title | dl/ labels | depends |", "|---|---|---|---|", issues || "| - | (none) | - | - |", "", `## Last green gate`, train, ""].join("\n"),
+					[`# devloop status`, "", `Implementers in flight: ${running}/${ctx.cfg.heavy.slots}`, "", "## Children", "| ticket | role | branch | status | since |", "|---|---|---|---|---|", kids || "| - | - | - | (none) | - |", "", "## Late reports (terminal since your last status)", ...lateReportsBlock(late), "", "## Open tickets", "| # | title | dl/ labels | depends | polish |", "|---|---|---|---|---|", issues || "| - | (none) | - | - | - |", "", `## Last green gate`, train, ""].join("\n"),
 				);
 		}),
 	});

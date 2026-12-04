@@ -15,7 +15,13 @@ and act on them.
 
 1. Read `AGENTS.md`, the spec it names, `.devloop.json`, `docs/DECISIONS.md` and the repo's spec docs.
 2. `devloop_status` — in-flight children, open tickets with their `dl/` labels, capacity, last green
-   gate. Then `git worktree list` and `git fetch` for anything the state file misses.
+   gate. It RECONCILES as it runs: a child whose pid is dead is re-marked `crashed` (its slot frees
+   and a re-dispatch is allowed — a "refused: already running" after a lost report means the child
+   died unannounced), and children that finished since your last status are listed under
+   "Late reports" — their report tail, presented EXACTLY ONCE (collected from the ledger on this
+   call). Act on them in the same turn: `done` → dispatch the reviewer; `crashed`/`interrupted`
+   with a live worktree → re-dispatch. Then `git worktree list`
+   and `git fetch` for anything the state file misses.
 3. **Handoff:** if `HANDOFF.md` exists in the loop notes dir, read it — the loop was paused by the
    operator. Re-dispatch the listed interrupted children (same ticket -> same worktree; their
    committed and uncommitted work is intact) and continue the pipeline from the labels.
@@ -58,16 +64,42 @@ Then dispatch implementers per the normal rules. If the analyst came back `STATU
   - `dl/gated` — included in a green gate
   - `dl/merged` — squash-merged; then close the issue (`gh issue close <n> --comment ...`)
   - `dl/blocked` — needs a human decision; the ticket body says what
+- **One lifecycle label at a time.** A lifecycle label is one of `dl/in-progress`,
+  `dl/in-review`, `dl/approved`, `dl/gated`, `dl/merged`; ADDING one REMOVES the previous
+  one — a replace, never an accumulate. The loop's own transitions go through
+  `setLifecycleLabel` (adds the new one first, then retires the others), and `scripts/doctor.sh` notes any issue still
+  carrying a stale pile. A green report retires `dl/in-progress` when it sets
+  `dl/in-review`; a merged, closed issue ends carrying `dl/merged` + `dl/area/*` only.
+  When you set a lifecycle label by hand, do both halves in one edit:
+  `gh issue edit <n> --remove-label <old> --add-label <new>`.
+- `dl/blocked` is not a lifecycle label: it PAUSES. Blocking retires the in-flight
+  lifecycle label and leaves `dl/blocked` behind; unblocking drops `dl/blocked`, and the
+  re-dispatch re-sets `dl/in-progress`. `dl/area/*` labels classify — they survive every
+  transition.
 - Comment each transition on the issue (one line: what, which branch, evidence). Issues are the audit
   trail; future sessions and humans read them cold.
 
 ## 2. Scheduling
 
 - Up to `heavy.slots` implementers at once (check `devloop_status`); a fourth concurrent dispatch is
-  refused by the tool with the in-flight list — wait for a report, do not retry in a tight loop.
+  refused by the tool with the in-flight list — wait for the reports, do not retry in a tight loop.
+- **Area-aware scheduling (ticket #134):** every ticket declares its file areas, and you set them at
+  ticket creation — one `dl/area/*` label per area (unlike the `dl/` state labels, which the
+  extension's labelling self-heals, area labels are applied via raw gh: on a fresh install a
+  one-time `gh label create <label>` per label keeps the first `gh issue create --label` from
+  failing): `dl/area/extension` (extension/src + its `.pi/extensions` mirror), `dl/area/smoke`
+  (tests/smoke.sh), `dl/area/skills` (skills/ + the agents/ mirror), `dl/area/scripts` (scripts/),
+  `dl/area/docs` (docs/). The CRITICAL areas — `dl/area/extension`, `dl/area/smoke`, `dl/area/skills` —
+  SERIALIZE: never dispatch a second in-flight implementer that shares a critical area with one
+  already running; the second starts only after the first lands (merged) or is cancelled. Disjoint
+  areas run in parallel as today. Enforcement is your discipline, exactly like the slot cap — the
+  declaration is what makes a violation auditable from the board (two `dl/in-progress` tickets
+  carrying the same critical label). The non-critical areas stay informational: they guide merge
+  order, and the gate's codified conflict rules (§5) absorb the additive-only classes they cause.
 - A ticket is STARTABLE when unblocked and every dependency is merged or in-flight (stacking).
-- Never run two tickets that edit the same hot files at once — conflicts cost more than waiting. Pair
-  tickets from different areas.
+- Never run two tickets that edit the same hot files at once — conflicts cost more than waiting. The
+  area labels ARE that pairing rule; where a ticket declares no areas, treat its diff targets as the
+  declaration and pair accordingly.
 - After every report, gate or merge, dispatch the next startable ticket in the SAME turn. Continuous
   work is the norm; stopping to narrate is not.
 - **Cycle cleanup (only when `.devloop.json` sets `"factory": "dark"`):** once per loop cycle —
@@ -80,11 +112,18 @@ Then dispatch implementers per the normal rules. If the analyst came back `STATU
 ## 3. Dispatch
 
 `devloop_dispatch {role: "implementer", ticket: <n>}` — everything else (branch, worktree, ports,
-notes, brief) is computed for you. When a dependency's branch is pushed but unmerged and the ticket
+notes, brief) is computed for you. **Dispatch is fire-and-poll:** the tool returns a RECEIPT
+immediately (child key, branch, worktree, notes path, the report file path, an expected-duration
+hint) and the child runs in the BACKGROUND — the main thread stays free for the operator. The
+child's report arrives on your next `devloop_status` (the late-report ledger, §0): at most one
+devloop_status per turn, and the watchdog wakes the session when a report lands. Act on the
+receipt in the same turn: dispatch the next startable ticket.
+
+When a dependency's branch is pushed but unmerged and the ticket
 stacks on it, tell the child in a follow-up comment on the ticket before dispatching; the re-dispatch
 brief carries the stack-on context through the branch base.
 
-On the child's report:
+On the child's report (the report tail under "Late reports", once per child):
 - `STATUS: DONE` + label `dl/in-review`: dispatch the reviewer.
 - `STATUS: BLOCKED`: read the reason. Human-decision items: label `dl/blocked`, comment the question
   on the issue, and move to other startable work. Technical blockers the child misdiagnosed: reply
@@ -98,7 +137,38 @@ the implementer. Never skip it; never merge on the implementer's self-review.
 - `VERDICT: CHANGES REQUIRED`: comment the must-fix list verbatim on the issue, re-dispatch the
   implementer for the same ticket (it resumes in the same worktree), then review again. Repeat until
   APPROVE. Cheap should-fix items: fold them into the same round. Expensive ones: follow-up issue.
-- `VERDICT: APPROVE`: label `dl/approved`.
+- `VERDICT: APPROVE`: label `dl/approved`. **Rebase-on-approval (ticket #134, before the branch
+  enters the gate):** after the fetch, if `git merge-base --is-ancestor origin/main <branch-head>`
+  is FALSE the branch sits on a stale base — re-dispatch the OWNING IMPLEMENTER for the same ticket
+  (the re-dispatch resumes the same worktree) with the standing rebase instruction, posted verbatim
+  as a comment on the ticket (the dispatch note rides the same comment):
+  "Standing rebase instruction — your branch is approved but sits on a stale base. Rebase it onto
+  origin/main now. Rebase-only: no new work, no amended commits. Resolve conflicts per the codified
+  rules (docs/DECISIONS.md = chronological-union, keep both additions ordered by date line;
+  tests/smoke.sh = keep both new sections); anything else semantic is a blocker — report
+  STATUS: BLOCKED with the file named. Re-run the smoke sections you touched plus
+  `npx tsc --noEmit`, then re-push with force-with-lease. Nothing else." The review then covers
+  the final tree. If you keep the pre-rebase review instead, say so in the review record and the
+  DECISIONS entry: "reviewed pre-rebase; rebase was rule-resolved only". When the APPROVE
+  carries should-fixes (nothing must-fix), run the polish budget (ticket #105):
+  - A should-fix re-dispatch is ONE ROUND: the comment the re-dispatch rides on must open its
+    FIRST non-empty line with `should-fix follow-up` — the marker alone or followed by a colon
+    (the boundary keeps prose like "should-fix follow-ups are welcome" from counting). The loop
+    counts one round per such marked comment (the ticket's own history IS the depth state; must-fix
+    re-dispatches carry no marker and are never counted).
+  - **Forgotten-marker failure mode:** if a re-dispatch comment omits the marker, that round is
+    invisible to the counter and the brake never trips — the cost is exactly one unbudgeted
+    extra round, which is why the marker belongs in the SAME comment that dispatches.
+  - `scripts/polish-tail.sh <ticket> <area> <findings-file>` counts the rounds against
+    `review.max_followup_depth` (default 2) and makes the deterministic decision:
+    - **Below the cap (rc 10)** — re-dispatch the implementer for the should-fixes (marker comment).
+    - **At/over the cap (rc 0) — accept the tail**: the findings park verbatim as a comment on
+      the reviewed ticket — the ticket's own comment thread is the record, and no polish-backlog
+      ticket is ever created. The ticket is labelled `dl/approved` and proceeds to the gate. No
+      further implementer round for should-fixes: the tail is accepted, the comment is where
+      the polish converges.
+  - Must-fix findings are NEVER subject to the budget: they re-dispatch until APPROVE-clean
+    regardless of depth (correctness is not negotiable).
 
 ## 5. Gate the train (batch, never per-branch)
 
@@ -108,8 +178,14 @@ When the set of `dl/approved` branches stabilises (nothing new expected this pas
    comment the gate log path.
 3. Red: nothing merges. Read the tail, identify the owning ticket(s), dispatch the implementer(s) to
    fix, and re-gate the whole train when they are back.
-4. Conflict at branch X: gate the rest without X; send X's implementer to rebase on the lower
-   branches; re-gate.
+4. Conflict at branch X: the gate's rebase step first applies the codified conflict rules — when
+   EVERY conflicted file is rule-covered AND its divergence is tail-class (docs/DECISIONS.md
+   chronological-union; a divergence above the file's last dated-entry line is NOT tail-class
+   and refuses, ticket #154; tests/smoke.sh additive-both) the conflict is resolved in place,
+   logged `auto-resolved: <rule> on <file>` in the gate output, and the train proceeds.
+   Anything semantic still refuses (exit 3, `TRAIN rebase conflict at X`): gate the rest
+   without X; send X's implementer the standing rebase instruction (§4, on the lower
+   branches); re-gate.
 
 ## 6. Merge
 
@@ -124,10 +200,32 @@ When the set of `dl/approved` branches stabilises (nothing new expected this pas
 
 ## 7. Verify and close
 
-After a meaningful train lands, `devloop_dispatch {role: "verifier", worktree: <where the real output
-lives>, task: <precise, checkable expectations with the commands to run>}`. The verifier's anomalies
-become new tickets (broken expectation = P1 ticket before the loop continues). When the spec section
-is done: mark its issues closed, summarise what shipped and where, and stop ONLY then.
+**Automatic post-merge verification (default ON).** After `devloop_merge` lands a train,
+run `scripts/verify-brief.sh <pre>..<post> [exercise]` (pre = the base the train stacked
+on, post = the merged head; `[exercise]` = the train-specific contract exercise, one
+line). It classifies the train's diff against the shared contracts and is the threshold:
+a train touches one iff its diff carries any of `extension/` (incl. the `.pi/extensions/`
+mirror), `scripts/`, `agents/` (incl. `.pi/agents/`), `skills/` (incl. `.pi/skills/`),
+the `.devloop.json` schema (root `.devloop.json`, `templates/devloop.json`,
+`.pi/templates/devloop.json`), the verifier brief template (`templates/verify-brief.md`),
+or a spec doc under `docs/superpowers/specs/`.
+- **rc 0, prints `VERIFY DISPATCH`:** the train is contract-touching — dispatch the
+  verifier with the rendered brief verbatim:
+  `devloop_dispatch {role: "verifier", worktree: <repo root>, task: <brief>}`. The brief is
+  the standard clean-environment proof (fresh clone in a temp dir, scrubbed PATH, full
+  `make check` with every rc, doctor, install-into-throwaway with byte-identical mirrors,
+  the train's exercise) — single-sourced in `templates/verify-brief.md`, never
+  re-improvised per train (DECISIONS.md 2026-11-21, #108).
+- **rc 10, prints `VERIFY SKIP`:** docs/test-only train — no verifier, no verification
+  comment. That is the one sanctioned skip of the default-ON direction.
+- The verifier concludes with exactly one `VERIFICATION: PASS|FAIL` line; anomalies become
+  new tickets (broken expectation = P1 ticket before the loop continues). When the report
+  lands, attach it to the train: `scripts/verify-brief.sh report <ticket>… < report.md`
+  (one "Post-merge verification" comment per ticket; the header verdict rides the report's
+  own verdict line — the script never re-judges it).
+
+Afterwards, when the spec section is done: mark its issues closed, summarise what shipped
+and where, and stop ONLY then.
 
 ## 8. Interruptions, steering and the user
 
@@ -136,7 +234,16 @@ is done: mark its issues closed, summarise what shipped and where, and stop ONLY
   session is alive but silent, `scripts/multipi-interrupt.sh "..."` to force-send a message into
   it — the watchdog (`multipi-watch.sh --daemon`, auto-started) already does this on its own
   cadence. Every `devloop_*` call is bounded (default 45 min), so a wedged tool resolves on its
-  own with the reconciliation text.
+  own with the reconciliation text. For the whole loop at a glance, the user runs
+  `scripts/multipi-board.sh` (pure-read; rc 1 = a `dl/blocked` ticket waits on their decision,
+  rc 2 = a red last gate or an over-bound child — the blocked ticket renders first, with its
+  question).
+- **Lost reports reconcile; they do not wait:** every dispatch call is bounded (default 45 min,
+  the preflight safety net — the tool itself resolves at spawn) and a dispatched child is
+  ALWAYS a background child. Do not poll `dispatch.json` by hand — the child's fate arrives on
+  the next `devloop_status` (dead pid → `crashed` with `endedAt`; a finished child is listed
+  under "Late reports" with its report tail, once), the watchdog wakes the session when a report
+  lands, and the stop-gate refuses to settle while a delivered branch still awaits its reviewer.
 - `devloop_cancel {ticket}` kills one child (its worktree and branch are kept; a re-dispatch resumes).
   Ctrl+C kills everything — after it, recover via step 0.
 - **Pausing:** when the user asks to pause, stop, or checkpoint the loop, call `devloop_pause`:
@@ -168,6 +275,9 @@ is done: mark its issues closed, summarise what shipped and where, and stop ONLY
 - Never merge a branch that was not in a green gate; never gate a branch that has no APPROVE.
 - Never weaken a check, a test or a gate to make the loop "go green". A red gate is a finding, not an
   inconvenience.
+- If your change alters a contract surface (tool, label, exit code, config key, protocol), update
+  `docs/SPEC.md` in the same change — the freshness check (`tests/unit/spec-freshness.test.ts`) will
+  catch it if you don't.
 - Never push to the base branch from the main worktree for a ticket; ticket work travels branches only
   (docs/config commits to the base are fine and get merged immediately).
 - Never let a `dl/blocked` ticket silently age: every session start revisits them.

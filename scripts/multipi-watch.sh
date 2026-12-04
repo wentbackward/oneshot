@@ -13,14 +13,71 @@
 #   When BOTH fire, the WEDGE (the stronger wake) is chosen.
 #   DEDUPE: at most one wake per tool.seq (sidecar's lastWakeSeq watermark — raised after a
 #   WAKE) AND at most one wake per 3600 s of wall clock (timestamps in the watch log).
+#   • Blocked-ticket nudge (ticket #104): an open ticket labelled dl/blocked whose blocked
+#     age is older than MULTIPI_WATCH_BLOCKED_MS (default 14400000 = 4h) → an informational
+#     line in the watch log AND (where a usable TTY exists) a wake:
+#     BLOCKED (multipi-watch): #<n> has awaited a human decision for <age> — "<question>".
+#     Resume or drop it.   (When every "Depends on #k" on the ticket is verifiably CLOSED,
+#     "Its dependencies are all closed — now resumable." is inserted before the last
+#     sentence.) Blocked age = the created_at of the newest dl/blocked label event on the
+#     issue's timeline (gh api --paginate --slurp — the newest event can sit past the
+#     first page of a chatty ticket; slurped into one array, the max() survives);
+#     the fallback is the issue-list row's updatedAt (the log
+#     flags it approx=1 — the documented approximation, never a silent guess). The resumable
+#     claim is refused when more than 10 distinct dependencies are referenced (an
+#     unverifiable list must never earn the claim). This is a
+#     SEPARATE dedupe axis: at most one nudge per ticket per 24h, ledgered in the watch log
+#     (`BLOCKED n=<n>` lines — the same pattern as lastWakeSeq); it does not count as a
+#     WAKE/WEDGE for the 3600 s wall axis. The TRACKER PROBE itself (gh auth + issue list
+#     + the per-ticket calls) is throttled to at most one per 15 min, ledgered by
+#     `BL-PROBE` stamps in the watch log — a 60 s daemon tick must not burn API calls every
+#     tick; a due wake defers at most one 15-min period (far inside the 24h window — the
+#     wake owns the cadence, the throttle only bounds probing). It runs only when the check
+#     reached a valid
+#     sidecar (rc 0/6), and skips silently when gh is unavailable or a tracker call fails —
+#     it never fails the check and never changes the rc table. Log tokens: BLOCKED /
+#     BLOCKED-SKIP / BLOCKED-NO-TTY / BLOCKED-NO-AGE / BL-PROBE / BL-THROTTLED.
+#   • Report-landing wake (ticket #133, fire-and-poll dispatch): a child entry that turned
+#     terminal (done/crashed/interrupted) in <state>/dispatch.json whose generation is NOT in
+#     the ack ledger (<state>/reconcile-seen.json) → one wake line PER uncollected report,
+#     appended to the TTY target:
+#     REPORT LANDED (multipi-watch): #<key> <role> -> <status> — run devloop_status to collect it (act in this turn).
+#     (non-numeric keys — review-/analyst-/verifier- — name plainly, the late-report surface's rule).
+#     Priority: the WEDGE and the tool WAKE outrank it (a report stays due — unacked — until
+#     collected, so losing the race only delays it a tick). Dedupe is a SEPARATE axis:
+#     per report (per key+generation, ledgered by `REPORT n=<key> t=<t>` lines in the watch
+#     log — the same pattern as BLOCKED n=), and it participates in the 3600 s WALL axis:
+#     a WAKE/WEDGE inside the window suppresses it for the tick (`REPORT-SKIP n=<key>
+#     recent`) — the report then surfaces at the next stop-gate turn. A report that could
+#     not be delivered (`REPORT-NO-TTY`) starts no window (retried when a TTY returns) and
+#     yields the same rc 6 + kill-and-resume fallback as the other wakes. Honest limit,
+#     shared with multipi-interrupt: the wake is a TTY paste, not an RPC — a detached
+#     terminal is unreachable; with the watchdog down, the report surfaces at the next
+#     stop-gate turn. Missing or corrupt dispatch state reads as NO REPORTS (soft read,
+#     the state surface's "history is lossy" stance — never a spurious wake). The one-shot
+#     rc table is untouched (a due-but-undeliverable report is the existing rc 6 row).
+#   Targeting (ticket #153): every wake resolves its injection target FRESH per check —
+#   the MULTIPI_INTERRUPT_TTY seam still wins when set; otherwise the sessions registry
+#   (<state>/orchestrator-sessions.json, maintained by the extension's liveness seat:
+#   session_start adds, session_shutdown removes) supplies the newest LIVE session with a
+#   usable TTY — the CURRENT orchestrator, not the daemon's launcher; the sidecar's pid is
+#   the documented fallback (a missing/empty/corrupt registry, or a registry whose
+#   sessions all lack a TTY, degrades to exactly the pre-#153 targeting). A change of the
+#   resolved pid is ledgered in the watch log: TARGET on the first recorded resolution,
+#   RETARGET thereafter (the audit trail of which session received the wake).
 #   Every check appends one line to <state>/watch.log: "<now-ms> <HEALTHY|WAKE|WEDGE|
-#   SUPPRESSED:<reason>|IDLE:<reason>|NOTTY|BUMP-FAILED>". BUMP-FAILED: a WAKE was due and
+#   SUPPRESSED:<reason>|IDLE:<reason>|NOTTY|BUMP-FAILED|BLOCKED…|BL-PROBE|BL-THROTTLED|
+#   REPORT|REPORT-SKIP|REPORT-NO-TTY|TARGET|RETARGET]. BUMP-FAILED: a WAKE was due and
 #   injected but its lastWakeSeq bump failed (e.g. no python3) — the 3600 s wall axis caps
 #   the damage, the log surfaces the lost seq axis.
 #
 # ONE-SHOT RC (pinned in this header and the smoke):
 #   0  check completed (healthy no-op, dedupe-suppressed, or a wake was injected)
-#   4  bad usage / the sidecar file exists but is unreadable
+#   4  bad usage / the sidecar file exists but is unreadable / (--daemon) the
+#      upgrade-replace wait exhausted its cap: a live foreign-stamp resident the new
+#      launcher cannot displace (never two daemons; manual start once the old one exits)
+#      / a refused MULTIPI_WATCH_UPGRADE_STEP_MS=0 (a zero step would spin the
+#      launcher — rejected at startup before the pidfile is touched)
 #   5  nothing to wake: no sidecar, unreadable-adjacent state, or state not active|idle
 #   6  a wake was due but no usable TTY (the kill-and-resume fallback is printed)
 #
@@ -29,17 +86,50 @@
 # --interval (default 60 s), repeat; its output goes to <state>/watch.log. Auto-started
 # detached by the extension's session_start (TUI sessions only); it serves the NEXT session
 # too and self-idles (IDLE:no-sidecar) when nothing is active.
+#
+# The pidfile is VERSION-STAMPED (ticket #149 — the stale-resident incident): one line
+# "<pid>\t<16-hex>". The stamp is the first 16 hex of the sha256 of the concatenated
+# "<sha256>:<path>" lines of the scripts the daemon actually runs (this script + the
+# lib/*.sh it sources, resolved from the script's own dir), written once at acquisition
+# and removed by the existing traps (no clobber hazard). bash parses the script once at
+# startup, so a launcher verifies a live resident the same way the pidfile did — and
+# the PID ITSELF must verify: a live pid whose cmdline does not carry
+# "multipi-watch.sh" + "--daemon" (a recycled pid — an innocent process) is swept like
+# a dead line and NEVER TERMed, whatever the stamp says (ticket #149 review round 1).
+# Within a verified daemon: a live SAME-stamp resident still wins ("already running",
+# exit 0, no kill); a live resident the launcher CANNOT verify as the same code — a
+# legacy numeric-only line (stamp UNKNOWN) or a different stamp — is UPGRADE-replaced:
+# the launcher logs
+# `UPGRADE old=<pid> new-hash=<16hex>` to watch.log, sends TERM and polls (every
+# MULTIPI_WATCH_UPGRADE_STEP_MS, default 5000; capped at MULTIPI_WATCH_UPGRADE_CAP_MS,
+# default 120000 = 2x the 60 s interval — the old daemon's TERM trap is deferred until
+# its in-flight sleep returns, so the cap must absorb one full interval) until the
+# pidfile disappears or the pid dies, then acquires; cap exceeded → `UPGRADE-TIMEOUT
+# old=<pid>` logged and the launcher exits 4 (manual start after the old one exits).
+# A dead pid (either line form) is swept quietly; a corrupt line is removed.
 # Manual --daemon launches need `setsid bash scripts/multipi-watch.sh --daemon &` (or
 # nohup): the script does NOT self-daemonize (left optional on purpose) — the extension's
 # detached spawn is the designed path, and a plain background job dies with its terminal.
 #
 # Documented seams:
 #   MULTIPI_WATCH_TOOL_MS     integer ms; the tool-in-flight wake threshold (default 720000)
+#   MULTIPI_WATCH_BLOCKED_MS  integer ms; the blocked-ticket nudge threshold (default
+#                             14400000 = 4h; malformed ⇒ silent default, the same posture as
+#                             the other runtime thresholds)
 #   MULTIPI_STATUS_STALE_MS   integer ms; the stale bound (default 120000; wedge = 5×)
 #   MULTIPI_WATCH_NOW_MS      integer epoch-ms (canonical decimal — a leading zero is
 #                             refused, never read as octal); the issuing clock (same pattern as
 #                             MULTIPI_APPROVE_NOW_MS) — tests drive wake choice without sleeping
 #   MULTIPI_INTERRUPT_TTY     the injection target override (shared with multipi-interrupt.sh)
+#   MULTIPI_WATCH_UPGRADE_STEP_MS integer ms; the upgrade-replace poll step (default
+#                             5000 = 5 s; 0 is refused at startup — the launcher exits
+#                             rc 4 before touching the pidfile: a zero step would spin
+#                             it; malformed ⇒ the default, the runtime-threshold
+#                             posture)
+#   MULTIPI_WATCH_UPGRADE_CAP_MS  integer ms; the upgrade-replace poll cap (default
+#                             120000 = 2x the 60 s interval — the old daemon's deferred
+#                             TERM trap means a live resident may ignore our TERM for up to
+#                             one full interval; malformed ⇒ the default)
 set -u
 scripts_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=lib/common.sh
@@ -48,6 +138,12 @@ scripts_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$scripts_dir/lib/liveness.sh"
 
 WAKE_DEDUPE_WALL_MS=3600000
+BLOCKED_DEDUPE_WALL_MS=86400000   # one blocked-nudge per ticket per 24h (ledger: watch.log)
+# Tracker-probe throttle (ticket #104 gate revision): internal cost constant, NOT an
+# operator seam (like the two dedupe walls above) — the smoke's seam-hygiene pin keys off
+# the documented MULTIPI_* set, and the cadence is a property of the probe, not of the
+# operator. A due wake defers at most one period: 15 min is far inside the 24h window.
+BLOCKED_PROBE_THROTTLE_MS=900000
 
 die_usage() {
   echo "usage: scripts/multipi-watch.sh [--daemon] [--interval SECS]" >&2
@@ -81,6 +177,7 @@ dl_load_config
 [ -n "${DL_ROOT:-}" ] || { echo "multipi-watch: not inside a git repository" >&2; exit 4; }
 tool_bound=$(int_or "${MULTIPI_WATCH_TOOL_MS:-}" 720000)
 stale=$(int_or "${MULTIPI_STATUS_STALE_MS:-}" 120000)
+blocked_bound=$(int_or "${MULTIPI_WATCH_BLOCKED_MS:-}" 14400000)
 log="$DL_STATE/watch.log"
 mkdir -p "$DL_STATE" 2>/dev/null || true
 lv_now() {
@@ -104,9 +201,207 @@ lv_now() {
 # scopes its own). The message is $2, never $*: $* would re-expand the timestamp too.
 wlog() { printf '%s %s\n' "$1" "$2" >>"$log" 2>/dev/null || true; }
 
-one_shot() {
+iso_to_ms() { # ISO8601 (UTC) -> epoch ms (prints nothing and returns 1 when unparseable)
+  local ms
+  ms=$(date -d "$1" +%s%3N 2>/dev/null) || return 1
+  case "$ms" in '' | *[!0-9]*) return 1 ;; *) printf '%s' "$ms"; return 0 ;; esac
+}
+
+# tl_blocked_iso TIMELINE_JSON -> the created_at of the NEWEST dl/blocked label event
+# ("" when none / unparseable). jq first, python3 second — the common.sh dependency rule.
+tl_blocked_iso() {
+  local js=$1
+  if dl_have_jq; then
+    jq -r '[ .[] | select(.event? == "labeled" and ((.label.name? // "") == "dl/blocked")) | .created_at ] | max // empty' <<<"$js" 2>/dev/null || true
+  else
+    python3 -I -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+xs = [e.get("created_at") for e in data
+      if isinstance(e, dict) and e.get("event") == "labeled"
+      and isinstance(e.get("label"), dict) and e["label"].get("name") == "dl/blocked"]
+xs = [x for x in xs if isinstance(x, str)]
+if xs:
+    print(max(xs))
+' <<<"$js" 2>/dev/null || true
+  fi
+}
+
+# deps_from_text < TEXT -> the dependency numbers of the FIRST reference cluster after
+# each "Depends on" marker (deduped, one per line, order preserved). The cluster is the
+# run of "#<n>" refs immediately following the marker — separated by whitespace or
+# commas only; the first non-ref token (a paren, prose, a sentence break) ends it, so
+# "Depends on #2 (see #3 for the related note)" yields #2 ALONE: a parenthetical mention
+# is context, not a dependency, and claiming it risks the false "now resumable". The
+# consumer decides what the list earns: with MORE THAN 10 distinct dependencies the
+# resumable claim must be refused (an unverifiable list — see bl_check).
+deps_from_text() {
+  awk '
+    tolower($0) ~ /depends on/ {
+      s = substr($0, index(tolower($0), "depends on") + 10)
+      for (;;) {
+        if (match(s, /^[[:space:],]+/)) { s = substr(s, RSTART + RLENGTH); continue }
+        if (match(s, /^#[0-9]+/)) {
+          print substr(s, 2, RLENGTH - 1)
+          s = substr(s, RSTART + RLENGTH)
+          continue
+        }
+        break
+      }
+    }' | awk '!seen[$0]++'
+}
+
+bl_check() {
+  # The blocked-ticket nudge (ticket #104). Called by one_shot ONLY after the core check
+  # reached a valid sidecar (rc 0 or 6): the nudge is delivered into the live session's
+  # TTY, and there is no delivery target (nor a session to own the rc) otherwise. Every
+  # failure mode — no gh, auth failure, list failure, unreadable timestamps — degrades to
+  # a silent skip: the nudge must never fail the check, never change the one-shot rc,
+  # and never kill the daemon. Its own dedupe (per ticket per 24h, ledger: watch.log)
+  # is independent of the WAKE/WEDGE dedupe axes.
+  local now sc pid lastprobe
+  now=$(lv_now) || return 0
+  sc=$(lv_sidecar)
+  [ -f "$sc" ] && lv_valid "$sc" || return 0
+  pid=$(lv_num "$sc" pid)
+  # Probe throttle (ticket #104 gate revision): the tracker probe (gh auth + issue list
+  # + the per-ticket calls) costs API calls, so it runs at most once per
+  # BLOCKED_PROBE_THROTTLE_MS, ledgered by `BL-PROBE` stamps in the watch log —
+  # independent of the 24h per-ticket wake dedupe, and it short-circuits BEFORE that
+  # dedupe (a throttled tick makes ZERO tracker calls and logs nothing per-ticket). The
+  # stamp lands BEFORE the gh calls: an outage burns at most one probe's cost per
+  # period. A due wake defers at most one 15-min period — far inside the 24h window;
+  # the wake owns the cadence, the throttle only bounds probing.
+  lastprobe=$(lv_last_probe_ts "$log")
+  if [ "$lastprobe" -gt 0 ] && [ $((now - lastprobe)) -lt "$BLOCKED_PROBE_THROTTLE_MS" ]; then
+    wlog "$now" "BL-THROTTLED"
+    return 0
+  fi
+  wlog "$now" "BL-PROBE"
+  command -v gh >/dev/null 2>&1 || return 0
+  gh auth status >/dev/null 2>&1 || return 0
+  local rows
+  rows=$(gh issue list --state open --label dl/blocked --json number,title,labels,body,updatedAt --limit 500 2>/dev/null) || return 0
+  local ncount i num labs body upd tl iso approx t age last cview cc ctext q st deps ndeps d resumed=0 msg
+  ncount=$(( $(printf '%s\n' "$rows" | grep -oE '"number"[[:space:]]*:' | wc -l) ))
+  i=0
+  while [ "$i" -lt "$ncount" ]; do
+    num=$(json_get "$i.number" <<<"$rows")
+    case "$num" in '' | *[!0-9]*) break ;; esac
+    labs=$(json_get "$i.labels" <<<"$rows" \
+      | grep -oE '"name"[[:space:]]*:[[:space:]]*"[^"]*"' \
+      | sed -E 's/^"name"[[:space:]]*:[[:space:]]*"//; s/"$//' | tr '\n' ' ')
+    # Client-side label re-check: the real gh honours --label, the stand-in does not.
+    case " $labs " in
+      *" dl/blocked "*) : ;;
+      *) i=$((i + 1)); continue ;;
+    esac
+    body=$(json_get "$i.body" <<<"$rows")
+    upd=$(json_get "$i.updatedAt" <<<"$rows")
+    # The blocked start: the newest dl/blocked label event on the timeline (preferred);
+    # the row's updatedAt is the DOCUMENTED approximation (approx=1 in the log line).
+    # --paginate --slurp: on a chatty ticket the newest dl/blocked event can sit past
+    # the first page; slurped, the concatenated pages are ONE JSON array, so
+    # tl_blocked_iso's max() survives the page boundary.
+    iso=""; approx=0
+    if [ -n "${GH_REPO:-}" ]; then
+      tl=$(gh api --paginate --slurp "repos/$GH_REPO/issues/$num/timeline" 2>/dev/null || true)
+      iso=$(tl_blocked_iso "$tl")
+    fi
+    if [ -z "$iso" ]; then iso=$upd; approx=1; fi
+    t=$(iso_to_ms "$iso") || { wlog "$now" "BLOCKED-NO-AGE n=$num"; i=$((i + 1)); continue; }
+    age=$((now - t)); [ "$age" -lt 0 ] && age=0
+    [ "$age" -gt "$blocked_bound" ] || { i=$((i + 1)); continue; }
+    last=$(lv_last_blocked_ts "$log" "$num")
+    if [ "$last" -gt 0 ] && [ $((now - last)) -lt "$BLOCKED_DEDUPE_WALL_MS" ]; then
+      wlog "$now" "BLOCKED-SKIP n=$num"
+      i=$((i + 1)); continue
+    fi
+    # The question (newest comment supersedes the body — the board's same rule) and the
+    # resumable claim (every Depends-on verifiably CLOSED; unverifiable ⇒ never claimed).
+    cview=$(gh issue view "$num" --json comments 2>/dev/null || true)
+    cc=$(( $(printf '%s\n' "$cview" | grep -oE '"body"[[:space:]]*:' | wc -l) ))
+    ctext=""
+    [ "$cc" -gt 0 ] && ctext=$(json_get "comments.$((cc - 1)).body" <<<"$cview")
+    q=$(dl_blocked_question "${ctext:-$body}")
+    resumed=0
+    deps=$({ printf '%s\n' "$ctext"; printf '%s\n' "$body"; } | deps_from_text)
+    if [ -n "$deps" ]; then
+      # Refuse-to-claim (ticket #104 gate revision): MORE THAN 10 distinct dependencies
+      # cannot all be verified — claiming "now resumable" from a truncated list would be
+      # the dangerous false claim, so the scan refuses (plain line, resumed=0). Exactly
+      # 10 stays fully verifiable: the claim is allowed. Above the cap no per-dep state
+      # call is spent (the claim is foregone; the calls would only burn quota).
+      ndeps=$(printf '%s\n' "$deps" | wc -l)
+      if [ "$ndeps" -le 10 ]; then
+        resumed=1
+        for d in $deps; do
+          st=$(gh issue view "$d" --json state 2>/dev/null | json_get state)
+          [ "$st" = CLOSED ] || { resumed=0; break; }
+        done
+      fi
+    fi
+    msg="BLOCKED (multipi-watch): #$num has awaited a human decision for $(lv_human_dur "$age") — \"$q\"."
+    [ "$resumed" = 1 ] && msg="$msg Its dependencies are all closed — now resumable."
+    msg="$msg Resume or drop it."
+    resolve_target "$pid"
+    # The nudge APPENDS to its target: byte-identical to a truncate-write on a real TTY,
+    # and on a file sink (the tests' seam target) one line per nudge accumulates, so the
+    # injection count is observable. A target path that does not exist is a NO-USABLE-TTY
+    # condition (a detached terminal by another name): log-only, and the 24h window does
+    # NOT start — the nudge is retried the next tick a target returns.
+    if [ -n "$LV_TARGET" ] && [ -e "$LV_TARGET" ] && printf '%s\n' "$msg" >>"$LV_TARGET" 2>/dev/null; then
+      wlog "$now" "BLOCKED n=$num age=$age resumed=$resumed approx=$approx"
+      echo "watch: injected BLOCKED n=$num to ${LV_TARGET} (pid ${pid})"
+    else
+      # No usable TTY (a detached terminal): the informational log line still lands; the
+      # dedupe window does NOT start — the nudge is retried the next tick a TTY returns.
+      wlog "$now" "BLOCKED-NO-TTY n=$num"
+      echo "watch: BLOCKED n=$num is due but no usable TTY (log only)"
+    fi
+    i=$((i + 1))
+  done
+  return 0
+}
+
+# resolve_target SIDECAR_PID — the #153 retargeting: the wake goes to the CURRENT
+# orchestrator session, not the daemon's launcher (whose mounted terminal once swallowed
+# report wakes invisibly — successful delivery, permanent dedupe, the later session never
+# woken). Resolution order: the MULTIPI_INTERRUPT_TTY seam (trusted; the smoke tests drive
+# it) wins outright; else the registry's newest live session with a usable TTY
+# (liveness.sh's lv_pick_session_pid), whose sidecar-pid fallback degrades to exactly the
+# pre-#153 targeting. A change of the resolved pid is ledgered: TARGET on the first
+# recorded resolution, RETARGET thereafter — the audit of which session received the
+# wake. Sets LV_TARGET ("" when unusable), LV_TARGET_PID and LV_TTY_RAW
+# (diagnostics). Only a resolved TTY-bearing target reaches the ledger (an undeliverable
+# target already has its own NOTTY/REPORT-NO-TTY line).
+resolve_target() {
+  local pid=$1 last
+  if [ -n "${MULTIPI_INTERRUPT_TTY:-}" ]; then
+    LV_TARGET=$MULTIPI_INTERRUPT_TTY
+    LV_TARGET_PID=""
+    return 0
+  fi
+  LV_TARGET_PID=$(lv_pick_session_pid "$pid")
+  [ -n "$LV_TARGET_PID" ] || { LV_TARGET=""; return 0; }
+  lv_tty "$LV_TARGET_PID"
+  LV_TARGET=$LV_TTY
+  [ -n "$LV_TARGET" ] || return 0
+  last=$(lv_last_target_pid "$log")
+  if [ "$last" -eq 0 ]; then
+    wlog "$(lv_now 2>/dev/null || date +%s%3N)" "TARGET pid=$LV_TARGET_PID"
+  elif [ "$last" -ne "$LV_TARGET_PID" ]; then
+    wlog "$(lv_now 2>/dev/null || date +%s%3N)" "RETARGET pid=$LV_TARGET_PID"
+  fi
+  return 0
+}
+
+core_check() {
   local now sc state pid tick ev hb toolseq toolname toolstart lastwakeseq
-  local wedge_age tool_age kind min_n msg lw
+  local wedge_age tool_age kind min_n msg lw reports
   now=$(lv_now) || return 4
   sc=$(lv_sidecar)
   if [ ! -f "$sc" ]; then
@@ -136,16 +431,18 @@ one_shot() {
   [ "$wedge_age" -lt 0 ] && wedge_age=0
   tool_age=0
   [ "$toolseq" -gt 0 ] && tool_age=$((now - toolstart)) && [ "$tool_age" -lt 0 ] && tool_age=0
+  reports=$(report_scan)
   local wedge_cond=0 tool_cond=0
   [ "$wedge_age" -gt $((stale * 5)) ] && wedge_cond=1
   [ "$toolseq" -gt 0 ] && [ "$tool_age" -gt "$tool_bound" ] && tool_cond=1
-  if [ "$wedge_cond" = 0 ] && [ "$tool_cond" = 0 ]; then
+  if [ "$wedge_cond" = 0 ] && [ "$tool_cond" = 0 ] && [ -z "$reports" ]; then
     wlog "$now" "HEALTHY"
     echo "watch: healthy (pid ${pid})"
     return 0
   fi
 
-  # The stronger wake wins: the wedge.
+  # The strongest wake wins: the wedge, then the long tool, then an uncollected report
+  # (a report stays due — unacked — until collected, so losing the race only delays it a tick).
   kind=WAKE
   min_n=$((tool_age / 60000))
   msg="WAKE (multipi-watch): ${toolname} has been in flight ${min_n}min. If it is wedged, say so and abort/retry; otherwise continue."
@@ -153,6 +450,16 @@ one_shot() {
     kind=WEDGE
     min_n=$((wedge_age / 60000))
     msg="WEDGE SUSPECTED (multipi-watch): no orchestrator heartbeat for ${min_n}min. Check scripts/multipi-status.sh; if dead, kill ${pid} and resume in a fresh session (step 0)."
+  elif [ "$tool_cond" = 0 ]; then
+    kind=REPORT
+  fi
+  if [ "$kind" = REPORT ]; then
+    # One wake line per report, per-report ledger + the shared 3600 s wall axis (ticket #133).
+    # Returns 0 (nothing injected, or all ledgred) or 6 (due but no usable TTY — the
+    # one-shot rc table's existing no-TTY row, with the kill-and-resume fallback printed).
+    local rc
+    report_check "$now" "$pid" "$reports" || rc=$?
+    return ${rc:-0}
   fi
 
   # Dedupe axis 1: per tool.seq (the sidecar's monotonic watermark).
@@ -169,7 +476,7 @@ one_shot() {
     return 0
   fi
 
-  lv_inject_target "$pid"
+  resolve_target "$pid"
   if [ -z "$LV_TARGET" ]; then
     wlog "$now" "NOTTY"
     lv_no_tty_fallback "$pid" "$LV_TTY_RAW"
@@ -193,22 +500,253 @@ one_shot() {
   return 0
 }
 
+# report_scan: the uncollected terminal entries of <state>/dispatch.json, one line per
+# report: "key<TAB>role<TAB>status<TAB>t" — t = endedAt (or startedAt for legacy entries),
+# the SAME generation identity as the extension's terminalTime (state.ts). An entry is
+# UNCOLLECTED when its generation is absent from the ack ledger (reconcile-seen.json) —
+# the same rule as the status surface's unseenTerminals. Missing or corrupt state reads
+# as NO REPORTS (soft read, the state surface's "history is lossy" stance — never a
+# spurious wake, never a crash). jq first, python3 second (the common.sh rule).
+report_scan() {
+  local st="$DL_STATE/dispatch.json" sn="$DL_STATE/reconcile-seen.json"
+  [ -f "$st" ] || return 0
+  if dl_have_jq; then
+    { [ -f "$sn" ] && cat "$sn" 2>/dev/null || printf '{}'; } | jq -r --slurpfile st "$st" '
+      ($st[0] | if type == "object" then . else {} end) as $st
+      | (if type == "object" then . else {} end) as $sn
+      | [ $st | to_entries[]
+          | select((.value | type) == "object"
+                   and ((.value.status? | type) == "string")
+                   and .value.status != "running")
+          | ((.value.endedAt? // .value.startedAt? // 0) | if type == "number" then . else 0 end) as $t
+          | select((($sn[.key]) // -1) != $t)
+          | [.key, (.value.role? // "?"), .value.status, ($t | tostring)] | @tsv
+        ]
+      | .[]' 2>/dev/null || true
+  else
+    python3 -I - "$st" "$sn" <<'PY' 2>/dev/null || true
+import json, sys
+def load(p):
+    try:
+        with open(p) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+st, sn = load(sys.argv[1]), load(sys.argv[2])
+for k, v in st.items():
+    if not isinstance(v, dict):
+        continue
+    status = v.get("status")
+    if not isinstance(status, str) or status == "running":
+        continue
+    t = v.get("endedAt", v.get("startedAt", 0))
+    if isinstance(t, bool) or not isinstance(t, (int, float)):
+        t = 0
+    if sn.get(k, -1) == t:
+        continue
+    print("\t".join([str(k), str(v.get("role", "?")), status, str(int(t))]))
+PY
+  fi
+  return 0
+}
+
+# report_check NOW PID REPORTS — the report-landing wake (ticket #133). One wake line
+# per uncollected report, APPENDED to the TTY target (multiple reports accumulate, one
+# line each). Dedupe: per report (per key+generation, the REPORT n= t= ledger in the
+# watch log — an undelivered report retries, a delivered one never repeats) AND the
+# shared 3600 s wall axis (a WAKE/WEDGE inside the window suppresses it for the tick).
+# rc contribution: 0 (nothing due or all ledgred), 6 (due but no usable TTY — the
+# existing no-TTY row, with the kill-and-resume fallback printed).
+report_check() {
+  local now=$1 pid=$2 reports=$3
+  local rk rr rs rt rid last lw ok ntt msg newlines due_keys tab=$'\t'
+  # Wall axis: a safety wake within the last 3600 s suppresses report wakes for the tick.
+  lw=$(lv_last_wake_ts "$log")
+  if [ "$lw" -gt 0 ] && [ $((now - lw)) -lt "$WAKE_DEDUPE_WALL_MS" ]; then
+    while IFS=$'\t' read -r rk rr rs rt; do
+      [ -n "$rk" ] && wlog "$now" "REPORT-SKIP n=$rk recent"
+    done <<<"$reports"
+    echo "watch: report(s) due but suppressed (last WAKE/WEDGE < 3600 s ago)"
+    return 0
+  fi
+  # Split the due list: already-delivered (ledgred) vs new. All-delivered is a clean no-op.
+  newlines=""
+  while IFS=$'\t' read -r rk rr rs rt; do
+    [ -n "$rk" ] || continue
+    last=$(lv_last_report_ts "$log" "$rk" "$rt")
+    if [ "$last" -gt 0 ]; then
+      wlog "$now" "REPORT-SKIP n=$rk seen"
+    else
+      newlines="${newlines}${rk}${tab}${rr}${tab}${rs}${tab}${rt}"$'\n'
+    fi
+  done <<<"$reports"
+  [ -n "$newlines" ] || return 0
+  resolve_target "$pid"
+  local due_keys=""
+  while IFS=$'\t' read -r rk rr rs rt; do
+    [ -n "$rk" ] && due_keys="$due_keys $rk"
+  done <<<"${newlines%$'\n'}"
+  # No usable TTY (the seam may point at a path that does not exist; a detached
+  # terminal has no target at all): every due report stays due — the dedupe window does
+  # NOT start, so it is retried the next tick a target returns. Same fallback + rc 6 the
+  # other wakes use.
+  if [ -z "$LV_TARGET" ] || [ ! -e "$LV_TARGET" ]; then
+    for rk in $due_keys; do wlog "$now" "REPORT-NO-TTY n=$rk"; done
+    lv_no_tty_fallback "$pid" "${LV_TTY_RAW:-}"
+    return 6
+  fi
+  ok=0; ntt=0
+  while IFS=$'\t' read -r rk rr rs rt; do
+    [ -n "$rk" ] || continue
+    case "$rk" in '' | *[!0-9]*) rid="$rk" ;; *) rid="#$rk" ;; esac
+    msg="REPORT LANDED (multipi-watch): ${rid} ${rr} -> ${rs} — run devloop_status to collect it (act in this turn)."
+    # APPEND (never `>`): the target may already hold a WAKE/WEDGE line — multiple wake
+    # lines accumulate, one per report, one per tick.
+    if printf '%s\n' "$msg" >>"$LV_TARGET" 2>/dev/null; then
+      wlog "$now" "REPORT n=$rk t=$rt"
+      ok=1
+    else
+      wlog "$now" "REPORT-NO-TTY n=$rk"
+      ntt=1
+    fi
+  done <<<"${newlines%$'\n'}"
+  if [ "$ntt" = 1 ]; then
+    lv_no_tty_fallback "$pid" "${LV_TTY_RAW:-}"
+    return 6
+  fi
+  [ "$ok" = 1 ] && echo "watch: injected REPORT wake(s) to ${LV_TARGET} (pid ${pid})"
+  return 0
+}
+
+one_shot() {
+  # The pinned one-shot contract (rc 0/4/5/6) is core_check's. When the check reached a
+  # live sidecar (rc 0 or 6), the blocked-ticket nudge (ticket #104) then runs: an
+  # independent, self-deduped informational check that never changes the returned rc.
+  local rc=0
+  core_check || rc=$?
+  case "$rc" in
+    0 | 6) bl_check ;;
+  esac
+  return "$rc"
+}
+
+# watch_stamp: the pidfile version stamp (ticket #149) — the first 16 hex of the sha256
+# of the concatenated "<sha256>:<path>" lines of the scripts this daemon actually runs
+# (this script + every lib it sources, resolved from the script's own dir). Any change
+# to any of the files changes the stamp, so a launcher can verify a live resident runs
+# the same code it was started from. The lib list is a GLOB (review round 1): a
+# future lib the script sources cannot stay invisible to the stamp; the cost — an
+# unrelated lib edit changes the stamp and forces at most one bounded, LOGGED
+# restart — is the trade. Ordering is the lexicographic glob, deterministic.
+watch_stamp() {
+  local s h
+  {
+    for s in "$scripts_dir/multipi-watch.sh" "$scripts_dir"/lib/*.sh; do
+      [ -r "$s" ] || continue
+      h=$(sha256sum "$s" | cut -c1-64)
+      printf '%s:%s\n' "$h" "$s"
+    done
+  } | sha256sum | cut -c1-16
+}
+
+# lv_watch_daemon PID: 0 iff the process's cmdline (NUL separators -> spaces) carries
+# BOTH "multipi-watch.sh" and "--daemon" — the identity a pidfile line must EARN before
+# the launcher trusts its pid (ticket #149 review round 1): the daemon dies
+# abnormally (OOM/SIGKILL leaves the pidfile line) and the kernel may recycle the pid
+# to an innocent process; such a line is stale and must be swept (pidfile removed,
+# acquire) — never TERMed. It reads the command line, not what runs — best effort by
+# design; an unreadable or non-matching cmdline is "not a watch daemon" (the sweep,
+# same as a dead line).
+lv_watch_daemon() {
+  local cmd
+  cmd=$(tr '\0' ' ' <"/proc/$1/cmdline" 2>/dev/null) || return 1
+  case "$cmd" in
+    *multipi-watch.sh*--daemon* | *--daemon*multipi-watch.sh*) return 0 ;;
+  esac
+  return 1
+}
+
+# upgrade_wait OLD_PID — poll for the release of a UPGRADE-replaced resident: the pid
+# dies or the pidfile disappears. Step MULTIPI_WATCH_UPGRADE_STEP_MS (default 5000),
+# capped at MULTIPI_WATCH_UPGRADE_CAP_MS (default 120000 = 2x the 60 s interval — the
+# old daemon's TERM trap is deferred until its in-flight sleep returns, so the cap must
+# absorb one full interval). rc 0 = released; 1 = cap hit.
+upgrade_wait() {
+  local old=$1 step_ms cap_ms slept=0 tick
+  step_ms=$(int_or "${MULTIPI_WATCH_UPGRADE_STEP_MS:-}" 5000)
+  cap_ms=$(int_or "${MULTIPI_WATCH_UPGRADE_CAP_MS:-}" 120000)
+  tick="$(printf '%d.%03d' $((step_ms / 1000)) $((step_ms % 1000)))"
+  while :; do
+    lv_pid_alive "$old" || return 0
+    [ -f "$pidfile" ] || return 0
+    [ "$slept" -ge "$cap_ms" ] && return 1
+    sleep "$tick"
+    slept=$((slept + step_ms))
+  done
+}
+
+# upgrade_replace OLD_PID — the UPGRADE line, TERM to the old resident, the bounded
+# wait; the pidfile is cleared when the resident releases it. rc 0 = released (the
+# caller acquires); rc 1 = cap hit (UPGRADE-TIMEOUT logged, the caller exits 4 — the
+# single-instance invariant, never two daemons).
+upgrade_replace() {
+  local old=$1 nw rc
+  nw=$(lv_now 2>/dev/null || date +%s%3N)
+  wlog "$nw" "UPGRADE old=${old} new-hash=${my_stamp}"
+  kill -TERM "$old" 2>/dev/null || true
+  rc=0
+  upgrade_wait "$old" || rc=1
+  if [ "$rc" = 0 ]; then rm -f "$pidfile"; else
+    nw=$(lv_now 2>/dev/null || date +%s%3N)
+    wlog "$nw" "UPGRADE-TIMEOUT old=${old}"
+  fi
+  return "$rc"
+}
+
 if [ "$daemon" = 1 ]; then
+  # MULTIPI_WATCH_UPGRADE_STEP_MS=0 is refused before ANY side effect (pidfile, TERM,
+  # log): a zero step never advances the cap, so the launcher would spin on
+  # `sleep 0.000` forever. Usage class, exactly like `--interval 0` — rc 4
+  # (ticket #149 review round 1).
+  case "$(int_or "${MULTIPI_WATCH_UPGRADE_STEP_MS:-}" 5000)" in
+    0) echo "multipi-watch: MULTIPI_WATCH_UPGRADE_STEP_MS must be a positive integer ms" >&2; exit 4 ;;
+  esac
   pidfile="$DL_STATE/watch.pid"
+  my_stamp=$(watch_stamp)
   if [ -f "$pidfile" ]; then
     old=$(cat "$pidfile" 2>/dev/null || true)
+    # "<pid>\t<16-hex>"; a numeric-only line is the LEGACY form (stamp UNKNOWN);
+    # anything else is corrupt.
     case "$old" in
-      '' | *[!0-9]*) rm -f "$pidfile" ;;
+      *$'\t'*) old_pid="${old%%$'\t'*}"; old_hash="${old#*$'\t'}" ;;
+      *)       old_pid="$old";          old_hash="legacy" ;;
+    esac
+    case "$old_pid" in
+      '' | *[!0-9]*) rm -f "$pidfile" ;;   # corrupt line (unchanged)
       *)
-        if lv_pid_alive "$old"; then
-          echo "multipi-watch: already running (pid ${old})"
+        same_stamped=0
+        [[ "$old_hash" =~ ^[0-9a-f]{16}$ ]] && [ "$old_hash" = "$my_stamp" ] && same_stamped=1
+        # A pidfile line is trustworthy only if the pid is alive AND its cmdline
+        # verifies as a watch daemon: a dead daemon's line is stale, and a REUSED pid
+        # (recycled after an abnormal death) belongs to an innocent process we must
+        # never TERM — the line is swept like a dead one (ticket #149 review round 1).
+        live_verified=0
+        lv_pid_alive "$old_pid" && lv_watch_daemon "$old_pid" && live_verified=1
+        if [ "$live_verified" = 1 ] && [ "$same_stamped" = 1 ]; then
+          echo "multipi-watch: already running (pid ${old_pid})"
           exit 0
+        elif [ "$live_verified" = 1 ]; then
+          # A live daemon the launcher cannot verify as the same code (legacy unknown
+          # stamp or a different stamp): UPGRADE-replace it (header, ticket #149).
+          upgrade_replace "$old_pid" || exit 4
+        else
+          rm -f "$pidfile"                # dead pid — or a live pid that failed identity
         fi
-        rm -f "$pidfile"   # stale
         ;;
     esac
   fi
-  printf '%s\n' "$$" >"$pidfile"
+  printf '%s\t%s\n' "$$" "$my_stamp" >"$pidfile"
   trap 'rm -f "$pidfile"' EXIT
   # A trapped TERM must EXIT: bash runs the handler and CONTINUES otherwise (verified),
   # which would turn every `kill` into a pidfile release with a still-running loop.
