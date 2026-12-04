@@ -6,13 +6,16 @@ so the results can be compared side by side (see `README.md`).
 
 ## Model sandboxes — READ FIRST
 
-- Each model under test has its own sandbox folder: `models/<slug>/`.
-- **The active model is the slug in the `ACTIVE_MODEL` file at the repo root.**
-  Work ONLY inside `models/$(cat ACTIVE_MODEL)/`. Then read that folder's
-  own `AGENTS.md`: it holds the sandbox's product list and rules, and it
-  wins where it differs from this file.
-- Never read, copy or edit another model's sandbox. Each model must solve
-  the PRDs on its own; copying would spoil the test.
+- **Run `cat ACTIVE_MODEL` first.** That slug is YOUR sandbox:
+  `models/<slug>/`. Work ONLY inside it, from the first step to the last.
+  Then read that folder's own `AGENTS.md`: it holds the sandbox's rules,
+  and it wins where it differs from this file.
+- Other folders under `models/` belong to other models. Ignore them. Never
+  read, copy, edit, list or extend another model's sandbox, even when it
+  already has the product you are asked to build. Each model must solve the
+  PRDs on its own, from nothing; copying would spoil the test.
+- A new sandbox can be empty. That is normal: build the product there from
+  the PRD.
 - The PRDs at the repo root (`*.PRD.md`), the shared product standards in
   `STANDARDS.md` and the reference data in `game-data/` are shared,
   read-only inputs. Read `STANDARDS.md` before any product work: it sets the
@@ -22,13 +25,11 @@ so the results can be compared side by side (see `README.md`).
 - Per-sandbox paths: the decision log is `models/<slug>/docs/DECISIONS.md`,
   tests are `models/<slug>/tests/*.test.mjs`, the gate is
   `models/<slug>/checks.json`. Any build tooling (`package.json`, `src/`,
-  `scripts/`) lives in the sandbox, never at the root.
+  `scripts/`) lives in the sandbox, never at the root. When a loop prompt
+  names a path such as `docs/DECISIONS.md`, `tests/` or `src/`, use that
+  path inside your sandbox.
 - Label every GitHub ticket with `model:<slug>` and only pick up tickets
   labelled for the active model.
-
-Sandboxes today:
-
-- `models/qwen3.8-27b/` — Qwen3.8 27B: asteroids, brick breaker, fish tank.
 
 ## Freedom of means — and its limits
 
@@ -86,8 +87,7 @@ else ships. `node scripts/build-hub.mjs --list-shipped` prints the list. Its con
 
 Push to `main` → `.github/workflows/deploy.yml`: root gate (`scripts/check-models.sh`
 + root tests) → `scripts/package-oneshot.sh` → `Dockerfile` copies
-`dist/oneshot/` into a `caddy:latest` image (old root game URLs redirect to
-the Qwen3.8 27B sandbox) → push `ghcr.io/wentbackward/oneshot:{latest,sha}` →
+`dist/oneshot/` into a `caddy:latest` image → push `ghcr.io/wentbackward/oneshot:{latest,sha}` →
 SSH to the VPS → `docker run --name oneshot --network infra_app-net`. Edge
 Caddy block: `infra/Caddyfile.example`. Secrets `VPS_HOST`, `VPS_SSH_KEY`
 live in GitHub Actions only.
