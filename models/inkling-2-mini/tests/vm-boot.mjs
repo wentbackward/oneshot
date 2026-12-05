@@ -47,16 +47,6 @@ function makeDocumentStub() {
 // ---------------------------- THREE -------------------------------
 function makeTHREEStub() {
   const created = [];
-  const track = (name) => (...args) => {
-    const ctor = class {
-      constructor(...cArgs) {
-        this.type = name;
-        this.args = [...cArgs];
-        created.push(this);
-      }
-    };
-    return ctor;
-  };
 
   class Scene {
     constructor() { this.type = "Scene"; this.children = []; this.background = null; created.push(this); }
