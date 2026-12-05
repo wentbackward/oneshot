@@ -7,14 +7,15 @@
 // boot contract lives in exactly one place.
 //
 //   import { bootProduct } from "./vm-boot.mjs";
-//   const { app, handlers, bootError, boot } = bootProduct();
+//   const { app, handlers, created, bootError, inlineCount } = bootProduct();
 //
-// - `app`      : window.Mineworld (the product's public hook)
-// - `handlers` : input handlers the product registered ({ keydown: [],
-//                 keyup: [], mousemove: [] }) — tests invoke these to
-//                 feed real input through the real listener path.
-// - `created`  : every THREE object the product constructed
-// - `bootError`: boot failure, or null
+// - `app`        : window.Mineworld (the product's public hook), or null
+// - `handlers`   : input handlers the product registered ({ keydown: [],
+//                  keyup: [], mousemove: [] }) — tests invoke these to
+//                  feed real input through the real listener path.
+// - `created`    : every THREE object the product constructed
+// - `bootError`  : boot failure, or null
+// - `inlineCount`: number of inline <script> bodies the product ships
 // ================================================================
 import { readFileSync } from "node:fs";
 import path from "node:path";
