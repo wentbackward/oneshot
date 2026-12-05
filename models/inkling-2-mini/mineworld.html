@@ -16,8 +16,8 @@
         crossorigin="anonymous"></script>
 <script>
 // Mineworld — first-person walk / look / jump on the hilly sandbox
-// world. Flat-coloured blocks (grass / dirt / stone) are the one look;
-// break-and-place lands in a later ticket.
+// world, with left / right-click break / place and 1-3 block switching.
+// Flat-coloured blocks (grass / dirt / stone) are the one look.
 (function () {
   "use strict";
 
@@ -124,6 +124,38 @@
     return { width, depth, columns };
   }
 
+  // One InstancedMesh per block type: a handful of draw calls for the
+  // whole world instead of one per block. Rebuilt after every break /
+  // place so the renderer always matches the mutated heightfield.
+  function buildWorldMeshes(scene, world) {
+    const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
+    const buckets = { grass: [], dirt: [], stone: [] };
+    for (const col of world.columns) {
+      for (let y = 0; y < col.cells.length; y++) {
+        buckets[col.cells[y]].push({ x: col.x, y, z: col.z });
+      }
+    }
+    for (const type of Object.keys(buckets)) {
+      const cells = buckets[type];
+      if (cells.length === 0) continue;
+      const material = new THREE.MeshStandardMaterial({ color: COLORS[type] });
+      const mesh = new THREE.InstancedMesh(boxGeometry, material, cells.length);
+      for (let i = 0; i < cells.length; i++) {
+        mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(cells[i].x, cells[i].y + 0.5, cells[i].z));
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.frustumCulled = false; // instances span the whole world
+      scene.add(mesh);
+    }
+  }
+
+  function rebuildWorldMeshes(world, scene) {
+    for (let i = scene.children.length - 1; i >= 0; i--) {
+      if (scene.children[i].type === "InstancedMesh") scene.children.splice(i, 1);
+    }
+    buildWorldMeshes(scene, world);
+  }
+
   function buildScene(world) {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x87ceeb);
@@ -138,26 +170,7 @@
     sun.position.set(30, 50, 20);
     scene.add(sun);
 
-    // One InstancedMesh per block type: a handful of draw calls for the
-    // whole world instead of one per block.
-    const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
-    const buckets = { grass: [], dirt: [], stone: [] };
-    for (const col of world.columns) {
-      for (let y = 0; y < col.cells.length; y++) {
-        buckets[col.cells[y]].push({ x: col.x, y, z: col.z });
-      }
-    }
-    for (const type of Object.keys(buckets)) {
-      const cells = buckets[type];
-      const material = new THREE.MeshStandardMaterial({ color: COLORS[type] });
-      const mesh = new THREE.InstancedMesh(boxGeometry, material, cells.length);
-      for (let i = 0; i < cells.length; i++) {
-        mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(cells[i].x, cells[i].y + 0.5, cells[i].z));
-      }
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.frustumCulled = false; // instances span the whole world
-      scene.add(mesh);
-    }
+    buildWorldMeshes(scene, world);
     return { scene, camera };
   }
 
@@ -170,14 +183,162 @@
   const columnByKey = new Map();
   for (const col of world.columns) columnByKey.set(col.x + "," + col.z, col);
 
-  // Top-block surface under (x, z), or null outside the world. Cells
-  // fill [0, height), so the surface sits at y == height.
+  // Top-block surface under (x, z), or null outside the world or for a
+  // fully-broken column (void). Cells fill [0, height), so the surface
+  // sits at y == height.
   function surfaceAt(x, z) {
     const cx = Math.floor(x + 0.5);
     const cz = Math.floor(z + 0.5);
     const col = columnByKey.get(cx + "," + cz);
-    return col ? col.height : null;
+    if (!col || col.height <= 0) return null;
+    return col.height;
   }
+
+  // --- block switching, aim, break/place ───────────────────────────────
+  // One cell per (x, z) column, height contiguous from y = 0. Break
+  // removes the aimed cell and collapses the column down by one: cells
+  // below the hit cell keep their y positions; everything above shifts
+  // down. Place extends the hit column by one cell on top — the only
+  // target a contiguous heightfield can hold — in the direction the
+  // aimed face normal points. Any other target is a no-op.
+  const BLOCKS = Object.keys(COLORS);
+  let selectedBlock = BLOCKS[0];  // default selection: grass
+
+  // Camera forward direction from the yaw/pitch the render loop applies
+  // (camera.rotation order YXZ — yaw about Y, then pitch about X).
+  function directionFromCamera() {
+    const cosP = Math.cos(player.pitch);
+    const sinP = Math.sin(player.pitch);
+    return {
+      x: -cosP * Math.sin(player.yaw),
+      y: sinP,
+      z: -cosP * Math.cos(player.yaw),
+    };
+  }
+
+  function columnAt(x, z) {
+    if (x < 0 || x >= WORLD.width || z < 0 || z >= WORLD.depth) return null;
+    return columnByKey.get(x + "," + z) || null;
+  }
+
+  function solidCell(x, y, z) {
+    const col = columnAt(x, z);
+    return !!col && y >= 0 && y < col.cells.length;
+  }
+
+  // DDA voxel traversal from the eye — the ray is the same one the
+  // camera renders with. Returns the cell the view centre hits plus
+  // the outward normal of the face the ray entered through (the face
+  // the player clicks), or null when the ray misses the world.
+  function aimBlock() {
+    const dir = directionFromCamera();
+    const origin = { x: player.x, y: player.y + EYE_HEIGHT, z: player.z };
+
+    let cx = Math.floor(origin.x + 0.5);
+    let cy = Math.floor(origin.y);
+    let cz = Math.floor(origin.z + 0.5);
+
+    const sign = {
+      x: dir.x >= 0 ? 1 : -1,
+      y: dir.y >= 0 ? 1 : -1,
+      z: dir.z >= 0 ? 1 : -1,
+    };
+
+    // Distance along the ray to the next face crossing per axis.
+    let tMin = {};
+    function recompute() {
+      if (dir.x !== 0) {
+        const plane = sign.x > 0 ? cx + 0.5 : cx - 0.5;
+        tMin.x = (plane - origin.x) / dir.x;
+      } else { tMin.x = Infinity; }
+      if (dir.y !== 0) {
+        const plane = sign.y > 0 ? cy + 1 : cy;
+        tMin.y = (plane - origin.y) / dir.y;
+      } else { tMin.y = Infinity; }
+      if (dir.z !== 0) {
+        const plane = sign.z > 0 ? cz + 0.5 : cz - 0.5;
+        tMin.z = (plane - origin.z) / dir.z;
+      } else { tMin.z = Infinity; }
+    }
+    recompute();
+
+    const MAX_STEPS = 32;
+    for (let step = 0; step < MAX_STEPS; step++) {
+      // Nearest crossing in the current cell (the eye's cell may be
+      // solid — the aim then steps straight out of it).
+      let bestAxis = null;
+      let bestT = Infinity;
+      for (const axis of ["x", "y", "z"]) {
+        if (tMin[axis] < bestT) { bestT = tMin[axis]; bestAxis = axis; }
+      }
+      if (!bestAxis || bestT < 0) return null;
+
+      let crossedNormal = { x: 0, y: 0, z: 0 };
+      if (bestAxis === "x") {
+        cx += sign.x;
+        crossedNormal = { x: -sign.x, y: 0, z: 0 };
+      } else if (bestAxis === "y") {
+        cy += sign.y;
+        crossedNormal = { x: 0, y: -sign.y, z: 0 };
+      } else {
+        cz += sign.z;
+        crossedNormal = { x: 0, y: 0, z: -sign.z };
+      }
+
+      if (cx < 0 || cx >= WORLD.width || cz < 0 || cz >= WORLD.depth) return null;
+      if (cy < 0) return null;
+
+      if (solidCell(cx, cy, cz)) {
+        return { x: cx, y: cy, z: cz, normal: crossedNormal };
+      }
+      recompute();
+    }
+    return null;
+  }
+
+  // Remove the aimed block. Returns true when a cell was removed.
+  function breakBlock(x, y, z) {
+    const col = columnAt(x, z);
+    if (!col || y < 0 || y >= col.cells.length) return false;
+    col.cells.splice(y, 1);
+    col.height = col.cells.length;
+    rebuildWorldMeshes(world, scene);
+    return true;
+  }
+
+  // Place the given block at (x, y, z). The target must be in-bounds
+  // and match the height rule — the column top (placing directly above
+  // the aimed block) or, for a fully-broken void column, the bottom
+  // cell. Placing anywhere else is a no-op.
+  function placeBlock(x, y, z, type) {
+    const col = columnAt(x, z);
+    if (!col || y < 0) return false;
+    if (!BLOCKS.includes(type)) return false;
+    if (y < col.cells.length) return false;   // occupied — never overwrite
+    if (y !== col.cells.length) return false;  // gap above the column — unsupported
+    col.cells.push(type);
+    col.height = col.cells.length;
+    rebuildWorldMeshes(world, scene);
+    return true;
+  }
+
+  // Aimed break / place: the ray decides what the click acts on.
+  function breakAim() {
+    const hit = aimBlock();
+    if (!hit) return false;
+    return breakBlock(hit.x, hit.y, hit.z);
+  }
+
+  function placeAim() {
+    const hit = aimBlock();
+    if (!hit) return false;
+    const tx = hit.x + hit.normal.x;
+    const ty = hit.y + hit.normal.y;
+    const tz = hit.z + hit.normal.z;
+    return placeBlock(tx, ty, tz, selectedBlock);
+  }
+
+  function getSelectedBlock() { return selectedBlock; }
 
   const player = {
     x: (world.width - 1) / 2,
@@ -275,7 +436,9 @@
     else if (e.code === "Space") {
       if (!e.repeat) jump();
       e.preventDefault?.(); // keep Space from scrolling the page
-    }
+    } else if (e.code === "Digit1") selectedBlock = "grass";
+    else if (e.code === "Digit2") selectedBlock = "dirt";
+    else if (e.code === "Digit3") selectedBlock = "stone";
   }
   function onKeyUp(e) {
     if (!e) return;
@@ -289,9 +452,23 @@
     look(e.movementX || 0, e.movementY || 0);
   }
 
+  function onMouseDown(e) {
+    if (!e) return;
+    if (e.button === 0) breakAim();
+    else if (e.button === 2) {
+      e.preventDefault?.();
+      placeAim();
+    }
+  }
+  function onContextMenu(e) {
+    e?.preventDefault?.();
+  }
+
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
   window.addEventListener("mousemove", onMouseMove);
+  window.addEventListener("mousedown", onMouseDown);
+  window.addEventListener("contextmenu", onContextMenu);
 
   // Boot.
   const canvas = document.getElementById("view");
@@ -315,6 +492,8 @@
     WORLD, COLORS, WALK_SPEED, GRAVITY, JUMP_IMPULSE, EYE_HEIGHT,
     MOUSE_SENSITIVITY, PITCH_LIMIT,
     world, scene, camera, renderer, player, surfaceAt, step,
+    BLOCKS, getSelectedBlock,
+    aimBlock, breakBlock, placeBlock, breakAim, placeAim,
   };
 })();
 </script>
