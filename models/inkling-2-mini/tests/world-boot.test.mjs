@@ -222,8 +222,10 @@ check("grass on top, dirt directly beneath the grass, stone at the bottom", () =
   app.world.columns.forEach((col) => {
     assert(col.cells[col.height - 1] === "grass",
       `column (${col.x}, ${col.z}): top cell (y=${col.height - 1}) is ${col.cells[col.height - 1]}, expected grass`);
-    assert(col.cells[col.height - 2] === "dirt",
-      `column (${col.x}, ${col.z}): cell beneath the grass (y=${col.height - 2}) is ${col.cells[col.height - 2]}, expected dirt`);
+    for (let y = 1; y <= col.height - 2; y++) {
+      assert(col.cells[y] === "dirt",
+        `column (${col.x}, ${col.z}): cell at y=${y} is ${col.cells[y]}, expected dirt`);
+    }
     assert(col.cells[0] === "stone",
       `column (${col.x}, ${col.z}): bottom cell (y=0) is ${col.cells[0]}, expected stone`);
   });
@@ -241,6 +243,10 @@ check("boot constructs the first-person scene (camera, lights, world meshes)", (
     assert(typeof mesh.material?.opts?.color === "number", "world mesh missing a colour material");
     assert(mesh.matrices.length === mesh.count,
       `world mesh has ${mesh.matrices.length} matrices for ${mesh.count} instances`);
+    for (let i = 0; i < mesh.count; i++) {
+      assert(mesh.matrices[i],
+        `world mesh is missing a matrix for instance ${i} of ${mesh.count}`);
+    }
     assert(mesh.instanceMatrix.needsUpdate === true, "world mesh instanceMatrix.needsUpdate not set");
   }
   for (const mesh of worldMeshes) {
