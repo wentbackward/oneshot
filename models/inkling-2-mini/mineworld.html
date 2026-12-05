@@ -15,9 +15,9 @@
         integrity="sha384-RRHfJ6w1mTlKUBMYT/hvnRiOzEB/vyRV3DrQOseb6oYfvaZSfdd0byS4bHps0k2R"
         crossorigin="anonymous"></script>
 <script>
-// Mineworld — shell booting the hilly sandbox world.
-// Flat-coloured blocks (grass / dirt / stone) are the one look; the full
-// movement / break-and-place game lands in later tickets.
+// Mineworld — first-person walk / look / jump on the hilly sandbox
+// world. Flat-coloured blocks (grass / dirt / stone) are the one look;
+// break-and-place lands in a later ticket.
 (function () {
   "use strict";
 
@@ -31,6 +31,16 @@
   };
 
   const COLORS = { grass: 0x69b33c, dirt: 0x8b5a2b, stone: 0x6f6f6f };
+
+  // First-person tuning (review-time contract): change and re-run the
+  // boot tests to re-tune.
+  const WALK_SPEED = 4.0;        // world units per second (horizontal walk)
+  const GRAVITY = 20.0;          // world units per second^2 (downward)
+  const JUMP_IMPULSE = 7.0;      // initial vertical speed of a jump (world units per second)
+  const MOUSE_SENSITIVITY = 0.0024; // radians per mouse pixel
+  const PITCH_LIMIT = 1.45;      // radians; camera pitch clamps to ±PITCH_LIMIT
+  const EYE_HEIGHT = 1.7;        // camera height above the feet (world units)
+  const SNAP_HEIGHT = 0.51;      // max gap between feet and the ground a grounded player may follow down
 
   // Deterministic seeded PRNG (mulberry32).
   function mulberry32(seed) {
@@ -117,11 +127,9 @@
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x87ceeb);
 
-    const center = { x: (world.width - 1) / 2, z: (world.depth - 1) / 2 };
     const aspect = (window.innerWidth || 960) / (window.innerHeight || 540);
     const camera = new THREE.PerspectiveCamera(55, aspect, 0.1, 1000);
-    camera.position.set(center.x, 17, center.z + 27);
-    camera.lookAt(center.x, 0.5, center.z - 3);
+    camera.rotation.order = "YXZ"; // yaw about Y, then pitch about X
 
     const ambient = new THREE.AmbientLight(0xffffff, 0.55);
     scene.add(ambient);
@@ -152,24 +160,161 @@
     return { scene, camera };
   }
 
+  const world = buildWorld();
+  const { scene, camera } = buildScene(world);
+
+  // --- first-person controller -------------------------------------------
+  // Columns are rendered as unit cells centered on their integer (x, z),
+  // so column (cx, cz) owns the span [cx - 0.5, cx + 0.5) along each axis.
+  const columnByKey = new Map();
+  for (const col of world.columns) columnByKey.set(col.x + "," + col.z, col);
+
+  // Top-block surface under (x, z), or null outside the world. Cells
+  // fill [0, height), so the surface sits at y == height.
+  function surfaceAt(x, z) {
+    const cx = Math.floor(x + 0.5);
+    const cz = Math.floor(z + 0.5);
+    const col = columnByKey.get(cx + "," + cz);
+    return col ? col.height : null;
+  }
+
+  const player = {
+    x: (world.width - 1) / 2,
+    z: (world.depth - 1) / 2,
+    y: 0,                          // feet height (world units)
+    vy: 0,                         // vertical speed (world units per second)
+    yaw: 0,                        // heading; 0 faces -z
+    pitch: 0,                      // camera tilt (radians)
+    grounded: true,
+  };
+  const spawnSurface = surfaceAt(player.x, player.z);
+  if (spawnSurface !== null) {
+    player.y = spawnSurface;
+  } else {
+    player.y = 0;
+    player.grounded = false;
+  }
+
+  const input = { forward: false, back: false, left: false, right: false };
+
+  function look(dx, dy) {
+    // Mouse right (dx > 0) turns the camera toward +x; mouse up (dy < 0)
+    // tilts the camera up. Pitch clamps to the bounded band and stays
+    // pinned at the band edge instead of flipping or oscillating.
+    player.yaw -= dx * MOUSE_SENSITIVITY;
+    player.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, player.pitch - dy * MOUSE_SENSITIVITY));
+  }
+
+  function jump() {
+    if (!player.grounded) return;
+    player.grounded = false;
+    player.vy = JUMP_IMPULSE;
+  }
+
+  function applyCamera() {
+    camera.position.set(player.x, player.y + EYE_HEIGHT, player.z);
+    camera.rotation.order = "YXZ";
+    camera.rotation.y = player.yaw;
+    camera.rotation.x = player.pitch;
+    camera.rotation.z = 0;
+  }
+
+  // One simulation step: horizontal walk along the yawed heading
+  // (pitch-independent, the way a ground walk should behave), then
+  // gravity and ground collision against the heightfield.
+  function step(dt) {
+    let dx = 0, dz = 0;
+    if (input.forward) { dx += -Math.sin(player.yaw); dz += -Math.cos(player.yaw); }
+    if (input.back) { dx += Math.sin(player.yaw); dz += Math.cos(player.yaw); }
+    if (input.right) { dx += Math.cos(player.yaw); dz += -Math.sin(player.yaw); }
+    if (input.left) { dx += -Math.cos(player.yaw); dz += Math.sin(player.yaw); }
+    const len = Math.hypot(dx, dz);
+    if (len > 0) {
+      dx /= len; dz /= len;
+      player.x += dx * WALK_SPEED * dt;
+      player.z += dz * WALK_SPEED * dt;
+    }
+
+    if (player.grounded) {
+      const surface = surfaceAt(player.x, player.z);
+      if (surface === null) {
+        player.grounded = false;  // walked off the world edge
+        player.vy = 0;
+      } else if (player.y < surface) {
+        player.y = surface;       // walked into a rise: step up
+      } else if (player.y - surface > SNAP_HEIGHT) {
+        player.grounded = false;  // walked off a ledge: start to fall
+        player.vy = 0;
+      } else {
+        player.y = surface;       // follow the ground down
+      }
+    }
+
+    if (!player.grounded) {
+      player.vy -= GRAVITY * dt;
+      player.y += player.vy * dt;
+      const surface = surfaceAt(player.x, player.z);
+      if (surface !== null && player.y <= surface) {
+        // Land exactly on the surface — never below it, never through it.
+        player.y = surface;
+        player.vy = 0;
+        player.grounded = true;
+      }
+    }
+
+    applyCamera();
+  }
+
+  function onKeyDown(e) {
+    if (!e) return;
+    if (e.code === "KeyW") input.forward = true;
+    else if (e.code === "KeyS") input.back = true;
+    else if (e.code === "KeyA") input.left = true;
+    else if (e.code === "KeyD") input.right = true;
+    else if (e.code === "Space") {
+      if (!e.repeat) jump();
+      e.preventDefault?.(); // keep Space from scrolling the page
+    }
+  }
+  function onKeyUp(e) {
+    if (!e) return;
+    if (e.code === "KeyW") input.forward = false;
+    else if (e.code === "KeyS") input.back = false;
+    else if (e.code === "KeyA") input.left = false;
+    else if (e.code === "KeyD") input.right = false;
+  }
+  function onMouseMove(e) {
+    if (!e) return;
+    look(e.movementX || 0, e.movementY || 0);
+  }
+
+  window.addEventListener("keydown", onKeyDown);
+  window.addEventListener("keyup", onKeyUp);
+  window.addEventListener("mousemove", onMouseMove);
+
   // Boot.
   const canvas = document.getElementById("view");
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(window.devicePixelRatio || 1);
   renderer.setSize(window.innerWidth || 960, window.innerHeight || 540);
 
-  const world = buildWorld();
-  const { scene, camera } = buildScene(world);
+  applyCamera();
 
   renderer.render(scene, camera);
   function tick() {
+    step(1 / 60);
     renderer.render(scene, camera);
     requestAnimationFrame(tick);
   }
   requestAnimationFrame(tick);
 
-  // Public hook: the world data + the scene graph the boot built.
-  window.Mineworld = { WORLD, COLORS, world, scene, camera, renderer };
+  // Public hook: the world data + the scene graph the boot built, the
+  // tunables, and the first-person controller the boot wired to input.
+  window.Mineworld = {
+    WORLD, COLORS, WALK_SPEED, GRAVITY, JUMP_IMPULSE, EYE_HEIGHT,
+    MOUSE_SENSITIVITY, PITCH_LIMIT,
+    world, scene, camera, renderer, player, surfaceAt, step,
+  };
 })();
 </script>
 </body>
