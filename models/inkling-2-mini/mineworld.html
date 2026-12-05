@@ -40,7 +40,8 @@
   const MOUSE_SENSITIVITY = 0.0024; // radians per mouse pixel
   const PITCH_LIMIT = 1.45;      // radians; camera pitch clamps to ±PITCH_LIMIT
   const EYE_HEIGHT = 1.7;        // camera height above the feet (world units)
-  const SNAP_HEIGHT = 0.51;      // max gap between feet and the ground a grounded player may follow down
+  const SNAP_HEIGHT = 1.5;       // max gap between feet and the ground a grounded player may follow down
+  // (the world's largest adjacent-column drop is one cell; 1.5 covers it)
 
   // Deterministic seeded PRNG (mulberry32).
   function mulberry32(seed) {
