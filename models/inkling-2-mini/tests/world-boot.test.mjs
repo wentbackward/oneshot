@@ -263,11 +263,15 @@ check("world meshes match the generated world rule", () => {
     `world meshes cover ${meshCount} instances, but the heightfield has ${totalCells} cells`);
   assert(worldMeshes.length === 3,
     `expected 3 world meshes (one per block type), got ${worldMeshes.length}`);
-  const meshCounts = worldMeshes.map((m) => m.count).sort((a, b) => a - b);
-  const expectedCounts = [expected.grass, expected.dirt, expected.stone].sort((a, b) => a - b);
-  assert(JSON.stringify(meshCounts) === JSON.stringify(expectedCounts),
-    `world mesh counts ${meshCounts} != expected ${expectedCounts} ` +
-    `(grass=${expected.grass}, dirt=${expected.dirt}, stone=${expected.stone})`);
+  // Identify each mesh by the block type its colour matches and compare
+  // per type: a sorted-count comparison cannot see a grass↔dirt swap.
+  for (const mesh of worldMeshes) {
+    const type = Object.keys(app.COLORS).find((t) => app.COLORS[t] === mesh.material?.opts?.color);
+    assert(type,
+      `world mesh has no colour matching a known block type (color ${mesh.material?.opts?.color})`);
+    assert(mesh.count === expected[type],
+      `world mesh for ${type} has count ${mesh.count}, expected ${expected[type]}`);
+  }
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
