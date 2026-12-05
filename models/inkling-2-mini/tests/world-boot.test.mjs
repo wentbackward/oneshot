@@ -261,7 +261,16 @@ check("world meshes match the generated world rule", () => {
   assert(app, "boot missing window.Mineworld");
   const { columns } = app.world;
   const expected = { grass: 0, dirt: 0, stone: 0 };
-  for (const col of columns) for (const cell of col.cells) expected[cell] += 1;
+  // Per-type instance lists in the same iteration order the product used
+  // (columns in order, cells in order) so instance i maps to a known cell.
+  const cellsByType = { grass: [], dirt: [], stone: [] };
+  for (const col of columns) {
+    for (let y = 0; y < col.cells.length; y++) {
+      const cell = col.cells[y];
+      expected[cell] += 1;
+      cellsByType[cell].push({ x: col.x, y, z: col.z });
+    }
+  }
   const totalCells = columns.reduce((n, c) => n + c.height, 0);
 
   const meshCount = worldMeshes.reduce((n, m) => n + m.count, 0);
@@ -277,6 +286,18 @@ check("world meshes match the generated world rule", () => {
       `world mesh has no colour matching a known block type (color ${mesh.material?.opts?.color})`);
     assert(mesh.count === expected[type],
       `world mesh for ${type} has count ${mesh.count}, expected ${expected[type]}`);
+    // Every instance must translate to its cell's position; a misplacement
+    // (vertical or horizontal) would otherwise ship invisibly.
+    const cells = cellsByType[type];
+    for (let i = 0; i < mesh.count; i++) {
+      const t = mesh.matrices[i] && mesh.matrices[i].translation;
+      const cell = cells[i];
+      assert(cell,
+        `world mesh for ${type}: instance ${i} has no matching cell (count ${cells.length})`);
+      assert(Array.isArray(t) && t.length === 3 &&
+        t[0] === cell.x && t[1] === cell.y + 0.5 && t[2] === cell.z,
+        `world mesh for ${type} instance ${i}: translation ${JSON.stringify(t)} != [${cell.x}, ${cell.y + 0.5}, ${cell.z}]`);
+    }
   }
 });
 
