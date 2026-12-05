@@ -81,8 +81,6 @@ check("feeding W walks the player forward along the yawed heading", () => {
   keyUp("KeyW");
   const dx = p.x - x0, dz = p.z - z0;
   const dist = Math.hypot(dx, dz);
-  const fallback = p.x !== x0 || p.z !== z0;
-  assert(fallback, "W did not move the player");
   assert(Math.abs(dist - app.WALK_SPEED * steps * DT) < 1e-6,
     `W walked ${dist} units, expected ${app.WALK_SPEED * steps * DT}`);
   const along = (dx * heading.x + dz * heading.z) / dist;
@@ -137,6 +135,30 @@ check("holding W on a pitched view still walks along the yawed heading", () => {
     `pitched W walked ${dist} units, expected ${app.WALK_SPEED * steps * DT}`);
 });
 
+check("walking downhill along the yawed heading keeps the feet at the surface", () => {
+  assert(app, "boot missing window.Mineworld");
+  // Straight downhill path: from cell (4, 0) the heading toward -x
+  // descends 5 -> 4 -> 4 -> 3 across the cell boundaries.
+  const p = resetPlayer(4, 0, { yaw: Math.PI / 2 });
+  const heading = yawedHeading(p.yaw);
+  keyDown("KeyW");
+  const steps = 40;
+  for (let i = 0; i < steps; i++) {
+    app.step(DT);
+    const surface = app.surfaceAt(p.x, p.z);
+    assert(surface !== null, `walked off the world edge at (${p.x}, ${p.z})`);
+    assert(p.y === surface,
+      `feet at ${p.y} after step ${i + 1}, expected the surface ${surface} (x ${p.x.toFixed(3)}, z ${p.z.toFixed(3)})`);
+  }
+  keyUp("KeyW");
+  const dx = p.x - 4, dz = p.z - 0;
+  const dist = Math.hypot(dx, dz);
+  assert(dist > 0, "W did not move the player along the heading");
+  const along = (dx * heading.x + dz * heading.z) / dist;
+  assert(Math.abs(along - 1) < 1e-6,
+    `downhill walker drifted off the heading (along-heading fraction ${along})`);
+});
+
 // ----- look ------------------------------------------------------
 check("mouse deltas rotate yaw and pitch; pitch is clamped to a bounded band without flipping or oscillating", () => {
   assert(app, "boot missing window.Mineworld");
@@ -162,6 +184,29 @@ check("mouse deltas rotate yaw and pitch; pitch is clamped to a bounded band wit
   for (let i = before; i < samples.length; i++) {
     assert(samples[i] === limit,
       `pitch moved off the band edge after reaching it (sample ${i}: ${samples[i]}) — flipped or oscillated`);
+  }
+  // The −limit band: mouse down (positive dy) pitches the view down and
+  // pins at the same bounded band edge — the same pattern, mirrored.
+  const pDown = resetPlayer(12, 12, { yaw: 0, pitch: 0 });
+  const startYawDown = pDown.yaw;
+  const samplesDown = [];
+  for (let i = 0; i < 200; i++) {
+    mouseMove(0, 10); // mouse down
+    samplesDown.push(pDown.pitch);
+  }
+  assert(pDown.yaw === startYawDown,
+    `dx = 0 should not rotate yaw (start ${startYawDown}, now ${pDown.yaw})`);
+  const beforeDown = samplesDown.findIndex((s) => s <= -limit + 1e-9);
+  assert(beforeDown > 0, "pitch never reached the lower band edge");
+  for (let i = 1; i < beforeDown; i++) {
+    assert(samplesDown[i] <= samplesDown[i - 1] + 1e-12,
+      `pitch not monotone before the clamp (samples ${i - 1},${i}: ${samplesDown[i - 1]} -> ${samplesDown[i]})`);
+  }
+  assert(samplesDown[samplesDown.length - 1] === -limit,
+    `pitch did not pin at the lower band edge (stuck at ${samplesDown[samplesDown.length - 1]}, expected ${-limit})`);
+  for (let i = beforeDown; i < samplesDown.length; i++) {
+    assert(samplesDown[i] === -limit,
+      `pitch moved off the lower band edge after reaching it (sample ${i}: ${samplesDown[i]}) — flipped or oscillated`);
   }
 });
 
