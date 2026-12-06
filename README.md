@@ -54,6 +54,32 @@ refresh the picker (the gate fails until you do).
 To return to a model you tested before, run `scripts/use-model.sh <slug>`,
 then `git push`.
 
+### Start a model's run over
+
+To throw away a run and build again from nothing (for example after the
+specs or `STANDARDS.md` change), give the new run a **new slug** and remove
+the old sandbox. The display name can stay the same.
+
+1. Stop the loop session of the old run.
+2. Run, in this order:
+
+   ```bash
+   git pull
+   scripts/new-model.sh gemma4-12b-r2 "Gemma 4 12B" "Second attempt: <why>"
+   scripts/use-model.sh gemma4-12b-r2
+   scripts/remove-model.sh gemma4-12b
+   git push
+   ```
+
+3. Start a new loop session and name the PRD again.
+
+Why a new slug: the loop only picks up open tickets labelled
+`model:<active slug>`, so the old run's tickets can never mislead the new
+run; nothing needs to be marked void. `remove-model.sh` refuses to remove
+the active model, so `ACTIVE_MODEL` never names a deleted folder. The old
+run stays in git history. To keep it on the site for comparison, skip the
+`remove-model.sh` step.
+
 ### One model at a time per repo
 
 This repo runs **one model test at a time**. Three things are shared by
