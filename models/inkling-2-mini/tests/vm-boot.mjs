@@ -11,8 +11,9 @@
 //
 // - `app`        : window.Mineworld (the product's public hook), or null
 // - `handlers`   : input handlers the product registered ({ keydown: [],
-//                  keyup: [], mousemove: [] }) — tests invoke these to
-//                  feed real input through the real listener path.
+//                  keyup: [], mousemove: [], mousedown: [],
+//                  contextmenu: [] }) — tests invoke these to feed
+//                  real input through the real listener path.
 // - `created`    : every THREE object the product constructed
 // - `bootError`  : boot failure, or null
 // - `inlineCount`: number of inline <script> bodies the product ships
