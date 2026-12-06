@@ -22,7 +22,6 @@ const CAM_DISTANCE = 20;
 
 const startScreen = document.getElementById("start");
 const world = document.getElementById("world");
-const hint = document.getElementById("hint");
 const playButton = document.getElementById("play-btn");
 const canvas = document.getElementById("scene");
 
