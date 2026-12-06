@@ -157,5 +157,37 @@ check("the physics module agrees with the world the renderer draws (the default 
   assert(Math.abs(player.y - center.height) < 1e-3, `rest height ${player.y} != drawn top ${center.height}`);
 });
 
+check("walking up a 1-block step is possible (the player climbs, no jump)", () => {
+  // cell 0 (x in [-1, 0)) height 5; cell 1 (x in [0, 1)) height 6 — a 1-block ledge
+  const world = makeWorld([[5, 6]]);
+  const player = createPlayer({ x: -0.5, y: 5, z: 0 });
+  step(player, NO_INPUT, world, TICK);
+  assert(player.grounded, "player did not become grounded");
+  // push toward the ledge, hold right for 300 ticks, no jump
+  for (let i = 0; i < 300; i++) {
+    step(player, { forward: false, back: false, left: false, right: true }, world, TICK);
+  }
+  assert(player.y >= 6 - 1e-3, `player did not climb the 1-block step: y=${player.y}`);
+  assert(player.grounded, "player floated above the ledge instead of resting on it");
+});
+
+check("jumping while pushing into a 2-block wall never penetrates it", () => {
+  // cell 0 (x in [-1, 0)) height 5; cell 1 (x in [0, 1)) height 7 — a 2-block wall
+  const world = makeWorld([[5, 7]]);
+  const player = createPlayer({ x: -0.5, y: 5, z: 0 });
+  step(player, NO_INPUT, world, TICK);
+  assert(player.grounded, "player did not become grounded");
+  // push right AND hold Space (jump every tick) for 120 ticks
+  for (let i = 0; i < 120; i++) {
+    step(player, { forward: false, back: false, left: false, right: true, jump: true }, world, TICK);
+    const footprintEdge = player.x + 0.25;
+    assert(footprintEdge <= 0 + 1e-6, `player penetrated the 2-block wall: footprint edge at ${footprintEdge.toFixed(4)} (cell 1 starts at x=0)`);
+  }
+  assert(Math.abs(player.y - 5) < 1e-3, `player did not stay on the 5-high column: y=${player.y}`);
+  assert(player.x <= -0.25 + 1e-6, `player should stay at the face: x=${player.x}`);
+});
+
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
+
