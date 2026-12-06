@@ -358,5 +358,51 @@ check("right-click on a side face places the selected block along the face norma
     `renderer state (${JSON.stringify(live)}) does not match the world after the side-face place (${JSON.stringify(expected)})`);
 });
 
+// ----- far diagonal aim + edge placement ──────────────────────────────
+check("a grounded player aiming diagonally across the far corner still hits (cap-sized traversal)", () => {
+  const { app, handlers, bootError } = bootProduct();
+  assert(bootError === null, `boot threw: ${bootError && bootError.message}`);
+  // Grounded on an edge column, pitched down, heading at the far corner.
+  const p = app.player;
+  p.x = 1; p.z = 20; p.y = app.surfaceAt(1, 20); p.yaw = -Math.PI / 4; p.pitch = -0.12; p.grounded = true; p.vy = 0;
+  const aim = app.aimBlock();
+  assert(aim, "the far diagonal aim returned null — the traversal cap dropped a legitimate hit");
+  assert(aim.x >= 0 && aim.x < app.world.width && aim.z >= 0 && aim.z < app.world.depth,
+    `aimed cell (${aim.x}, ${aim.z}) is out of bounds`);
+  assert(aim.y >= 0, `aimed cell y ${aim.y} is negative`);
+  const normalLen = Math.hypot(aim.normal.x, aim.normal.y, aim.normal.z);
+  assert(normalLen === 1, `aim normal ${JSON.stringify(aim.normal)} is not unit length`);
+  const hitCol = app.world.columns.find((c) => c.x === aim.x && c.z === aim.z);
+  assert(hitCol && aim.y < hitCol.cells.length,
+    `aimed cell (${aim.x}, ${aim.y}, ${aim.z}) is not a solid cell of the world`);
+});
+
+check("placing outside the world along the edge leaves the world and scene unchanged", () => {
+  const { app, handlers, bootError } = bootProduct();
+  assert(bootError === null, `boot threw: ${bootError && bootError.message}`);
+
+  // Eye just left of the world; the ray enters the edge column through
+  // its side face — the placement target is the cell beyond it, which
+  // is out of bounds.
+  const p = app.player;
+  p.x = -1.0; p.z = 12; p.y = 2.0; p.yaw = -Math.PI / 2; p.pitch = 0; p.grounded = false; p.vy = 0;
+  const aim = app.aimBlock();
+  assert(aim, "the aiming ray hit nothing — expected the edge column's side face");
+  assert(aim.normal.x === -1 && aim.normal.y === 0 && aim.normal.z === 0,
+    `expected a back-facing side normal, got ${JSON.stringify(aim.normal)}`);
+  const target = { x: aim.x + aim.normal.x, y: aim.y + aim.normal.y, z: aim.z + aim.normal.z };
+  assert(target.x < 0 || target.x >= app.world.width,
+    `target cell (${target.x}, ${target.y}, ${target.z}) is not out of bounds — this pin does not mean what it says`);
+
+  const worldBefore = worldSnapshot(app.world);
+  const meshesBefore = JSON.stringify(sceneInstances(app.scene, app.COLORS));
+  keyDown(handlers, "Digit3"); // select stone
+  mouseDown(handlers, 2); // right-click: try to place out of bounds
+  assert(sameWorld(worldSnapshot(app.world), worldBefore),
+    "the world changed after placing into an out-of-bounds cell — the place must be a no-op");
+  assert(JSON.stringify(sceneInstances(app.scene, app.COLORS)) === meshesBefore,
+    "the renderer changed after placing into an out-of-bounds cell");
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

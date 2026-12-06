@@ -271,8 +271,13 @@
     }
     recompute();
 
-    const MAX_STEPS = 32;
-    for (let step = 0; step < MAX_STEPS; step++) {
+    // Cap sized from the world's worst case, not a bare literal: a
+    // diagonal ray across the 24×24 world crosses at most width+depth-1
+    // cells plus the y-steps of the descent, plus a unit for the
+    // eye-inside-a-cell step-out. 128 leaves comfortable slack; a hit
+    // past this cap is a bug, not a normal aim.
+    const AIM_MAX_STEPS = WORLD.width + WORLD.depth + (WORLD.baseHeight + WORLD.hillAmplitude) + 8;
+    for (let step = 0; step < AIM_MAX_STEPS; step++) {
       // Nearest crossing in the current cell (the eye's cell may be
       // solid — the aim then steps straight out of it).
       let bestAxis = null;
