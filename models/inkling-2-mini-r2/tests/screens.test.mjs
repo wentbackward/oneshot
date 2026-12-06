@@ -47,6 +47,9 @@ class FakeEl {
   setAttribute(k, v) {
     this.attrs[k] = String(v);
   }
+  removeAttribute(k) {
+    delete this.attrs[k];
+  }
   getAttribute(k) {
     return this.attrs[k];
   }
@@ -350,6 +353,38 @@ const scenarios = [
     // a second Escape does not disturb the pause menu — it closes via Resume
     fireKeyDown("Escape", env);
     assert(env.elements["pause"].classList.contains("active"), "Esc closed the pause menu while the screen was open");
+  }],
+  ["opening Help focuses the credits link, its first focusable control — not Back", async () => {
+    const env = installGlobals();
+    await importMain();
+    const link = globalThis.document.getElementById("help-credit-link");
+    env.elements["help-btn"]._listeners.click();
+    assert(globalThis.document.activeElement === link,
+      "the credits link (first focusable control) was not focused");
+  }],
+  ["closing Help from the start screen restores the original markup (no aria-hidden)", async () => {
+    const env = installGlobals();
+    await importMain();
+    const startScreen = env.elements["start"];
+    assert(startScreen.getAttribute("aria-hidden") === undefined,
+      "the start screen should carry no aria-hidden before Help opens");
+    env.elements["help-btn"]._listeners.click();
+    assert(startScreen.getAttribute("aria-hidden") === "true",
+      "the start screen was not marked aria-hidden while Help was open");
+    env.elements["help-done-btn"]._listeners.click();
+    assert(startScreen.getAttribute("aria-hidden") === undefined,
+      `the start screen was not restored to its original markup (aria-hidden=${startScreen.getAttribute("aria-hidden")})`);
+    assert(startScreen.inert === false, "the start screen was not un-inert after Back");
+  }],
+  ["the settings inputs listen for input only — one firing per interaction", async () => {
+    const env = installGlobals();
+    await importMain();
+    for (const id of ["sens-input", "invert-y-input", "fov-input", "sound-input", "volume-input"]) {
+      const el = env.elements[id];
+      assert(typeof el._listeners.input === "function", `${id} has no input listener`);
+      assert(el._listeners.change === undefined,
+        `${id} still wires change alongside input (two firings per interaction)`);
+    }
   }],
   ["changing the field of view applies it to the camera live", async () => {
     const env = installGlobals();
