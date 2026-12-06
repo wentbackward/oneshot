@@ -75,14 +75,28 @@ class FakeEl {
 }
 
 // ---- fake THREE ----------------------------------------------------------
-function makeFakeTHREE(throwOnRenderer) {
+// Options: throwOnRenderer — the WebGLRenderer constructor throws (no
+// renderer is ever created). throwOnBoxGeometry — the renderer is created
+// and set up, then buildWorld() fails on geometry creation. `renderers`
+// tracks every created instance so a test can assert disposal.
+function makeFakeTHREE({ throwOnRenderer = false, throwOnBoxGeometry = false } = {}) {
+  const renderers = [];
   class FakeRenderer {
     constructor() {
       if (throwOnRenderer) throw new Error("WebGL unavailable (fake)");
+      this.disposed = false;
+      this.contextLossCalled = false;
+      renderers.push(this);
     }
     setPixelRatio() {}
     setSize() {}
     render() {}
+    dispose() {
+      this.disposed = true;
+    }
+    forceContextLoss() {
+      this.contextLossCalled = true;
+    }
   }
   class FakeScene {
     constructor() {
@@ -122,6 +136,7 @@ function makeFakeTHREE(throwOnRenderer) {
   }
   class FakeGeometry {
     constructor(w, h, d) {
+      if (throwOnBoxGeometry) throw new Error("geometry creation failed (fake)");
       this.w = w;
       this.h = h;
       this.d = d;
@@ -149,23 +164,26 @@ function makeFakeTHREE(throwOnRenderer) {
     setMatrixAt() {}
   }
   return {
-    WebGLRenderer: FakeRenderer,
-    Scene: FakeScene,
-    Color: FakeColor,
-    Fog: FakeFog,
-    PerspectiveCamera: FakePerspectiveCamera,
-    HemisphereLight: FakeLight,
-    DirectionalLight: FakeLight,
-    BoxGeometry: FakeGeometry,
-    MeshLambertMaterial: FakeMaterial,
-    Object3D: FakeObject3D,
-    InstancedMesh: FakeInstancedMesh,
-    StaticDrawUsage: 512,
+    THREE: {
+      WebGLRenderer: FakeRenderer,
+      Scene: FakeScene,
+      Color: FakeColor,
+      Fog: FakeFog,
+      PerspectiveCamera: FakePerspectiveCamera,
+      HemisphereLight: FakeLight,
+      DirectionalLight: FakeLight,
+      BoxGeometry: FakeGeometry,
+      MeshLambertMaterial: FakeMaterial,
+      Object3D: FakeObject3D,
+      InstancedMesh: FakeInstancedMesh,
+      StaticDrawUsage: 512,
+    },
+    renderers,
   };
 }
 
 // ---- environment ----------------------------------------------------------
-function installGlobals({ throwOnRenderer }) {
+function installGlobals(options = {}) {
   const elements = {};
   globalThis.window = {
     innerWidth: 800,
@@ -188,8 +206,9 @@ function installGlobals({ throwOnRenderer }) {
       return el;
     },
   };
-  globalThis.THREE = makeFakeTHREE(throwOnRenderer);
-  return { elements, byId };
+  const { THREE, renderers } = makeFakeTHREE(options);
+  globalThis.THREE = THREE;
+  return { elements, byId, renderers };
 }
 
 let importSeq = 0;
@@ -230,6 +249,32 @@ const scenarios = [
     assert(world.getAttribute("aria-hidden") === "false", "world aria-hidden was not false");
     assert(startScreen.querySelectorAll(".unavailable").length === 0, "unexpected .unavailable message after a clean boot");
   }],
+  ["partial renderer is disposed before the failure message (buildWorld failure after WebGL setup)", async () => {
+    const env = installGlobals({ throwOnBoxGeometry: true });
+    await importMain();
+    const startScreen = env.elements["start"];
+    const world = env.elements["world"];
+    let threw = false;
+    try {
+      env.elements["play-btn"]._listeners.click();
+    } catch {
+      threw = true;
+    }
+    assert(!threw, "Play click should be handled, not propagate the error");
+    assert(!startScreen.classList.contains("hidden"), "start screen was hidden — the blank page would stay blank");
+    assert(!world.classList.contains("active"), "world became active despite the failure");
+    const messages = startScreen.querySelectorAll(".unavailable");
+    assert(messages.length === 1, `expected one .unavailable message on the start screen, got ${messages.length}`);
+    assert(env.renderers.length === 1, `expected exactly one partial renderer, got ${env.renderers.length}`);
+    assert(env.renderers[0].disposed, "partial renderer was not disposed");
+    assert(env.renderers[0].contextLossCalled, "partial renderer did not force context loss");
+    // retry with a working 3D renderer
+    globalThis.THREE = makeFakeTHREE().THREE;
+    env.elements["play-btn"]._listeners.click();
+    assert(startScreen.classList.contains("hidden"), "start screen not hidden after successful retry");
+    assert(world.classList.contains("active"), "world not activated after successful retry");
+    assert(startScreen.querySelectorAll(".unavailable").length === 0, "stale .unavailable message was not cleared");
+  }],
   ["failure then successful retry: stale message is dropped and the world opens", async () => {
     const env = installGlobals({ throwOnRenderer: true });
     await importMain();
@@ -244,7 +289,7 @@ const scenarios = [
     assert(!threw, "the first (failing) Play click should be handled");
     assert(startScreen.querySelectorAll(".unavailable").length === 1, "expected a .unavailable message after the failure");
     // swap in a working 3D renderer and retry
-    globalThis.THREE = makeFakeTHREE(false);
+    globalThis.THREE = makeFakeTHREE().THREE;
     env.elements["play-btn"]._listeners.click();
     assert(startScreen.classList.contains("hidden"), "start screen not hidden after successful retry");
     assert(world.classList.contains("active"), "world not activated after successful retry");
