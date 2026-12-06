@@ -140,7 +140,7 @@ export function raycastBlock(world, origin, direction) {
     } else {
       return null; // zero direction on every axis
     }
-    if (gx < 0 || gx >= world.width || gy < 0 || gy >= world.depth) return null;
+    if (gx < 0 || gx >= world.width || gy < 0 || gy >= world.depth) continue; // out of the grid is air — keep walking the ray
     if (dy > 0 && level > highest) return null;   // above the tallest block, raying up
     if (dy < 0 && level < 0) return null;          // below the world, raying down
     const type = solidCell(world, gx, gy, level);
@@ -202,10 +202,12 @@ export function placeBlock(world, hit, type) {
     if (col.blocks[idx]) return null;
     col.blocks[idx] = type;
   } else {
-    // Above the current top — grow the column (a gap above the surface keeps its holes).
-    const nulls = targetLevel - col.height;
-    col.blocks.unshift(type, ...new Array(nulls).fill(null));
-    col.height = targetLevel + 1;
+    // Above the current top — grow the column directly above the top. A target
+    // further up would leave air cells under the new block (physics surface =
+    // targetLevel + 1 while nothing sits there), so the place is refused.
+    if (targetLevel > col.height) return null;
+    col.blocks.unshift(type);
+    col.height += 1;
   }
   return { gx: targetGx, gy: targetGy, level: targetLevel, type };
 }
