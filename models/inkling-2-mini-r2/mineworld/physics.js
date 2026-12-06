@@ -14,7 +14,9 @@
 //   - Space while grounded launches the player (grounded only — no mid-air double jump);
 //   - horizontal motion stops at a solid block and never penetrates it; a step up to
 //     STEP_TOLERANCE blocks can be walked through (stepping onto a 1-block ledge),
-//     anything higher blocks the way and the player must jump over it.
+//     anything higher blocks the way and the player must jump over it. While airborne
+//     any column whose top is above the feet blocks too — a jump passing the jump
+//     apex does not un-block a wall, so the player can never phase through it.
 //
 // The module is deliberately small and allocation-free in the hot path: the browser
 // renderer (main.js) and the tests both use this exact code.
