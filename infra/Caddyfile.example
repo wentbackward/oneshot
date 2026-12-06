@@ -1,7 +1,9 @@
-# Example Caddyfile for the oneshot reverse proxy route.
-# The production Caddyfile is maintained on the VPS, not in this repo.
-# Append this block alongside the other app blocks, then `caddy reload`.
+# Example Caddyfile block for the One-Shot reverse proxy route.
+# The production Caddyfile is maintained on the server, not in this repo.
+# Replace the host name with your own, and "oneshot" with your container
+# name if you set vars.CONTAINER_NAME. Append this block alongside the other
+# app blocks, then `caddy reload`.
 
-oneshot.paulgresham.com {
+oneshot.example.com {
     reverse_proxy oneshot:80
 }

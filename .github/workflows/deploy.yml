@@ -5,8 +5,21 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Deploy settings. Every value has a default, so this repo deploys as before;
+# a copy of the repo sets its own in Settings → Secrets and variables → Actions.
+#   secrets.VPS_HOST, secrets.VPS_SSH_KEY  the server; WITHOUT VPS_HOST the
+#                                          Deploy job does nothing (tests and
+#                                          the image build still run)
+#   vars.DEPLOY_USER     SSH user on the server          (default: deploy)
+#   vars.CONTAINER_NAME  Docker container name            (default: oneshot)
+#   vars.DOCKER_NETWORK  Docker network of the edge proxy (default: infra_app-net)
+#   vars.SITE_HOST       public host name, for the log    (default: none)
+# The image is always ghcr.io/<owner>/<repo> of the repo that runs this.
 env:
-  IMAGE_TAG: ghcr.io/wentbackward/oneshot
+  CONTAINER_NAME: ${{ vars.CONTAINER_NAME || 'oneshot' }}
+  DOCKER_NETWORK: ${{ vars.DOCKER_NETWORK || 'infra_app-net' }}
+  DEPLOY_USER: ${{ vars.DEPLOY_USER || 'deploy' }}
+  SITE_HOST: ${{ vars.SITE_HOST }}
 
 jobs:
   # ── Stage 1: Unit Tests (Gate) ──────────────────────────────────
@@ -17,8 +30,8 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Setup Node.js
-        # Node 24: the Qwen3.8 27B fishtank suites import src/**/*.ts
-        # directly under stock node's type stripping (Node 20 cannot).
+        # Node 24: sandbox suites may import src/**/*.ts directly under
+        # stock node's type stripping (Node 20 cannot).
         uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -51,8 +64,14 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      image: ${{ steps.image.outputs.image }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Name the image after this repo (GHCR needs lower case)
+        id: image
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
       - name: Package the served tree (dist/oneshot/)
         run: scripts/package-oneshot.sh
@@ -71,58 +90,65 @@ jobs:
           context: .
           push: true
           tags: |
-            ${{ env.IMAGE_TAG }}:latest
-            ${{ env.IMAGE_TAG }}:${{ github.sha }}
+            ${{ steps.image.outputs.image }}:latest
+            ${{ steps.image.outputs.image }}:${{ github.sha }}
 
   # ── Stage 3: Deploy to VPS ───────────────────────────────────────
   deploy:
     name: Deploy
     needs: build
     runs-on: ubuntu-latest
+    env:
+      HAS_SERVER: ${{ secrets.VPS_HOST != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - name: No server configured — skip
+        if: env.HAS_SERVER != 'true'
+        run: echo "::notice::secrets.VPS_HOST is not set, so nothing is deployed. The image was still built and pushed."
 
       - name: Deploy to VPS
+        if: env.HAS_SERVER == 'true'
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.VPS_HOST }}
-          username: deploy
+          username: ${{ env.DEPLOY_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           script: |
-            IMAGE_TAG="${{ env.IMAGE_TAG }}:${{ github.sha }}"
+            IMAGE_TAG="${{ needs.build.outputs.image }}:${{ github.sha }}"
+            NAME="${{ env.CONTAINER_NAME }}"
+            NET="${{ env.DOCKER_NETWORK }}"
 
             # Create network if needed (match infra docker-compose network)
-            docker network create infra_app-net 2>/dev/null || true
+            docker network create "$NET" 2>/dev/null || true
 
             # Pull image — ANONYMOUS: the package is public, so no
             # docker login on the VPS (escape hatch if we ever hit the
             # GHCR anonymous rate limit: a one-time `docker login
             # ghcr.io` with a read-only token, stored on the VPS).
             echo "Pulling image ${IMAGE_TAG}..."
-            docker pull ${IMAGE_TAG}
+            docker pull "$IMAGE_TAG"
 
             # Stop/remove existing container
-            docker stop oneshot 2>/dev/null || true
-            docker rm oneshot 2>/dev/null || true
+            docker stop "$NAME" 2>/dev/null || true
+            docker rm "$NAME" 2>/dev/null || true
 
             # Start new container on the same network as Caddy
-            echo "Starting oneshot container..."
+            echo "Starting $NAME container..."
             docker run -d \
-              --name oneshot \
-              --network infra_app-net \
+              --name "$NAME" \
+              --network "$NET" \
               --restart unless-stopped \
               -e GIT_SHA=${{ github.sha }} \
-              ${IMAGE_TAG}
+              "$IMAGE_TAG"
 
-            # Wait for health (host Caddy in front; requires the
-            # oneshot.paulgresham.com route to be in the VPS Caddyfile —
+            # Wait for health (host Caddy in front; requires a route for
+            # the site host to this container in the server's Caddyfile —
             # see infra/Caddyfile.example)
             TIMEOUT=30
             ELAPSED=0
             until curl -sf http://localhost:80/ > /dev/null 2>&1; do
               if [ "$ELAPSED" -ge "$TIMEOUT" ]; then
                 echo "Error: Container did not become healthy within ${TIMEOUT}s."
-                docker logs oneshot
+                docker logs "$NAME"
                 exit 1
               fi
               sleep 2
@@ -132,4 +158,4 @@ jobs:
             # Clean up old images
             docker image prune -f
 
-            echo "✅ oneshot deployed successfully (SHA: ${{ github.sha }})"
+            echo "✅ $NAME deployed successfully (SHA: ${{ github.sha }}) ${{ env.SITE_HOST && format('at https://{0}/', env.SITE_HOST) || '' }}"
