@@ -18,7 +18,8 @@ specs (`*.PRD.md` at the root) stay the same; each model builds them in
 its own sandbox folder, `models/<slug>/`. The hub (`index.html`) is a
 model picker: choose a model and see everything it has produced.
 
-**👉 https://oneshot.paulgresham.com/**
+This repo's own deployment: **👉 https://oneshot.paulgresham.com/** (a copy
+deploys to the host you configure; see "Deployment").
 
 The picker lists every model and everything it built. Each sandbox's
 `model.json` and `AGENTS.md` describe that model's run.
@@ -150,17 +151,32 @@ and each sandbox's `.html` files) and the same tree as `dist/oneshot.zip`
 (byte-deterministic). Drop it on any static host and serve
 `/oneshot/index.html`.
 
-## Deployment (Docker + Caddy, same pattern as world-cal)
+## Deployment (Docker + Caddy)
 
 `Dockerfile` is a single `caddy:latest` stage serving `dist/oneshot/` from
 `/srv` (it also redirects some old URLs; see the `Dockerfile`). Push to
-`main` → `.github/workflows/deploy.yml`: gates → package → build/push
-`ghcr.io/wentbackward/oneshot:{latest,sha}` via the automatic
-`GITHUB_TOKEN` → SSH to the VPS → anonymous `docker pull` (public package,
-no token on the VPS) → `docker run --name oneshot --network infra_app-net`.
-The VPS edge Caddy reverse-proxies `oneshot.paulgresham.com` → `oneshot:80`
-(block in `infra/Caddyfile.example`; the production Caddyfile lives on the
-VPS). Precondition: the repo — and with it the GHCR package — is **public**;
-a private package would break both the push and the anonymous pull.
-Workflow secrets: `VPS_HOST`, `VPS_SSH_KEY` — in GitHub Actions only, never
-in this repo.
+`main` → `.github/workflows/deploy.yml`: gates → package → build and push
+the image `ghcr.io/<owner>/<repo>:{latest,sha}` (named after the repo that
+runs the workflow) with the automatic `GITHUB_TOKEN` → SSH to your server →
+anonymous `docker pull` → `docker run` on the Docker network of your edge
+proxy. The edge Caddy on the server reverse-proxies your host name to the
+container (example block: `infra/Caddyfile.example`; the real Caddyfile
+lives on the server).
+
+Configure it in GitHub, under Settings → Secrets and variables → Actions:
+
+| Name | Kind | Default | Purpose |
+|------|------|---------|---------|
+| `VPS_HOST` | secret | — | The server. Not set: the Deploy job does nothing. |
+| `VPS_SSH_KEY` | secret | — | SSH private key for the deploy user. |
+| `DEPLOY_USER` | variable | `deploy` | SSH user on the server. |
+| `CONTAINER_NAME` | variable | `oneshot` | Docker container name. |
+| `DOCKER_NETWORK` | variable | `infra_app-net` | Docker network shared with the edge proxy. |
+| `SITE_HOST` | variable | — | Public host name, shown in the deploy log. |
+
+A copy of this repo (for example a second model test) has none of these, so
+it tests and builds but never deploys. To deploy a copy as well, give it its
+own `CONTAINER_NAME` and `SITE_HOST`, so it cannot replace this site's
+container. Secrets live in GitHub Actions only, never in this repo.
+Precondition: the repo, and with it the GHCR package, is **public**; a
+private package breaks the anonymous pull.

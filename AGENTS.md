@@ -96,10 +96,11 @@ else ships. `node scripts/build-hub.mjs --list-shipped` prints the list. Its con
 
 Push to `main` → `.github/workflows/deploy.yml`: root gate (`scripts/check-models.sh`
 + root tests) → `scripts/package-oneshot.sh` → `Dockerfile` copies
-`dist/oneshot/` into a `caddy:latest` image → push `ghcr.io/wentbackward/oneshot:{latest,sha}` →
-SSH to the VPS → `docker run --name oneshot --network infra_app-net`. Edge
-Caddy block: `infra/Caddyfile.example`. Secrets `VPS_HOST`, `VPS_SSH_KEY`
-live in GitHub Actions only.
+`dist/oneshot/` into a `caddy:latest` image → push `ghcr.io/<owner>/<repo>:{latest,sha}` →
+SSH to the server → `docker run`. The server, user, container name and
+network come from GitHub Actions secrets and variables (table in
+`README.md`); without `VPS_HOST` nothing deploys. Edge Caddy block:
+`infra/Caddyfile.example`. Secrets live in GitHub Actions only.
 
 ## Dev loop conventions
 
