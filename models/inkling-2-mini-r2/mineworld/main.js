@@ -99,6 +99,21 @@ function render() {
   if (renderer) renderer.render(scene, camera);
 }
 
+// Short failure message on the start screen (WebGL unavailable etc.). The
+// start screen stays visible, so the exit link and Play keep working.
+function showUnavailable() {
+  clearUnavailable();
+  const msg = document.createElement("p");
+  msg.className = "unavailable";
+  msg.setAttribute("role", "alert");
+  msg.textContent = "3D world unavailable — this browser may not support WebGL.";
+  startScreen.appendChild(msg);
+}
+
+function clearUnavailable() {
+  startScreen.querySelectorAll(".unavailable").forEach((el) => el.remove());
+}
+
 function onResize() {
   if (!renderer) return;
   const width = canvas.clientWidth || window.innerWidth;
@@ -110,9 +125,18 @@ function onResize() {
 }
 
 playButton.addEventListener("click", () => {
+  try {
+    init();
+  } catch {
+    // init() threw — e.g. WebGL unavailable. Leave the start screen
+    // visible (exit link + retry) with a short message, never a blank page.
+    initialized = false;
+    showUnavailable();
+    return;
+  }
+  clearUnavailable();
   startScreen.classList.add("hidden");
   startScreen.setAttribute("aria-hidden", "true");
   world.classList.add("active");
   world.setAttribute("aria-hidden", "false");
-  init();
 });
