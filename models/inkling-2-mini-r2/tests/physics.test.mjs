@@ -264,6 +264,25 @@ check("jumping while pushing toward a +z wall never penetrates it", () => {
 });
 
 
+check("an airborne player straddling a wall is held at the face (never phase-through)", () => {
+  // cell 0 (world x in [-1, 0)) height 5; cell 1 (world x in [0, 1)) height 7 — a 2-block wall
+  const world = makeWorld([[5, 7]]);
+  // airborne, straddling the wall's footprint: footprint [-0.35, 0.15) touches cell 0
+  // (the stand-on column) and cell 1 (the wall) while the feet (6.5) are below the wall top (7)
+  const player = createPlayer({ x: -0.10, y: 6.5, z: 0, yaw: 0 });
+  assert(!player.grounded, "player should start airborne");
+  // push right (+x, toward the wall) for 30 ticks
+  for (let i = 0; i < 30; i++) {
+    step(player, { forward: false, back: false, left: false, right: true }, world, TICK);
+    const footprintEdge = player.x + 0.25;
+    assert(footprintEdge <= 0 + 1e-6, `player penetrated the 2-block wall: footprint edge at ${footprintEdge.toFixed(4)} (cell 1 starts at x=0)`);
+  }
+  assert(player.grounded, `player never landed: y=${player.y}`);
+  assert(player.x <= -0.25 + 1e-6, `player should stay at the face: x=${player.x}`);
+  assert(Math.abs(player.y - 5) < 1e-3, `player should rest on the 5-high column: y=${player.y}`);
+});
+
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
 
