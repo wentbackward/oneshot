@@ -13,6 +13,7 @@
 //   - a player straddling two columns rests on the higher column.
 //
 // Run: node tests/physics.test.mjs
+import { generateWorld } from "../mineworld/worldgen.js";
 import { createPlayer, step } from "../mineworld/physics.js";
 
 let passed = 0;
@@ -138,6 +139,22 @@ check("a player straddling two columns rests on the higher column", () => {
   step(player, NO_INPUT, world, TICK);
   assert(player.grounded, "player did not become grounded");
   assert(Math.abs(player.y - 6) < 1e-3, `straddle rest height ${player.y} != higher column height 6`);
+});
+
+check("the physics module agrees with the world the renderer draws (the default world)", () => {
+  const world = generateWorld(1234);
+  // center cell of the default world: column (8, 8) spans world [0, 1) x [0, 1), height 6
+  const center = world.columns.find((c) => c.x === 8 && c.y === 8);
+  assert(center && center.height === 6, `unexpected center column: ${JSON.stringify(center)}`);
+  const player = createPlayer({ x: 0.5, y: center.height + 3, z: 0.5 });
+  let steps = 0;
+  while (!player.grounded && steps < 500) {
+    step(player, NO_INPUT, world, TICK);
+    steps += 1;
+    assert(player.y >= center.height - 1e-9, `player fell below the drawn world: y=${player.y} < ${center.height}`);
+  }
+  assert(player.grounded, "player never landed on the drawn world");
+  assert(Math.abs(player.y - center.height) < 1e-3, `rest height ${player.y} != drawn top ${center.height}`);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
