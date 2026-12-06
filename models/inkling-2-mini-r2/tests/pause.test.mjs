@@ -389,8 +389,11 @@ const scenarios = [
     assert(env.document.pointerLockElement === null, "pointer lock was not released on focus loss");
     env.runTicks(1);
     assert(camera._pos.z === zBefore, "the world advanced while paused");
-    // the blur safety clear must not leave a stuck key behind
-    assert(true, "placeholder");
+    // no held key survives the blur: after Resume, with no fresh key press
+    // the world must still be still
+    env.elements["resume-btn"]._listeners.click();
+    env.runTicks(1);
+    assert(camera._pos.z === zBefore, "a stuck key kept the world moving after Resume");
   }],
   ["the world resumes after Resume closes the menu", async () => {
     const env = installGlobals();

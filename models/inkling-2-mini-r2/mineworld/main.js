@@ -306,7 +306,6 @@ function onPointerLockChange() {
 }
 
 function onWindowBlur() {
-  keys.clear();
   if (gameActive && !paused) openPauseMenu();
 }
 
