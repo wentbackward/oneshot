@@ -173,6 +173,39 @@ check("a camera outside the grid still selects the aimed block (diagonal ray thr
     `normal ${JSON.stringify(hit.normal)} is not the -x entry face`);
 });
 
+
+check("an exact-corner ray (x/z tie) enters the corner cell, not the intermediate cell", () => {
+  // 2x2 world, camera inside cell (0, 0) at level 1 (the grass there is broken,
+  // so the level-1 cell is air). The ray travels (1, 0, 1) at 45°, crossing the
+  // x=0/z=0 grid corner at t=0.5: the ray passes through the corner point and
+  // enters cell (1, 1) — never the intermediate cells (1, 0) and (0, 1).
+  const world = makeWorld([[2, 2], [2, 2]]);
+  breakBlock(world, { gx: 0, gy: 0, level: 1 }); // air at level 1 of cell (0, 0)
+  const hit = raycastBlock(world, { x: -0.5, y: 1.5, z: -0.5 }, { x: 1, y: 0, z: 1 });
+  assert(hit, "ray hit nothing");
+  assert(hit.gx === 1 && hit.gy === 1 && hit.level === 1,
+    `hit ${JSON.stringify(hit)} — expected the grass of column (1, 1), entered through the corner`);
+  assert(hit.normal.x === -1 && hit.normal.y === 0 && hit.normal.z === -1,
+    `normal ${JSON.stringify(hit.normal)} is not the corner entry (-1, 0, -1)`);
+  assert(placeBlock(world, hit, "grass") === null,
+    "placeBlock placed a block along an ambiguous corner entry");
+});
+
+check("an exact-corner ray never reports a hit from a cell the ray never enters", () => {
+  // The intermediate cell (1, 0) is solid (grass at level 1); the corner cell
+  // (1, 1) is air — the ray enters the corner cell first and never the
+  // intermediate cell, so the ray must report nothing (it keeps walking out of
+  // the grid instead of returning the intermediate cell's hit).
+  const world = makeWorld([[2, 2], [2, 2]]);
+  breakBlock(world, { gx: 0, gy: 0, level: 1 }); // air at level 1 of cell (0, 0)
+  breakBlock(world, { gx: 1, gy: 1, level: 1 });  // air at level 1 of cell (1, 1)
+  const before = snapshotColumns(world);
+  const hit = raycastBlock(world, { x: -0.5, y: 1.5, z: -0.5 }, { x: 1, y: 0, z: 1 });
+  assert(hit === null,
+    `ray walked through no solid cell but reported a hit: ${JSON.stringify(hit)}`);
+  assert(JSON.stringify(snapshotColumns(world)) === JSON.stringify(before), "the world changed");
+});
+
 // ---- break -------------------------------------------------------------------
 check("a left-click breaks exactly the aimed block (live world and renderer lose it, neighbours untouched)", () => {
   const world = makeWorld(ROWS);
@@ -358,6 +391,18 @@ check("a hit with a mixed or zero normal is refused", () => {
     "placeBlock accepted a zero normal");
   assert(placeBlock(world, { gx: 2, gy: 1, level: 1, normal: { x: 1, y: 1, z: 0 } }, "dirt") === null,
     "placeBlock accepted a mixed normal");
+});
+
+check("a non-unit single-axis normal is refused (exactly one unit axis required)", () => {
+  const world = makeWorld(ROWS);
+  const before = snapshotColumns(world);
+  assert(placeBlock(world, { gx: 2, gy: 1, level: 1, normal: { x: 2, y: 0, z: 0 } }, "dirt") === null,
+    "placeBlock accepted a non-unit x normal");
+  assert(placeBlock(world, { gx: 2, gy: 1, level: 1, normal: { x: 0, y: 0.5, z: 0 } }, "dirt") === null,
+    "placeBlock accepted a non-unit y normal");
+  assert(placeBlock(world, { gx: 2, gy: 1, level: 1, normal: { x: 0, y: 0, z: -2 } }, "dirt") === null,
+    "placeBlock accepted a non-unit z normal");
+  assert(JSON.stringify(snapshotColumns(world)) === JSON.stringify(before), "the world changed");
 });
 
 // ---- keys ---------------------------------------------------------------------
