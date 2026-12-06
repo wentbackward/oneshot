@@ -12,8 +12,9 @@
 //   - cameraRay(player) — the ray through the camera centre (origin at eye height,
 //     direction from yaw/pitch);
 //   - raycastBlock(world, origin, direction) — the Amanatides & Woo grid DDA;
-//     returns { gx, gy, level, normal } — the first solid cell the ray passes
-//     through, with the outward normal of the face it entered through, or null;
+//     returns { gx, gy, level, normal } — the first solid cell the ray enters,
+//     with the outward normal of the face it entered through (a tied-axis
+//     edge/corner entry records the per-axis normals, e.g. (-1, 0, -1)), or null;
 //   - breakBlock(world, hit) — removes exactly the aimed block (top cells above a
 //     gap are trimmed; the column's height and its remaining blocks keep their
 //     levels); returns the broken block descriptor, or null if the cell is not a
@@ -125,21 +126,24 @@ export function raycastBlock(world, origin, direction) {
   if (solidCell(world, gx, gy, level)) return null;
 
   const highest = maxSolidLevel(world);
-  let normal = null;
   for (let iter = 0; iter < MAX_STEPS; iter++) {
     const min = Math.min(tMaxX, tMaxY, tMaxZ);
-    if (min === tMaxX && stepX !== 0) {
-      gx += stepX; tMaxX += tDeltaX;
-      normal = { x: -stepX, y: 0, z: 0 };
-    } else if (min === tMaxY && stepY !== 0) {
-      level += stepY; tMaxY += tDeltaY;
-      normal = { x: 0, y: -stepY, z: 0 };
-    } else if (min === tMaxZ && stepZ !== 0) {
-      gy += stepZ; tMaxZ += tDeltaZ;
-      normal = { x: 0, y: 0, z: -stepZ };
-    } else {
-      return null; // zero direction on every axis
+    // A tie between tMax values (the ray crosses a grid edge or corner exactly)
+    // steps ALL tied axes at once and enters the corner cell — the ray passes
+    // through the corner point and never enters the intermediate cells a
+    // single-axis step would land in, so those cells are never hit.
+    const normal = { x: 0, y: 0, z: 0 };
+    let stepped = false;
+    if (stepX !== 0 && min === tMaxX) {
+      gx += stepX; tMaxX += tDeltaX; normal.x = -stepX; stepped = true;
     }
+    if (stepY !== 0 && min === tMaxY) {
+      level += stepY; tMaxY += tDeltaY; normal.y = -stepY; stepped = true;
+    }
+    if (stepZ !== 0 && min === tMaxZ) {
+      gy += stepZ; tMaxZ += tDeltaZ; normal.z = -stepZ; stepped = true;
+    }
+    if (!stepped) return null; // zero direction on every axis
     if (gx < 0 || gx >= world.width || gy < 0 || gy >= world.depth) continue; // out of the grid is air — keep walking the ray
     if (dy > 0 && level > highest) return null;   // above the tallest block, raying up
     if (dy < 0 && level < 0) return null;          // below the world, raying down
@@ -182,10 +186,8 @@ export function placeBlock(world, hit, type) {
   const components = [n.x ?? 0, n.y ?? 0, n.z ?? 0];
   const nonZero = components.filter((c) => c !== 0);
   // A face normal is exactly one unit axis, with its sign pointing OUT of the hit block.
-  if (nonZero.length !== 1) return null;
+  if (nonZero.length !== 1 || Math.abs(nonZero[0]) !== 1) return null;
   const normalX = n.x ?? 0, normalY = n.y ?? 0, normalZ = n.z ?? 0;
-  if (Math.abs(normalX) !== 1 && Math.abs(normalY) !== 1 && Math.abs(normalZ) !== 1) return null;
-  if (normalX * (normalY) !== 0 || normalX * (normalZ) !== 0 || normalY * (normalZ) !== 0) return null;
 
   const targetGx = gx + normalX;
   const targetGy = gy + normalZ;

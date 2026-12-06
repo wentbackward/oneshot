@@ -161,11 +161,13 @@ check("a camera outside the grid still selects the aimed block (horizontal ray t
 });
 
 check("a camera outside the grid still selects the aimed block (diagonal ray through the rim)", () => {
-  // Same rim scene, but the ray travels diagonally across the rim — it crosses
-  // the out-of-grid cell and the air gap before landing on column (0, 1).
+  // Same rim scene, but the ray travels diagonally (non-45°, so its x/z steps do
+  // not tie) across the rim — it crosses the out-of-grid cells and the air gap
+  // before landing on column (0, 1), entered through the -x face. (A 45° ray
+  // ties its x/z steps to exact grid corners; see the exact-corner tests below.)
   const world = makeWorld([[3, 3], [3, 3]]);
   breakBlock(world, { gx: 0, gy: 0, level: 1 }); // gap at level 1 of column 0
-  const hit = raycastBlock(world, { x: -2.5, y: 1.5, z: -0.5 }, { x: 1, y: 0, z: 1 });
+  const hit = raycastBlock(world, { x: -2.5, y: 1.5, z: -0.5 }, { x: 1, y: 0, z: 0.5 });
   assert(hit, "ray hit nothing");
   assert(hit.gx === 0 && hit.gy === 1 && hit.level === 1,
     `hit ${JSON.stringify(hit)} — expected the dirt block of column (0, 1)`);
