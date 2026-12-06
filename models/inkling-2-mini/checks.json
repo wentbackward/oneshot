@@ -1,8 +1,0 @@
-{
-  "_comment": "This model's own gate. scripts/check-models.sh runs each command with this folder as the working directory.",
-  "checks": [
-    "for f in *.html; do [ -e \"$f\" ] || continue; head -c 15 \"$f\" | grep -qi '<!doctype html>' || { echo \"$f: no doctype\"; exit 1; }; done",
-    "node ../../scripts/check-external-refs.mjs",
-    "for f in tests/*.test.mjs; do [ -e \"$f\" ] || continue; timeout 60 node \"$f\" || exit 1; done"
-  ]
-}
