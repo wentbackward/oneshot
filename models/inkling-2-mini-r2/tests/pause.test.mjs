@@ -70,7 +70,15 @@ class FakeEl {
   querySelectorAll(sel) {
     const m = /^\.([\w-]+)$/.exec(String(sel));
     if (!m) return [];
-    return this.children.filter((c) => c.classSet && c.classSet.has(m[1]));
+    const out = [];
+    const walk = (node) => {
+      for (const child of node.children) {
+        if (child.classSet && child.classSet.has(m[1])) out.push(child);
+        walk(child);
+      }
+    };
+    walk(this);
+    return out;
   }
   addEventListener(type, fn) {
     this._listeners[type] = fn;
@@ -240,8 +248,40 @@ function installGlobals() {
       if (!env.elements[id]) {
         env.elements[id] = new FakeEl("div", id);
         env.elements[id].attachClassList();
-        // Mirror the static markup of the pause overlay: hidden until the menu opens.
-        if (id === "pause") env.elements[id].setAttribute("aria-hidden", "true");
+        // Mirror the static markup of the pause overlay: hidden until the menu opens,
+        // with its three menu items nested inside the ul exactly as shipped.
+        if (id === "pause") {
+          env.elements[id].setAttribute("aria-modal", "true");
+          env.elements[id].setAttribute("aria-hidden", "true");
+          const card = new FakeEl("div", null);
+          card.classSet.add("pause-card");
+          card.attachClassList();
+          const heading = new FakeEl("h2", "pause-heading");
+          heading.classSet.add("pause-title");
+          heading.attachClassList();
+          const menu = new FakeEl("ul", null);
+          menu.classSet.add("pause-menu");
+          menu.attachClassList();
+          const resumeLi = new FakeEl("li", null);
+          const newWorldLi = new FakeEl("li", null);
+          const exitLi = new FakeEl("li", null);
+          // Same cached instances the tests drive by id — nested inside the menu.
+          const resumeBtn = document.getElementById("resume-btn");
+          resumeBtn.classSet.add("menu-btn", "primary");
+          resumeLi.appendChild(resumeBtn);
+          const newWorldBtn = document.getElementById("new-world-btn");
+          newWorldBtn.classSet.add("menu-btn");
+          newWorldLi.appendChild(newWorldBtn);
+          const exitLink = document.getElementById("pause-exit-link");
+          exitLink.classSet.add("menu-btn", "exit-link");
+          exitLi.appendChild(exitLink);
+          menu.appendChild(resumeLi);
+          menu.appendChild(newWorldLi);
+          menu.appendChild(exitLi);
+          card.appendChild(heading);
+          card.appendChild(menu);
+          env.elements[id].appendChild(card);
+        }
         if (id === "scene") {
           env.elements[id].requestPointerLock = () => {
             env.elements[id].pointerLockCalls += 1;
@@ -454,10 +494,92 @@ const scenarios = [
     fireWindowBlur(env);
     assert(env.byId("pause").classList.contains("active"), "pause menu vanished on blur while paused");
   }],
+  ["Tab from the last menu item wraps focus to the first (focus trap)", async () => {
+    const env = installGlobals();
+    await importMain();
+    play(env);
+    env.runTicks(1);
+    fireKeyDown("Escape", env);
+    assert(env.byId("pause").classList.contains("active"), "pause menu did not open");
+    env.byId("pause-exit-link").focus();
+    const { prevented } = fireMenuKeyDown(env, "Tab");
+    assert(prevented, "Tab on the last menu item was not prevented");
+    assert(env.document.activeElement === env.byId("resume-btn"),
+      "Tab did not wrap focus from the Exit link back to Resume");
+  }],
+  ["Shift+Tab from the first menu item wraps focus to the last (focus trap)", async () => {
+    const env = installGlobals();
+    await importMain();
+    play(env);
+    env.runTicks(1);
+    fireKeyDown("Escape", env);
+    assert(env.document.activeElement === env.byId("resume-btn"),
+      "Resume was not focused when the menu opened");
+    const { prevented } = fireMenuKeyDown(env, "Tab", { shiftKey: true });
+    assert(prevented, "Shift+Tab on the first menu item was not prevented");
+    assert(env.document.activeElement === env.byId("pause-exit-link"),
+      "Shift+Tab did not wrap focus from Resume to the Exit link");
+  }],
+  ["Tab moves focus through the menu in order and ignores non-Tab keys", async () => {
+    const env = installGlobals();
+    await importMain();
+    play(env);
+    env.runTicks(1);
+    fireKeyDown("Escape", env);
+    assert(env.document.activeElement === env.byId("resume-btn"),
+      "Resume was not focused when the menu opened");
+    // non-Tab keys pass through untouched (no preventDefault, focus unchanged)
+    const nonTab = fireMenuKeyDown(env, "Space");
+    assert(!nonTab.prevented, "a non-Tab key was intercepted by the trap");
+    assert(env.document.activeElement === env.byId("resume-btn"),
+      "focus moved on a non-Tab key");
+    // then Tab steps through the menu in order: Resume → New world → Exit
+    fireMenuKeyDown(env, "Tab");
+    assert(env.document.activeElement === env.byId("new-world-btn"),
+      "Tab did not move focus to New world");
+    fireMenuKeyDown(env, "Tab");
+    assert(env.document.activeElement === env.byId("pause-exit-link"),
+      "Tab did not move focus to the Exit link");
+    // and reverses: Exit → New world via Shift+Tab
+    fireMenuKeyDown(env, "Tab", { shiftKey: true });
+    assert(env.document.activeElement === env.byId("new-world-btn"),
+      "Shift+Tab did not step focus back to New world");
+  }],
+  ["Tab with focus outside the menu pulls focus back into it", async () => {
+    const env = installGlobals();
+    await importMain();
+    play(env);
+    env.runTicks(1);
+    fireKeyDown("Escape", env);
+    assert(env.byId("pause").classList.contains("active"), "pause menu did not open");
+    // focus escaped (e.g. a click landed outside): the trap must pull it back in
+    env.byId("play-btn").focus();
+    const { prevented } = fireMenuKeyDown(env, "Tab");
+    assert(prevented, "Tab with focus outside the menu was not prevented");
+    assert(env.document.activeElement === env.byId("resume-btn"),
+      "Tab did not pull focus back into the pause menu");
+  }],
 ];
 
 function fireWindowBlur(env) {
   return env.fireWindow("blur", {});
+}
+
+// Fire a keydown on the pause overlay itself (bubbles from the focused item). Returns
+// whether the handler called preventDefault, so tests can assert the browser's default
+// focus movement is suppressed.
+function fireMenuKeyDown(env, key, extra = {}) {
+  const fn = env.elements["pause"] && env.elements["pause"]._listeners.keydown;
+  assert(fn, "no keydown listener registered on the pause overlay");
+  let prevented = false;
+  fn({
+    key,
+    code: key === "Tab" ? "Tab" : key,
+    shiftKey: false,
+    preventDefault: () => { prevented = true; },
+    ...extra,
+  });
+  return { prevented };
 }
 
 (async () => {
