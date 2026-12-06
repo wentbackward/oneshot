@@ -6,7 +6,7 @@
 // aimed block (raycast through the camera centre); keys 1/2/3 switch the block type;
 // the HUD shows a crosshair, the aimed-block outline and a hotbar. No dependencies
 // of its own beyond those three modules.
-import { generateWorld, GRASS, DIRT, STONE } from "./worldgen.js";
+import { generateWorld, freshSeed, GRASS, DIRT, STONE } from "./worldgen.js";
 import { createPlayer, step, EYE_HEIGHT } from "./physics.js";
 import {
   cameraRay,
@@ -39,6 +39,9 @@ const playButton = document.getElementById("play-btn");
 const canvas = document.getElementById("scene");
 const hotbar = document.getElementById("hotbar");
 const currentBlockLabel = document.getElementById("current-block");
+const pauseEl = document.getElementById("pause");
+const resumeBtn = document.getElementById("resume-btn");
+const newWorldBtn = document.getElementById("new-world-btn");
 
 let renderer = null;
 let scene = null;
@@ -46,6 +49,8 @@ let camera = null;
 let worldData = null;   // the seeded grid the physics loop and the renderer share
 let player = null;      // the first-person player state
 let initialized = false;
+let gameActive = false; // the world is live; shell controls (Esc, F, blur) act on it
+let paused = false;     // the pause menu is open — the world is frozen
 
 // The block type the player would place. Keys 1/2/3 switch it; the hotbar mirrors it.
 let selectedType = GRASS;
@@ -122,9 +127,6 @@ function init() {
     createOutline();
 
     window.addEventListener("resize", onResize);
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    window.addEventListener("blur", onWindowBlur);
     world.addEventListener("mousedown", onWorldMouseDown);
     world.addEventListener("contextmenu", onContextMenu);
     document.addEventListener("mousemove", onMouseMove);
@@ -218,6 +220,7 @@ function updateOutline(hit) {
 }
 
 function onWorldMouseDown(event) {
+  if (paused) return;
   capturePointerLock();
   const hit = aimedBlock();
   if (event.button === 0) {
@@ -268,12 +271,111 @@ function updateHotbar() {
   if (currentBlockLabel) currentBlockLabel.textContent = LABEL_CASE[selectedType] ?? selectedType;
 }
 
-function onKeyUp(event) {
-  keys.delete(event.code);
+// ---- pause menu / shell --------------------------------------------------
+// The pause menu is the product's "stop": Esc (or a pointer-lock exit, or a
+// focus loss) freezes the world, releases the mouse and opens the menu.
+// Resume and New world close the menu and re-capture the mouse; Exit is a
+// static link out. F toggles fullscreen from anywhere.
+
+// ---- focus trap -----------------------------------------------------------
+// The pause overlay is an aria-modal dialog: Tab must stay inside .pause-menu, so
+// keyboard/screen-reader focus can never reach the hidden start screen or the body
+// behind the menu. The trap suppresses the browser's default focus move and steps
+// focus through the menu items by hand. Focus outside the menu (e.g. a click landed
+// elsewhere) is pulled back to the first item — where the menu opens focused anyway.
+function pauseFocusables() {
+  return Array.from(pauseEl.querySelectorAll(".menu-btn"));
+}
+
+function onPauseKeyDown(event) {
+  const isTab = event.key === "Tab" || event.code === "Tab";
+  if (!isTab) return;
+  const focusables = pauseFocusables();
+  if (focusables.length === 0) return;
+  const current = document.activeElement;
+  const idx = focusables.indexOf(current);
+  event.preventDefault();
+  if (idx === -1) {
+    focusables[0].focus();
+    return;
+  }
+  if (event.shiftKey) {
+    focusables[idx === 0 ? focusables.length - 1 : idx - 1].focus();
+  } else {
+    focusables[idx === focusables.length - 1 ? 0 : idx + 1].focus();
+  }
+}
+
+pauseEl.addEventListener("keydown", onPauseKeyDown);
+
+function openPauseMenu() {
+  if (paused) return;
+  paused = true;
+  keys.clear();
+  pauseEl.classList.add("active");
+  pauseEl.setAttribute("aria-hidden", "false");
+  // Release the mouse so the menu is navigable with the pointer and the keyboard.
+  try {
+    const r = document.exitPointerLock?.();
+    if (r && typeof r.catch === "function") r.catch(() => {});
+  } catch { /* already released — the game still runs */ }
+  if (resumeBtn && typeof resumeBtn.focus === "function") resumeBtn.focus();
+}
+
+function closePauseMenu() {
+  if (!paused) return;
+  paused = false;
+  pauseEl.classList.remove("active");
+  pauseEl.setAttribute("aria-hidden", "true");
+  const active = document.activeElement;
+  if (active && typeof active.blur === "function") active.blur();
+}
+
+// Esc inside the world, a browser-lost pointer lock (Esc is consumed by the
+// browser on a captured mouse), or a focus loss — all pause the product.
+function onPointerLockChange() {
+  if (gameActive && !paused && document.pointerLockElement !== canvas) openPauseMenu();
 }
 
 function onWindowBlur() {
-  keys.clear();
+  if (gameActive && !paused) openPauseMenu();
+}
+
+// F toggles fullscreen from anywhere (world or menu).
+function toggleFullscreen() {
+  const doc = document;
+  if (!doc || !doc.documentElement) return;
+  try {
+    if (doc.fullscreenElement) {
+      const r = doc.exitFullscreen?.();
+      if (r && typeof r.catch === "function") r.catch(() => {});
+    } else {
+      const r = doc.documentElement.requestFullscreen?.();
+      if (r && typeof r.catch === "function") r.catch(() => {});
+    }
+  } catch { /* fullscreen unavailable — the game still runs */ }
+}
+
+window.addEventListener("keydown", onShellKeyDown);
+window.addEventListener("keyup", onKeyUp);
+window.addEventListener("blur", onWindowBlur);
+document.addEventListener("pointerlockchange", onPointerLockChange);
+
+function onShellKeyDown(event) {
+  if (event.code === "Escape") {
+    if (gameActive && !paused) openPauseMenu();
+    return;
+  }
+  if (event.code === "KeyF") {
+    toggleFullscreen();
+    return;
+  }
+  if (!gameActive || paused) return;
+  onKeyDown(event);
+}
+
+function onKeyUp(event) {
+  keys.delete(event.code);
 }
 
 function tick() {
@@ -281,6 +383,12 @@ function tick() {
   // Clamp the step so a stalled or suspended frame cannot teleport the player.
   const dt = Math.min(0.033, Math.max(0.0001, (now - lastFrame) / 1000));
   lastFrame = now;
+
+  if (paused) {
+    renderer.render(scene, camera);
+    requestAnimationFrame(tick);
+    return;
+  }
 
   const input = {
     forward: keys.has("KeyW"),
@@ -372,6 +480,28 @@ function onResize() {
   renderer.setSize(width, height, false);
 }
 
+resumeBtn?.addEventListener("click", () => {
+  closePauseMenu();
+  capturePointerLock();
+});
+
+newWorldBtn?.addEventListener("click", () => {
+  newWorld();
+  closePauseMenu();
+  capturePointerLock();
+});
+
+// New world: mint a fresh-seeded world and reset the player to its spawn.
+// The fixed default seed (1234) is only for the first boot; every New world
+// action yields a different world by construction (worldgen.test.mjs locks it).
+function newWorld() {
+  worldData = generateWorld(freshSeed());
+  const spawn = spawnPoint(worldData);
+  player = createPlayer({ x: spawn.x, y: spawn.y, z: spawn.z, yaw: 0, pitch: 0 });
+  keys.clear();
+  buildWorld();
+}
+
 playButton.addEventListener("click", () => {
   try {
     init();
@@ -383,6 +513,7 @@ playButton.addEventListener("click", () => {
     return;
   }
   clearUnavailable();
+  gameActive = true;
   startScreen.classList.add("hidden");
   startScreen.setAttribute("aria-hidden", "true");
   world.classList.add("active");
