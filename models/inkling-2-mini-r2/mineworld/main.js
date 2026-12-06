@@ -30,34 +30,57 @@ let scene = null;
 let camera = null;
 let initialized = false;
 
+// Dispose the partially-created renderer on the failure path so a retry
+// starts clean: a renderer that was built (but not fully booted) must not
+// leak its WebGL context into the next attempt. Best effort — a failure
+// inside dispose must never mask the original boot error.
+function disposePartial() {
+  if (renderer) {
+    try {
+      renderer.dispose();
+      if (typeof renderer.forceContextLoss === "function") renderer.forceContextLoss();
+    } catch {
+      // best effort — never mask the original error
+    }
+    renderer = null;
+  }
+  scene = null;
+  camera = null;
+}
+
 function init() {
   if (initialized) return;
   initialized = true;
 
-  const width = canvas.clientWidth || window.innerWidth;
-  const height = canvas.clientHeight || window.innerHeight;
+  try {
+    const width = canvas.clientWidth || window.innerWidth;
+    const height = canvas.clientHeight || window.innerHeight;
 
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setSize(width, height, false);
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(width, height, false);
 
-  scene = new THREE.Scene();
-  scene.background = new THREE.Color(SKY);
-  scene.fog = new THREE.Fog(SKY, 26, 80);
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(SKY);
+    scene.fog = new THREE.Fog(SKY, 26, 80);
 
-  camera = new THREE.PerspectiveCamera(55, width / height, 0.1, 200);
-  camera.position.set(0, CAM_HEIGHT, CAM_DISTANCE);
-  camera.lookAt(0, 0, 0);
+    camera = new THREE.PerspectiveCamera(55, width / height, 0.1, 200);
+    camera.position.set(0, CAM_HEIGHT, CAM_DISTANCE);
+    camera.lookAt(0, 0, 0);
 
-  scene.add(new THREE.HemisphereLight(0xe8f2ff, 0x4a5a3a, 0.85));
-  const sun = new THREE.DirectionalLight(LIGHT, 1.15);
-  sun.position.set(18, 30, 8);
-  scene.add(sun);
+    scene.add(new THREE.HemisphereLight(0xe8f2ff, 0x4a5a3a, 0.85));
+    const sun = new THREE.DirectionalLight(LIGHT, 1.15);
+    sun.position.set(18, 30, 8);
+    scene.add(sun);
 
-  buildWorld();
+    buildWorld();
 
-  window.addEventListener("resize", onResize);
-  render();
+    window.addEventListener("resize", onResize);
+    render();
+  } catch (err) {
+    disposePartial();
+    throw err;
+  }
 }
 
 function buildWorld() {
