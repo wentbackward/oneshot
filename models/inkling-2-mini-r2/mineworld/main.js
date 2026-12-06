@@ -397,6 +397,41 @@ function toggleFullscreen() {
   } catch { /* fullscreen unavailable — the game still runs */ }
 }
 
+// ---- Help / Settings dialog focus trap ────────────────────────────────────
+// Both screens are aria-modal dialogs: Tab must stay inside the dialog so
+// keyboard/screen-reader focus can never reach the hidden start screen or the
+// body behind it — the same pattern as the pause menu. Focus steps through the
+// dialog's focusable controls by hand; focus outside the dialog (e.g. a click
+// landed elsewhere) is pulled back to the first control, where the dialog
+// opens focused anyway.
+function dialogFocusables(el) {
+  return Array.from(el.querySelectorAll("a, button, input"));
+}
+
+function onDialogKeyDown(el) {
+  return (event) => {
+    const isTab = event.key === "Tab" || event.code === "Tab";
+    if (!isTab) return;
+    const focusables = dialogFocusables(el);
+    if (focusables.length === 0) return;
+    const current = document.activeElement;
+    const idx = focusables.indexOf(current);
+    event.preventDefault();
+    if (idx === -1) {
+      focusables[0].focus();
+      return;
+    }
+    if (event.shiftKey) {
+      focusables[idx === 0 ? focusables.length - 1 : idx - 1].focus();
+    } else {
+      focusables[idx === focusables.length - 1 ? 0 : idx + 1].focus();
+    }
+  };
+}
+
+if (helpEl) helpEl.addEventListener("keydown", onDialogKeyDown(helpEl));
+if (settingsEl) settingsEl.addEventListener("keydown", onDialogKeyDown(settingsEl));
+
 // ---- Help / Settings screens ─────────────────────────────────────────────
 // The two shell screens: Help (controls + block types + credits) and Settings
 // (sensitivity / invert-Y / field of view / sound / volume). Opened from the
