@@ -141,6 +141,51 @@
   .menu-btn.exit-link { background: transparent; color: var(--dim); border-style: dashed; font-size: 0.78rem; }
   .menu-btn.exit-link:hover { color: var(--ink); background: rgba(255, 255, 255, 0.04); }
   @media (prefers-reduced-motion: reduce) { .menu-btn { transition: none; } }
+
+  /* ============ Start screen actions =============== */
+  .start-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; width: min(560px, 100%); }
+  .menu-btn.small { font-size: 0.82rem; padding: 0.55rem 1.1rem; }
+
+  /* ============ Help / Settings screens =============== */
+  .screen {
+    position: fixed; inset: 0; z-index: 30;
+    display: none; align-items: center; justify-content: center;
+    padding: 1.5rem;
+    background: rgba(6, 10, 15, 0.94);
+  }
+  .screen.active { display: flex; }
+  .screen-card {
+    display: flex; flex-direction: column; gap: 0.75rem;
+    padding: 2rem 1.9rem 1.6rem; border-radius: 14px;
+    border: 1px solid var(--line); background: var(--panel);
+    box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45);
+    max-height: calc(100vh - 3rem); overflow-y: auto;
+    width: min(30rem, 100%);
+  }
+  .screen-title {
+    margin: 0; font-size: 1.15rem; letter-spacing: 0.35em; text-indent: 0.35em;
+    text-transform: uppercase; color: var(--ink); text-align: center;
+  }
+  .help-goal { margin: 0; font-size: 0.9rem; line-height: 1.6; color: var(--dim); }
+  .help-sub { margin: 0.35rem 0 0; font-size: 0.72rem; letter-spacing: 0.28em; text-indent: 0.28em; text-transform: uppercase; color: var(--dim); }
+  .help-list { display: flex; flex-direction: column; gap: 0.32rem; margin: 0; padding: 0; list-style: none; font-size: 0.88rem; line-height: 1.5; color: var(--dim); }
+  .help-list b { color: var(--ink); font-weight: 600; }
+  .help-credits { margin: 0; font-size: 0.82rem; line-height: 1.5; color: var(--dim); }
+  .help-credits a { color: var(--accent); }
+  .help-credits a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  .help-card .menu-btn { margin-top: 0.35rem; }
+
+  .setting-row {
+    display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0.3rem 0.9rem;
+    padding: 0.6rem 0.8rem; border: 1px solid var(--line); border-radius: 10px;
+    background: #1a2431;
+  }
+  .setting-label { font-size: 0.9rem; letter-spacing: 0.04em; color: var(--ink); }
+  .setting-value { justify-self: end; font-variant-numeric: tabular-nums; font-size: 0.9rem; color: var(--accent); }
+  .setting-row input[type="range"] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); cursor: pointer; }
+  .setting-row input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--accent); justify-self: end; cursor: pointer; }
+  .setting-row input[type="range"]:focus-visible, .setting-row input[type="checkbox"]:focus-visible { outline: 3px solid #b6ffdd; outline-offset: 3px; border-radius: 4px; }
+  .settings-actions { display: flex; justify-content: center; margin-top: 0.35rem; }
 </style>
 </head>
 <body>
@@ -159,6 +204,10 @@
       <span><b>Esc</b> &nbsp;pause</span>
     </div>
     <button class="play" id="play-btn" type="button">Play</button>
+    <div class="start-actions">
+      <button class="menu-btn small" id="help-btn" type="button">Help</button>
+      <button class="menu-btn small" id="settings-btn" type="button">Settings</button>
+    </div>
     <a class="exit-link" href="../../../index.html">&larr; Exit &mdash; back to the site</a>
   </div>
 
@@ -182,8 +231,75 @@
       <ul class="pause-menu">
         <li><button class="menu-btn primary" id="resume-btn" type="button">Resume</button></li>
         <li><button class="menu-btn" id="new-world-btn" type="button">New world</button></li>
+        <li><button class="menu-btn" id="pause-help-btn" type="button">Help</button></li>
+        <li><button class="menu-btn" id="pause-settings-btn" type="button">Settings</button></li>
         <li><a class="menu-btn exit-link" id="pause-exit-link" href="../../../index.html">&larr; Exit &mdash; back to the site</a></li>
       </ul>
+    </div>
+  </div>
+
+  <div class="screen" id="help" role="dialog" aria-modal="true" aria-labelledby="help-title" aria-hidden="true">
+    <div class="screen-card help-card">
+      <h2 class="screen-title" id="help-title">Help</h2>
+      <p class="help-goal">Explore the hilly sandbox, break blocks and build whatever you like. There is no win state and the world is not saved &mdash; the <b>settings are</b> (sensitivity, invert-Y, field of view, sound and volume).</p>
+      <h3 class="help-sub">Controls</h3>
+      <ul class="help-list">
+        <li><b>WASD</b> &mdash; walk forward, back, left and right</li>
+        <li><b>Mouse</b> &mdash; look around (the click captures the mouse pointer lock)</li>
+        <li><b>Space</b> &mdash; jump</li>
+        <li><b>Left click</b> &mdash; break the block you are aiming at</li>
+        <li><b>Right click</b> &mdash; place the selected block</li>
+        <li><b>1 / 2 / 3</b> &mdash; select grass / dirt / stone</li>
+        <li><b>Esc</b> &mdash; pause the game (opens the pause menu)</li>
+        <li><b>F</b> &mdash; toggle full screen</li>
+      </ul>
+      <h3 class="help-sub">Block types</h3>
+      <ul class="help-list">
+        <li><b>1 &mdash; Grass</b> &mdash; the green cap on the top layer</li>
+        <li><b>2 &mdash; Dirt</b> &mdash; the brown middle layer</li>
+        <li><b>3 &mdash; Stone</b> &mdash; the grey foundation underneath</li>
+      </ul>
+      <h3 class="help-sub">Credits</h3>
+      <p class="help-credits">Three.js &mdash; MIT licence &mdash; <a href="https://threejs.org/" rel="noopener">threejs.org</a>.</p>
+      <button class="menu-btn primary" id="help-done-btn" type="button">Back</button>
+    </div>
+  </div>
+
+  <div class="screen" id="settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" aria-hidden="true">
+    <div class="screen-card settings-card">
+      <h2 class="screen-title" id="settings-title">Settings</h2>
+
+      <label class="setting-row" for="sens-input">
+        <span class="setting-label">Mouse sensitivity</span>
+        <output class="setting-value" id="sens-value" for="sens-input">1.00&times;</output>
+        <input id="sens-input" type="range" min="0" max="3" step="0.05" value="1">
+      </label>
+
+      <label class="setting-row" for="invert-y-input">
+        <span class="setting-label">Invert Y</span>
+        <input id="invert-y-input" type="checkbox">
+      </label>
+
+      <label class="setting-row" for="fov-input">
+        <span class="setting-label">Field of view</span>
+        <output class="setting-value" id="fov-value" for="fov-input">60&deg;</output>
+        <input id="fov-input" type="range" min="40" max="100" step="2" value="60">
+      </label>
+
+      <label class="setting-row" for="sound-input">
+        <span class="setting-label">Sound</span>
+        <input id="sound-input" type="checkbox" checked>
+      </label>
+
+      <label class="setting-row" for="volume-input">
+        <span class="setting-label">Volume</span>
+        <output class="setting-value" id="volume-value" for="volume-input">70%</output>
+        <input id="volume-input" type="range" min="0" max="1" step="0.05" value="0.7">
+      </label>
+
+      <div class="settings-actions">
+        <button class="menu-btn primary" id="settings-done-btn" type="button">Done</button>
+      </div>
     </div>
   </div>
 

@@ -1,13 +1,17 @@
 // main.js — boots MineWorld into the start screen and, after Play, walks the player.
 //
 // Three.js is loaded as a pinned UMD script (see index.html); this module imports the
-// seeded generator, the physics module and the world-operations module, and draws the
-// world as instanced blocks — one draw call per block type. Break/place act on the
-// aimed block (raycast through the camera centre); keys 1/2/3 switch the block type;
-// the HUD shows a crosshair, the aimed-block outline and a hotbar. No dependencies
-// of its own beyond those three modules.
+// seeded generator, the physics module, the world-operations module, the settings
+// module and the sound module, and draws the world as instanced blocks — one draw
+// call per block type. Break/place act on the aimed block (raycast through the camera
+// centre); keys 1/2/3 switch the block type; the HUD shows a crosshair, the
+// aimed-block outline and a hotbar. Settings persist across a reload (localStorage,
+// with safe fallback) and the Help/Settings screens are reachable from the start
+// screen and the pause menu.
 import { generateWorld, freshSeed, GRASS, DIRT, STONE } from "./worldgen.js";
 import { createPlayer, step, EYE_HEIGHT } from "./physics.js";
+import { loadSettings, saveSettings, applyMouseDelta, applyCameraFov } from "./settings.js";
+import { playSound as synthSound } from "./sound.js";
 import {
   cameraRay,
   raycastBlock,
@@ -30,7 +34,6 @@ const PALETTE = {
 const SKY = 0x79b8d6;
 const LIGHT = 0xfff1d6;
 
-const MOUSE_SENSITIVITY = 0.0022;  // radians per mouse pixel
 const MAX_PITCH = Math.PI / 2.4;   // ≈75° — looking straight up/down would break the feel
 
 const startScreen = document.getElementById("start");
@@ -42,6 +45,43 @@ const currentBlockLabel = document.getElementById("current-block");
 const pauseEl = document.getElementById("pause");
 const resumeBtn = document.getElementById("resume-btn");
 const newWorldBtn = document.getElementById("new-world-btn");
+
+const helpBtn = document.getElementById("help-btn");
+const settingsBtn = document.getElementById("settings-btn");
+const pauseHelpBtn = document.getElementById("pause-help-btn");
+const pauseSettingsBtn = document.getElementById("pause-settings-btn");
+const helpEl = document.getElementById("help");
+const helpDoneBtn = document.getElementById("help-done-btn");
+const settingsEl = document.getElementById("settings");
+const settingsDoneBtn = document.getElementById("settings-done-btn");
+const sensInput = document.getElementById("sens-input");
+const sensValue = document.getElementById("sens-value");
+const invertYInput = document.getElementById("invert-y-input");
+const fovInput = document.getElementById("fov-input");
+const fovValue = document.getElementById("fov-value");
+const soundInput = document.getElementById("sound-input");
+const volumeInput = document.getElementById("volume-input");
+const volumeValue = document.getElementById("volume-value");
+
+// User settings (sensitivity, invert-Y, field of view, sound, volume) — loaded
+// from the injected storage at boot and re-read on every change. localStorage is
+// the only storage the product uses; when it is unavailable (private mode, disabled
+// storage) the settings still work in memory and simply do not persist.
+function getStorage() {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+let settings = loadSettings(getStorage());
+
+// Where Help / Settings screens open from — only the start screen and the
+// pause menu; the world never opens them directly.
+let activeScreen = null;        // "help" | "settings" | null
+let screenReturnEl = null;      // the button that opened the screen
+let screenUnderlying = null;    // the screen that sits underneath the dialog
+let screenUnderlyingAria = null; // its aria-hidden value before the screen opened
 
 let renderer = null;
 let scene = null;
@@ -109,7 +149,7 @@ function init() {
     scene.background = new THREE.Color(SKY);
     scene.fog = new THREE.Fog(SKY, 26, 80);
 
-    camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 200);
+    camera = new THREE.PerspectiveCamera(settings.fov, width / height, 0.1, 200);
     camera.rotation.order = "YXZ";
 
     scene.add(new THREE.HemisphereLight(0xe8f2ff, 0x4a5a3a, 0.85));
@@ -243,9 +283,9 @@ function onContextMenu(event) {
 
 function onMouseMove(event) {
   if (document.pointerLockElement !== canvas) return;
-  player.yaw -= event.movementX * MOUSE_SENSITIVITY;
-  player.pitch -= event.movementY * MOUSE_SENSITIVITY;
-  player.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, player.pitch));
+  const next = applyMouseDelta(player.yaw, player.pitch, event.movementX, event.movementY, settings);
+  player.yaw = next.yaw;
+  player.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, next.pitch));
 }
 
 function onKeyDown(event) {
@@ -356,6 +396,80 @@ function toggleFullscreen() {
   } catch { /* fullscreen unavailable — the game still runs */ }
 }
 
+// ---- Help / Settings screens ─────────────────────────────────────────────
+// The two shell screens: Help (controls + block types + credits) and Settings
+// (sensitivity / invert-Y / field of view / sound / volume). Opened from the
+// start screen or the pause menu only; both are keyboard-navigable and both
+// close on Escape. The world frozen under a pause-menu-opened screen keeps
+// rendering; the underlying screen is inert so the dialog owns the Tab order.
+function syncSettingsUI() {
+  if (sensInput) sensInput.value = String(settings.sensitivity);
+  if (invertYInput) invertYInput.checked = settings.invertY;
+  if (fovInput) fovInput.value = String(settings.fov);
+  if (soundInput) soundInput.checked = settings.sound;
+  if (volumeInput) volumeInput.value = String(settings.volume);
+  updateSettingsReadouts();
+}
+
+function updateSettingsReadouts() {
+  if (sensValue) sensValue.textContent = `${settings.sensitivity.toFixed(2)}×`;
+  if (fovValue) fovValue.textContent = `${Math.round(settings.fov)}°`;
+  if (volumeValue) volumeValue.textContent = `${Math.round(settings.volume * 100)}%`;
+}
+
+// One place where the UI becomes the live settings: read the inputs, sanitize +
+// persist, apply the field of view to the camera and refresh the readouts.
+function applySettingsFromUI() {
+  if (!sensInput || !invertYInput || !fovInput || !soundInput || !volumeInput) return;
+  const raw = {
+    sensitivity: Number(sensInput.value),
+    invertY: invertYInput.checked === true,
+    fov: Number(fovInput.value),
+    sound: soundInput.checked === true,
+    volume: Number(volumeInput.value),
+  };
+  settings = saveSettings(getStorage(), raw);
+  applyCameraFov(camera, settings);
+  updateSettingsReadouts();
+}
+
+function openScreen(name, opener, underlying) {
+  if (activeScreen) return;
+  const el = name === "help" ? helpEl : settingsEl;
+  if (!el) return;
+  activeScreen = name;
+  screenReturnEl = opener ?? null;
+  screenUnderlying = underlying ?? null;
+  screenUnderlyingAria = screenUnderlying ? screenUnderlying.getAttribute("aria-hidden") : null;
+  if (screenUnderlying) {
+    screenUnderlying.inert = true;
+    screenUnderlying.setAttribute("aria-hidden", "true");
+  }
+  if (name === "settings") syncSettingsUI();
+  el.classList.add("active");
+  el.setAttribute("aria-hidden", "false");
+  // Focus the first control so the keyboard user never has to hunt for it.
+  const focusTarget = name === "settings" ? sensInput : helpDoneBtn;
+  if (focusTarget && typeof focusTarget.focus === "function") focusTarget.focus();
+}
+
+function closeScreen() {
+  if (!activeScreen) return;
+  const el = activeScreen === "help" ? helpEl : settingsEl;
+  el.classList.remove("active");
+  el.setAttribute("aria-hidden", "true");
+  if (screenUnderlying) {
+    screenUnderlying.inert = false;
+    screenUnderlying.setAttribute("aria-hidden", screenUnderlyingAria ?? "false");
+  }
+  const returnEl = screenReturnEl;
+  activeScreen = null;
+  screenReturnEl = null;
+  screenUnderlying = null;
+  screenUnderlyingAria = null;
+  if (returnEl && typeof returnEl.focus === "function") returnEl.focus();
+}
+
 window.addEventListener("keydown", onShellKeyDown);
 window.addEventListener("keyup", onKeyUp);
 window.addEventListener("blur", onWindowBlur);
@@ -363,13 +477,15 @@ document.addEventListener("pointerlockchange", onPointerLockChange);
 
 function onShellKeyDown(event) {
   if (event.code === "Escape") {
-    if (gameActive && !paused) openPauseMenu();
+    if (activeScreen) closeScreen();
+    else if (gameActive && !paused) openPauseMenu();
     return;
   }
   if (event.code === "KeyF") {
     toggleFullscreen();
     return;
   }
+  if (activeScreen) return; // the screens own the keyboard — the game never sees keys
   if (!gameActive || paused) return;
   onKeyDown(event);
 }
@@ -432,27 +548,7 @@ function ensureAudio() {
 
 function playSound(kind) {
   try {
-    const ctx = ensureAudio();
-    if (!ctx) return;
-    const t = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    if (kind === "break") {
-      osc.type = "square";
-      osc.frequency.setValueAtTime(190, t);
-      osc.frequency.exponentialRampToValueAtTime(55, t + 0.14);
-    } else {
-      osc.type = "triangle";
-      osc.frequency.setValueAtTime(400, t);
-      osc.frequency.exponentialRampToValueAtTime(880, t + 0.09);
-    }
-    gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(kind === "break" ? 0.22 : 0.16, t + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + (kind === "break" ? 0.16 : 0.11));
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(t);
-    osc.stop(t + 0.2);
+    synthSound(ensureAudio(), kind, settings);
   } catch { /* audio unavailable — the game still runs */ }
 }
 
@@ -500,6 +596,21 @@ function newWorld() {
   player = createPlayer({ x: spawn.x, y: spawn.y, z: spawn.z, yaw: 0, pitch: 0 });
   keys.clear();
   buildWorld();
+}
+
+// ---- Help / Settings screens ─────────────────────────────────────────────
+// Opening from the start screen or the pause menu (never from the world).
+helpBtn?.addEventListener("click", () => openScreen("help", helpBtn, startScreen));
+settingsBtn?.addEventListener("click", () => openScreen("settings", settingsBtn, startScreen));
+pauseHelpBtn?.addEventListener("click", () => openScreen("help", pauseHelpBtn, pauseEl));
+pauseSettingsBtn?.addEventListener("click", () => openScreen("settings", pauseSettingsBtn, pauseEl));
+helpDoneBtn?.addEventListener("click", closeScreen);
+settingsDoneBtn?.addEventListener("click", closeScreen);
+// The settings inputs are the one place the UI writes live settings: change or
+// input both apply (change fires on blur for ranges, input while dragging).
+for (const el of [sensInput, invertYInput, fovInput, soundInput, volumeInput].filter(Boolean)) {
+  el.addEventListener("change", applySettingsFromUI);
+  el.addEventListener("input", applySettingsFromUI);
 }
 
 playButton.addEventListener("click", () => {
