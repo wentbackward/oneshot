@@ -8,8 +8,8 @@
 # make another sandbox active first (scripts/use-model.sh <other>), so
 # ACTIVE_MODEL never names a deleted folder. The old run stays in git history.
 #
-# Old tickets need no clean-up: the loop only picks up open tickets labelled
-# model:<active slug>, so tickets of a removed slug are never picked up again.
+# The old run's open tickets, worktrees and loop reports stay: the loop works on
+# every open ticket, so run scripts/fresh-run.sh --apply before the next session.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -30,4 +30,5 @@ rm -rf -- "${ROOT:?}/models/$slug"   # untracked leftovers (node_modules, build 
 node "$ROOT/scripts/build-hub.mjs"
 echo "remove-model: removed models/$slug/"
 if [ "$commit" -eq 1 ]; then commit_paths "$ROOT" "chore: remove the $slug sandbox" "models/$slug" index.html; fi
+echo "next: git push, then scripts/fresh-run.sh --apply (closes the old run's open tickets) before the next loop session"
 exit 0

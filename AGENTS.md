@@ -73,7 +73,9 @@ new sandboxes run both in their `checks.json`.
 - `scripts/new-model.sh <slug> "<Name>"` — create a sandbox (and commit it).
   `scripts/use-model.sh <slug>` — make it active (and commit `ACTIVE_MODEL`).
   `scripts/remove-model.sh <slug>` — delete a sandbox that is not active (and
-  commit). These three are for the human; agents never run them.
+  commit). `scripts/fresh-run.sh --apply` — clear earlier runs' open
+  tickets, worktrees and loop reports before a new session. These are for
+  the human; agents never run them.
 - `scripts/check-models.sh [slug...]` — run each sandbox's `checks.json`.
 - `.devloop.json` — the root gate: picker freshness, root tests, then
   `scripts/check-models.sh` over every sandbox.
