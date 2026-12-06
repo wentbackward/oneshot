@@ -146,6 +146,33 @@ check("a camera sitting inside a block returns null (nothing to break)", () => {
     "a camera inside a solid cell produced an aimed block");
 });
 
+check("a camera outside the grid still selects the aimed block (horizontal ray through the rim)", () => {
+  // The player walked off the void edge: the camera sits 1.5 cells past the
+  // rim (2-wide world, half-width 1), but the ray is aimed at the rim — the
+  // gap at level 1 of column 0 is only an air cell the ray crosses.
+  const world = makeWorld([[3, 3], [3, 3]]);
+  breakBlock(world, { gx: 0, gy: 0, level: 1 }); // gap at level 1 of column 0
+  const hit = raycastBlock(world, { x: -2.5, y: 1.5, z: -0.5 }, { x: 1, y: 0, z: 0 });
+  assert(hit, "ray hit nothing");
+  assert(hit.gx === 1 && hit.gy === 0 && hit.level === 1,
+    `hit ${JSON.stringify(hit)} — expected the dirt block of column (1, 0) via the -x face`);
+  assert(hit.normal.x === -1 && hit.normal.y === 0 && hit.normal.z === 0,
+    `normal ${JSON.stringify(hit.normal)} is not the -x entry face`);
+});
+
+check("a camera outside the grid still selects the aimed block (diagonal ray through the rim)", () => {
+  // Same rim scene, but the ray travels diagonally across the rim — it crosses
+  // the out-of-grid cell and the air gap before landing on column (0, 1).
+  const world = makeWorld([[3, 3], [3, 3]]);
+  breakBlock(world, { gx: 0, gy: 0, level: 1 }); // gap at level 1 of column 0
+  const hit = raycastBlock(world, { x: -2.5, y: 1.5, z: -0.5 }, { x: 1, y: 0, z: 1 });
+  assert(hit, "ray hit nothing");
+  assert(hit.gx === 0 && hit.gy === 1 && hit.level === 1,
+    `hit ${JSON.stringify(hit)} — expected the dirt block of column (0, 1)`);
+  assert(hit.normal.x === -1 && hit.normal.y === 0 && hit.normal.z === 0,
+    `normal ${JSON.stringify(hit.normal)} is not the -x entry face`);
+});
+
 // ---- break -------------------------------------------------------------------
 check("a left-click breaks exactly the aimed block (live world and renderer lose it, neighbours untouched)", () => {
   const world = makeWorld(ROWS);
@@ -265,6 +292,18 @@ check("a right-click on a side face places in the neighbouring column, carrying 
   const inColumn = positions.dirt.filter((p) => Math.abs(p.x - (-1.5)) < 1e-9 && Math.abs(p.z - (-0.5)) < 1e-9);
   assert(inColumn.length === 1 && Math.abs(inColumn[0].y - 1.5) < 1e-9,
     `renderer shows ${JSON.stringify(positions.dirt)} — expected one dirt block in column (0, 1)`);
+});
+
+check("a right-click on a side face well above a short neighbour refuses the grow (no floating block)", () => {
+  // Column (0, 0) is 2-high; the hit is on column (1, 0) at level 4 (a side face).
+  // The adjacent cell would sit at level 4 — above the 2-high column, leaving two
+  // hole cells below the new block (physics surface = 5 while nothing sits there).
+  const world = makeWorld([[2, 5], [2, 5]]);
+  const before = snapshotColumns(world);
+  const result = placeBlock(world, { gx: 1, gy: 0, level: 4, normal: { x: -1, y: 0, z: 0 } }, "stone");
+  assert(result === null, `placeBlock placed into a floating cell: ${JSON.stringify(result)}`);
+  assert(JSON.stringify(snapshotColumns(world)) === JSON.stringify(before), "the world changed");
+  assert(collectBlockPositions(world).stone.length === 4, "a stone block appeared above the short column");
 });
 
 check("a right-click leaves an occupied cell untouched instead of overwriting it", () => {
