@@ -21,6 +21,13 @@ function normalizeSeed(seed) {
   return Math.floor(Number(seed)) >>> 0;
 }
 
+// A fresh 32-bit seed for the "New world" action. `rng` injects the
+// random source (default Math.random) so tests can mint deterministic
+// seeds; the return value is always a finite 32-bit unsigned integer.
+export function freshSeed(rng = Math.random) {
+  return Math.floor(Number(rng()) * 0x100000000) >>> 0;
+}
+
 // 2D hash → [0, 1). Pure and deterministic for every (seed, x, y).
 function hash2d(seed, x, y) {
   let h = seed >>> 0;

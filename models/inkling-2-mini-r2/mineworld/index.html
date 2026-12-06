@@ -102,6 +102,45 @@
   .hotbar .slot.is-selected { border-color: var(--accent); background: rgba(92, 242, 176, 0.14); }
   .hotbar .slot.is-selected b { color: var(--accent); }
   .hotbar .current { font-size: 0.9rem; letter-spacing: 0.08em; color: var(--ink); text-transform: capitalize; }
+
+  /* ============ Pause menu ============ */
+  .pause {
+    position: fixed; inset: 0; z-index: 20;
+    display: none; align-items: center; justify-content: center;
+    padding: 1.5rem;
+    background: rgba(6, 10, 15, 0.72);
+  }
+  .pause.active { display: flex; }
+  .pause-card {
+    display: flex; flex-direction: column; align-items: center; gap: 1.1rem;
+    padding: 2.2rem 2rem 2rem; border-radius: 14px;
+    border: 1px solid var(--line); background: var(--panel);
+    box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45);
+    width: min(22rem, 100%);
+  }
+  .pause-title {
+    margin: 0; font-size: 1.15rem; letter-spacing: 0.35em; text-indent: 0.35em;
+    text-transform: uppercase; color: var(--ink);
+  }
+  .pause-menu {
+    display: flex; flex-direction: column; gap: 0.55rem;
+    width: 100%; margin: 0; padding: 0; list-style: none;
+  }
+  .menu-btn {
+    display: block; width: 100%; appearance: none; cursor: pointer;
+    font: inherit; font-size: 0.95rem; letter-spacing: 0.12em; text-indent: 0.12em; text-transform: uppercase;
+    text-decoration: none; text-align: center;
+    padding: 0.75rem 1rem; border-radius: 9px;
+    border: 1px solid var(--line); background: #1a2431; color: var(--ink);
+    transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease;
+  }
+  .menu-btn:hover { transform: translateY(-1px); background: #202c3b; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
+  .menu-btn:focus-visible { outline: 3px solid #b6ffdd; outline-offset: 3px; }
+  .menu-btn.primary { background: var(--accent); border-color: var(--accent); color: #06130c; font-weight: 600; }
+  .menu-btn.primary:hover { background: #6df5bb; box-shadow: 0 0 22px rgba(92, 242, 176, 0.4); }
+  .menu-btn.exit-link { background: transparent; color: var(--dim); border-style: dashed; font-size: 0.78rem; }
+  .menu-btn.exit-link:hover { color: var(--ink); background: rgba(255, 255, 255, 0.04); }
+  @media (prefers-reduced-motion: reduce) { .menu-btn { transition: none; } }
 </style>
 </head>
 <body>
@@ -135,6 +174,17 @@
       </div>
     </div>
     <div class="hint" id="hint">Explore the world</div>
+  </div>
+
+  <div class="pause" id="pause" role="dialog" aria-modal="true" aria-labelledby="pause-heading" aria-hidden="true">
+    <div class="pause-card">
+      <h2 class="pause-title" id="pause-heading">Paused</h2>
+      <ul class="pause-menu">
+        <li><button class="menu-btn primary" id="resume-btn" type="button">Resume</button></li>
+        <li><button class="menu-btn" id="new-world-btn" type="button">New world</button></li>
+        <li><a class="menu-btn exit-link" id="pause-exit-link" href="../../../index.html">&larr; Exit &mdash; back to the site</a></li>
+      </ul>
+    </div>
   </div>
 
   <script type="module" src="main.js"></script>
