@@ -33,7 +33,6 @@ function fakeStorage(initial, { throwOnGet = false } = {}) {
       return map.has(key) ? map.get(key) : null;
     },
     setItem: (key, value) => { map.set(key, String(value)); },
-    dump: () => Object.fromEntries(map),
   };
 }
 

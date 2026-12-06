@@ -67,11 +67,20 @@ class FakeEl {
   }
   querySelectorAll(sel) {
     const parts = String(sel).split(",").map((s) => s.trim()).filter(Boolean);
-    return this.children.filter((c) => parts.some((s) => {
+    const out = [];
+    const matches = (child) => parts.some((s) => {
       const classMatch = /^\.([\w-]+)$/.exec(s);
-      if (classMatch) return c.classSet && c.classSet.has(classMatch[1]);
-      return c.tagName && c.tagName.toLowerCase() === s.toLowerCase();
-    }));
+      if (classMatch) return child.classSet && child.classSet.has(classMatch[1]);
+      return child.tagName && child.tagName.toLowerCase() === s.toLowerCase();
+    });
+    const walk = (node) => {
+      for (const child of node.children) {
+        if (matches(child)) out.push(child);
+        walk(child);
+      }
+    };
+    walk(this);
+    return out;
   }
   addEventListener(type, fn) {
     this._listeners[type] = fn;
@@ -188,8 +197,21 @@ function makeFakeTHREE(env) {
 }
 
 // ---- environment ────────────────────────────────────────────────────────────
-// Tags + parents for the Help/Settings dialog's focusable controls — mirrors the
-// real markup (index.html), nested inside the dialog so querySelectorAll reaches them.
+// Tags of the Help/Settings dialog's focusable controls (index.html).
+const dialogTags = {
+  "help-credit-link": "a",
+  "help-done-btn": "button",
+  "sens-input": "input",
+  "invert-y-input": "input",
+  "fov-input": "input",
+  "sound-input": "input",
+  "volume-input": "input",
+  "settings-done-btn": "button",
+};
+// Which dialog each control lives in, and the real DOM order of that dialog's
+// controls (index.html) — the fake nests each control inside its wrapper and
+// sorts the card's children by this order, so querySelectorAll sees the walk
+// order the browser would.
 const dialogParents = {
   "help-credit-link": "help",
   "help-done-btn": "help",
@@ -200,21 +222,9 @@ const dialogParents = {
   "volume-input": "settings",
   "settings-done-btn": "settings",
 };
-// Real DOM order of each dialog's controls (index.html) — children are sorted
-// into this order on nesting, so querySelectorAll sees the walk order the browser would.
 const dialogOrder = {
   "help": ["help-credit-link", "help-done-btn"],
   "settings": ["sens-input", "invert-y-input", "fov-input", "sound-input", "volume-input", "settings-done-btn"],
-};
-const dialogTags = {
-  "help-credit-link": "a",
-  "help-done-btn": "button",
-  "sens-input": "input",
-  "invert-y-input": "input",
-  "fov-input": "input",
-  "sound-input": "input",
-  "volume-input": "input",
-  "settings-done-btn": "button",
 };
 function installGlobals() {
   const env = {
@@ -233,6 +243,67 @@ function installGlobals() {
     devicePixelRatio: 1,
     addEventListener: (type, fn) => { env.windowListeners[type] = fn; },
   };
+
+  // Nest a dialog's control inside its wrapper, mirroring the shipped markup
+  // (index.html): the Help link lives in a .help-credits <p>, the Help Back
+  // button is a direct child of the card, each Settings input in a
+  // <label class="setting-row"> and the Settings Done button in a
+  // <div class="settings-actions"> row — all inside the .screen-card. The card's
+  // children are sorted by the dialog's real control order on every nesting.
+  function nestControl(el, id) {
+    const dialogId = dialogParents[id];
+    if (!dialogId) return;
+    const dialog = env.elements[dialogId]; // main.js always creates the dialog first
+    if (!dialog) return;
+    const card = dialog.children[0]; // the .screen-card created with the dialog
+    if (!card) return;
+    const key = (dialogOrder[dialogId] ?? []).indexOf(id);
+    let wrapper;
+    if (dialogId === "help" && id === "help-credit-link") {
+      wrapper = card.children.find((c) => c._wrapperFor === id);
+      if (!wrapper) {
+        wrapper = new FakeEl("p", null);
+        wrapper.attachClassList();
+        wrapper.classSet.add("help-credits");
+        wrapper._wrapperFor = id;
+        wrapper._sortKey = key;
+        card.appendChild(wrapper);
+      }
+      wrapper.appendChild(el);
+    } else if (dialogId === "help" && id === "help-done-btn") {
+      el._sortKey = key; // the Back button is a direct child of the card
+      card.appendChild(el);
+      sortCard();
+      return;
+    } else if (dialogId === "settings" && id === "settings-done-btn") {
+      wrapper = card.children.find((c) => c._wrapperFor === id);
+      if (!wrapper) {
+        wrapper = new FakeEl("div", null);
+        wrapper.attachClassList();
+        wrapper.classSet.add("settings-actions");
+        wrapper._wrapperFor = id;
+        wrapper._sortKey = key;
+        card.appendChild(wrapper);
+      }
+      wrapper.appendChild(el);
+    } else {
+      wrapper = card.children.find((c) => c._wrapperFor === id);
+      if (!wrapper) {
+        wrapper = new FakeEl("label", null);
+        wrapper.attachClassList();
+        wrapper.classSet.add("setting-row");
+        wrapper._wrapperFor = id;
+        wrapper._sortKey = key;
+        card.appendChild(wrapper);
+      }
+      wrapper.appendChild(el);
+    }
+    sortCard();
+    function sortCard() {
+      card.children.sort((a, b) => (a._sortKey ?? 0) - (b._sortKey ?? 0));
+    }
+  }
+
   globalThis.document = {
     activeElement: null,
     fullscreenElement: null,
@@ -247,16 +318,14 @@ function installGlobals() {
         env.elements[id] = new FakeEl(dialogTags[id] ?? "div", id);
         env.elements[id].attachClassList();
         if (id === "pause") env.elements[id].setAttribute("aria-hidden", "true");
-        if (id === "help" || id === "settings") env.elements[id].setAttribute("aria-hidden", "true");
-        // Nest the dialog's controls inside its dialog, mirroring the real markup.
-        const parentId = dialogParents[id];
-        if (parentId && env.elements[parentId]) {
-          const parent = env.elements[parentId];
-          parent.children.push(env.elements[id]);
-          parent.children.sort(
-            (a, b) => (dialogOrder[parentId] ?? []).indexOf(a.id) - (dialogOrder[parentId] ?? []).indexOf(b.id),
-          );
-          env.elements[id]._parent = parent;
+        if (id === "help" || id === "settings") {
+          env.elements[id].setAttribute("aria-hidden", "true");
+          const card = new FakeEl("div", null);
+          card.attachClassList();
+          card.classSet.add("screen-card");
+          if (id === "help") card.classSet.add("help-card");
+          else card.classSet.add("settings-card");
+          env.elements[id].appendChild(card);
         }
         if (id === "scene") {
           env.elements[id].requestPointerLock = () => {
@@ -265,6 +334,7 @@ function installGlobals() {
             return Promise.resolve();
           };
         }
+        nestControl(env.elements[id], id);
       }
       return env.elements[id];
     },
