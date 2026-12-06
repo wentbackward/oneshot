@@ -4,7 +4,7 @@ Create a complete, playable arcade action game as a serverless, browser-only app
 ## Concept: "Asteroid Horizon" — a fast-paced 2D top-down space shooter where the player controls a ship that rotates, thrusts, shoots lasers, and dodges/destroys incoming waves of asteroids and enemy drones.
 
 ## Requirements:
-1. Fully geometric: this is the collection's one fully geometric product. Every visual is drawn in code — Canvas 2D shapes, vector paths and procedural particles. No image assets and no asset-forge (this overrides `STANDARDS.md` §2).
+1. Fully geometric: this product is fully geometric. Every visual is drawn in code — Canvas 2D shapes, vector paths and procedural particles. No image assets and no asset-forge (this overrides `STANDARDS.md` §2).
 2. Game Loop & Physics: Smooth requestAnimationFrame loop at 60 fps, frame-rate-independent movement, screen wrapping, and collision detection between lasers, player, and hazards.
 3. UI & State: Start screen, live score, hull points (HP), wave counter, and a Game Over / Restart screen.
 4. Controls: Arrow keys or WASD to move/rotate, Spacebar to shoot. Enter starts; Enter or R restarts after Game Over. F toggles full screen.

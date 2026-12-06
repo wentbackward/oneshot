@@ -27,9 +27,10 @@ finish in section 4.
 - Persistence, when a PRD asks for it, uses browser storage
   (`localStorage` / IndexedDB), with validation and safe fallback when the
   stored data is missing or corrupt.
-- Audio is synthesized with the Web Audio API unless the PRD says otherwise.
+- Audio can be synthesized with the Web Audio API or use open-licensed
+  sound files (section 2.1), unless the PRD says otherwise.
 
-## 2. Graphics: one look, decided first, rendered by asset-forge
+## 2. Graphics and media: one look, decided first
 
 Unless a PRD says the product is **geometric** (drawn only with code:
 Canvas paths, shapes, procedural effects), its graphics follow this
@@ -46,24 +47,65 @@ pipeline:
    - consistency anchors: light direction, outline policy, detail level;
    - the **asset list**: each image slot, its size, frames and alpha, and
      how each moving element animates (what moves, how, cadence, easing).
-2. **Render the images with asset-forge.** Only asset-forge output goes
-   into a product; no downloaded or hand-copied images. Every asset keeps
-   its provenance (model, licence, seed, hash) in the sandbox.
+2. **Get the media from any allowed source (section 2.1)**: render it with
+   asset-forge, draw it in code, or use open-licensed media from the web.
+   Mix them as the look needs. Every asset must fit the art direction:
+   recolour, crop or resize found media to the palette when its licence
+   allows changes.
 3. **A human approves the look and each final asset (HITL, section 3).**
-   Until approval, the product runs on placeholder art in the same slots.
-4. **Adopt** the approved picks, credit any licence that needs
-   attribution on the site's `about.html` (ask the human; the model does
-   not edit root files), and record the decision in the sandbox's
-   `docs/DECISIONS.md`.
+   An icon set, a font or a sound pack counts as one decision. Until
+   approval, the product runs on placeholder art in the same slots.
+4. **Adopt** the approved picks, add each asset to the credits (section
+   2.1), and record the decision in the sandbox's `docs/DECISIONS.md`.
 
 The palette and art direction are part of the acceptance criteria of every
 ticket that touches visuals.
+
+### 2.1 Media sources and licences
+
+The collection is open source, so models have a wide choice of media:
+images, sprites, textures, icons, fonts, 3D models, sounds and music.
+
+**Allowed sources:**
+
+- **asset-forge** (the `digital-media-designer` skill), for generated
+  images.
+- **Code**: Canvas, SVG, CSS, shaders, Web Audio synthesis.
+- **Open-licensed media from the web**, under one of these licences: CC0
+  or public domain, CC BY, CC BY-SA, SIL Open Font License, MIT, Apache
+  2.0, BSD or ISC. Examples of good sources: Kenney, OpenGameArt (check
+  the licence of each file), game-icons.net, Lucide, Tabler Icons, Google
+  Fonts (download the files; do not link to Google's servers), Poly Haven,
+  Freesound (CC0 or CC BY only).
+
+**Not allowed:**
+
+- NonCommercial (NC) or NoDerivatives (ND) licences, "free for personal
+  use", or no clear licence. If you cannot find the licence, do not use
+  the file.
+- Media taken from commercial games, films or brands, or that copies their
+  characters, logos or look, whatever the licence on the page says.
+
+**Rules for every asset that is not generated in code:**
+
+- **Copy it into the sandbox** (vendor it). Do not hotlink media from
+  another site at run time: links break, and other sites can track
+  visitors. Libraries may still load from a pinned CDN (root `AGENTS.md`,
+  "Freedom of means").
+- **Record its provenance** in the sandbox's `docs/CREDITS.md`, one row per
+  asset or set: file path, source URL (or the asset-forge model and seed),
+  author, licence, and the changes you made. Keep the licence text in the
+  sandbox when the licence asks for it.
+- **Credit it in the product.** The product's Help screen (section 4.1)
+  has a Credits part that lists each asset that needs attribution (CC BY,
+  CC BY-SA, OFL and others), with the author and the licence. The site's
+  `about.html` credits only the shared tools; the model does not edit it.
 
 ## 3. Human in the loop (HITL): selecting and approving graphics
 
 The loop never approves its own art. A human picks.
 
-1. **Stage the options.** For each decision (for example "fish tank
+1. **Stage the options.** For each decision (for example "game
    backdrop" or "neon theme palette"), put 2–6 numbered candidates in
    `models/<slug>/HITL/<decision>/`, plus a labelled `contact-sheet.png`
    that shows them side by side, in context where possible (the asset in a
@@ -128,9 +170,8 @@ for this section from the start, not as an afterthought.
   the mouse, so looking never stops at the screen edge). Click to capture;
   `Esc` releases it and opens the pause menu.
 - Losing focus (tab switch, window blur, pointer-lock exit) pauses the
-  product. The product never runs on behind the user's back, unless it is
-  meant to be watched (for example the fish tank), and then it keeps
-  running safely.
+  product. The product never runs on behind the user's back, unless its
+  PRD says it is meant to be watched; then it keeps running safely.
 - The product fills and follows the window: it handles resize and offers
   full screen (`F`, or a button).
 - Keyboard focus is visible in the menus, and every menu works with the

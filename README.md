@@ -20,21 +20,20 @@ model picker: choose a model and see everything it has produced.
 
 **👉 https://oneshot.paulgresham.com/**
 
-| Model | Sandbox | Products |
-|-------|---------|----------|
-| **Qwen3.8 27B** | [`models/qwen3.8-27b/`](models/qwen3.8-27b/) | Brick Breaker, Asteroids, Fish Tank |
+The picker lists every model and everything it built. Each sandbox's
+`model.json` and `AGENTS.md` describe that model's run.
 
-Shared rules for every spec live in [`STANDARDS.md`](STANDARDS.md):
-serverless browser-only apps, a graphics look decided first and rendered
-with asset-forge (Asteroids alone stays fully geometric), a human
-approval step (HITL) for graphics, and a finished-product bar (§4): every
-product ships with a start screen, pause menu, help, settings and an exit
-link, and ends with a human playtest.
+Where the rules live:
 
-Models may use any means (libraries, CDNs, build steps) as long as
-engineering practice holds: pinned versions, SRI hashes, hermetic tests
-(see "Freedom of means" in `AGENTS.md`). The Qwen3.8 27B games happen to
-be single self-contained `.html` files.
+- **[`STANDARDS.md`](STANDARDS.md)**: the rules shared by every product
+  (platform, graphics and media, human approval, the finished-product bar).
+- **Each `*.PRD.md`**: everything specific to one product. A PRD can
+  override a standard, but only by saying so.
+- **[`AGENTS.md`](AGENTS.md)**: how agents work in this repo (sandboxes,
+  freedom of means, the loop).
+
+This README explains the repo only. It holds no product rules, so it
+cannot contradict a PRD.
 
 ### Test a new model
 
@@ -112,7 +111,7 @@ and each sandbox's `.html` files) and the same tree as `dist/oneshot.zip`
 ## Deployment (Docker + Caddy, same pattern as world-cal)
 
 `Dockerfile` is a single `caddy:latest` stage serving `dist/oneshot/` from
-`/srv` (old root game URLs redirect to the Qwen3.8 27B sandbox). Push to
+`/srv` (it also redirects some old URLs; see the `Dockerfile`). Push to
 `main` → `.github/workflows/deploy.yml`: gates → package → build/push
 `ghcr.io/wentbackward/oneshot:{latest,sha}` via the automatic
 `GITHUB_TOKEN` → SSH to the VPS → anonymous `docker pull` (public package,

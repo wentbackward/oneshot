@@ -13,7 +13,7 @@ for all sandboxes; this file holds the rules for this sandbox only.
   shipped `<folder>/index.html` automatically, labelled by its `<title>`.
   Nothing else in the sandbox deploys.
 - `index.html` (optional) is this model's own hub. It must link each product
-  by a bare relative href (`href="bricks.html"`) and link back to the picker
+  by a bare relative href (`href="game.html"`) and link back to the picker
   with `href="../../index.html"`.
 - `checks.json` is this sandbox's gate: `{"checks": [ "<shell command>", ... ]}`.
   Each command runs with this folder as the working directory. Add checks
