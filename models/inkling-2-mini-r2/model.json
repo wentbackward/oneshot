@@ -1,5 +1,8 @@
 {
   "name": "Inkling 2 mini",
   "slug": "inkling-2-mini-r2",
-  "notes": "Second attempt, after STANDARDS \u00a74"
+  "notes": "Second attempt, after STANDARDS \u00a74",
+  "ship": [
+    "mineworld/"
+  ]
 }

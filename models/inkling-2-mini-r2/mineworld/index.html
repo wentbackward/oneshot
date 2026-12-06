@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MineWorld</title>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"
+  integrity="sha384-qOkzR5Ke/XkQxuGVJ9hpFEpDlcoLtWwVYhnJf06cLIZa2vaIptSqaubivErzmD5O"
+  crossorigin="anonymous"></script>
+<style>
+  :root {
+    --bg: #0b1017;
+    --panel: #121a24;
+    --line: #243041;
+    --ink: #e3ecf4;
+    --dim: #8195a8;
+    --accent: #5cf2b0;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--ink); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+  /* ============ Start screen ============ */
+  .start {
+    position: fixed; inset: 0; z-index: 10;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 1.4rem; padding: 2rem 1.25rem; text-align: center;
+    background: radial-gradient(1200px 800px at 50% 30%, #151d2b 0%, var(--bg) 70%);
+  }
+  .start.hidden { display: none; }
+  .start .kicker { font-size: 0.7rem; letter-spacing: 0.35em; text-transform: uppercase; color: var(--dim); }
+  .start h1 {
+    margin: 0; font-size: clamp(2.6rem, 9vw, 4.6rem); letter-spacing: 0.16em; text-indent: 0.16em;
+    color: #f2f8fd; text-shadow: 0 0 26px rgba(92, 242, 176, 0.35);
+  }
+  .start .tagline { margin: 0; font-size: 1.05rem; letter-spacing: 0.08em; color: var(--accent); }
+  .start .controls {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    gap: 0.35rem 1.2rem; width: min(560px, 100%); padding: 1rem 1.2rem;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+    font-size: 0.78rem; line-height: 1.9; color: var(--dim); text-align: left;
+  }
+  .start .controls b { color: var(--ink); font-weight: 600; }
+  .start .play {
+    appearance: none; cursor: pointer; margin-top: 0.4rem;
+    font: inherit; font-size: 1.05rem; letter-spacing: 0.25em; text-indent: 0.25em; text-transform: uppercase;
+    color: #06130c; background: var(--accent); border: 0; border-radius: 8px;
+    padding: 0.85rem 2.6rem; box-shadow: 0 0 28px rgba(92, 242, 176, 0.35);
+    transition: transform 120ms ease, box-shadow 120ms ease;
+  }
+  .start .play:hover { transform: translateY(-2px); box-shadow: 0 0 36px rgba(92, 242, 176, 0.5); }
+  .start .play:focus-visible { outline: 3px solid #b6ffdd; outline-offset: 4px; }
+  .start .exit-link { margin-top: 0.3rem; font-size: 0.82rem; letter-spacing: 0.12em; color: var(--dim); text-decoration: none; }
+  .start .exit-link:hover, .start .exit-link:focus-visible { color: #f2f8fd; outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+  @media (prefers-reduced-motion: reduce) { .start .play { transition: none; } }
+
+  /* ============ World ============ */
+  .world { position: fixed; inset: 0; display: none; }
+  .world.active { display: block; }
+  .world canvas { display: block; width: 100%; height: 100%; }
+  .world .hint {
+    position: fixed; left: 50%; bottom: max(1.5rem, env(safe-area-inset-bottom)); transform: translateX(-50%);
+    padding: 0.55rem 1.1rem; border-radius: 999px; border: 1px solid var(--line);
+    background: rgba(11, 16, 23, 0.78); color: var(--ink);
+    font-size: 0.85rem; letter-spacing: 0.06em; pointer-events: none; white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+
+  <div class="start" id="start" role="main" aria-label="MineWorld start screen">
+    <div class="kicker">A voxel sandbox &middot; Three.js</div>
+    <h1>MINEWORLD</h1>
+    <p class="tagline">Explore, break and build</p>
+    <div class="controls" id="controls-summary" aria-label="Controls">
+      <span><b>WASD</b> &nbsp;walk</span>
+      <span><b>Mouse</b> &nbsp;look around</span>
+      <span><b>Space</b> &nbsp;jump</span>
+      <span><b>Left click</b> &nbsp;break a block</span>
+      <span><b>Right click</b> &nbsp;place a block</span>
+      <span><b>1&ndash;4</b> &nbsp;switch block type</span>
+      <span><b>Esc</b> &nbsp;pause</span>
+    </div>
+    <button class="play" id="play-btn" type="button">Play</button>
+    <a class="exit-link" href="../../../index.html">&larr; Exit &mdash; back to the site</a>
+  </div>
+
+  <div class="world" id="world" aria-hidden="true">
+    <canvas id="scene" aria-label="MineWorld 3D world"></canvas>
+    <div class="hint" id="hint">Explore the world</div>
+  </div>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>
