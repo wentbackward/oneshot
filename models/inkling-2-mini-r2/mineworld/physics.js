@@ -70,12 +70,16 @@ export function groundSurfaceAt(world, x, z, r = PLAYER_RADIUS) {
 }
 
 // Clamp the player's position along `axis` so the footprint never overlaps a column
-// whose top is more than STEP_TOLERANCE above the feet (a solid block). Axis-separated
-// like the movement: x is resolved, then z, using the resolved x for the z pass.
-function resolveAxis(player, world, axis, move) {
+// that blocks the way. Grounded, a ledge at most STEP_TOLERANCE above the feet is
+// walkable (stepping up) and only a taller face blocks; airborne, ANY column whose
+// top is above the feet blocks — the jump must not phase through a wall just because
+// the apex rose above the tolerance margin. `feetY` is the pre-move (rest) height, so a
+// 1-block ledge is read against the standing surface, never a value dipped by gravity.
+// Axis-separated like the movement: x is resolved, then z, using the resolved x for
+// the z pass.
+function resolveAxis(player, world, axis, move, feetY, airborne) {
   if (move === 0) return;
   const r = PLAYER_RADIUS;
-  const feetY = player.y;
   const movedHalf = (axis === "x" ? world.width : world.depth) / 2;
   const otherHalf = (axis === "x" ? world.depth : world.width) / 2;
   const pos = axis === "x" ? player.x : player.z;
@@ -101,7 +105,8 @@ function resolveAxis(player, world, axis, move) {
       if (curOverX && curOverZ) continue;   // the player's current footprint overlaps this column: never resolve it out
       const h = columnHeightAt(world, i, j);
       if (h === null) continue;
-      if (h > feetY + STEP_TOLERANCE) {
+      const blocked = airborne ? feetY < h : h > feetY + STEP_TOLERANCE;
+      if (blocked) {
         // blocked ahead: hold the footprint clear of the face
         // move > 0: the player approaches from the left; keep it at the column's left face
         if (move > 0) {
@@ -151,13 +156,17 @@ export function step(player, input, world, dt) {
     player.grounded = false;
   }
 
-  // 3. Gravity is applied every tick.
+  // 3. Horizontal motion — axis separated, clamped against solid blocks, resolved
+  //    against the pre-move (standing) feet so a 1-block step is read against the
+  //    rest surface and a jump does not un-block a wall at mid-air.
+  const feetY = player.y;
+  const airborne = !player.grounded;
+  resolveAxis(player, world, "x", dx, feetY, airborne);
+  resolveAxis(player, world, "z", dz, feetY, airborne);
+
+  // 4. Gravity is applied every tick.
   player.vy -= GRAVITY * dt;
   player.y += player.vy * dt;
-
-  // 4. Horizontal motion — axis separated, clamped against solid blocks.
-  resolveAxis(player, world, "x", dx);
-  resolveAxis(player, world, "z", dz);
 
   // 5. Ground: never below the highest surface under the footprint.
   const surface = groundSurfaceAt(world, player.x, player.z, PLAYER_RADIUS);

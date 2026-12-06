@@ -163,8 +163,9 @@ check("walking up a 1-block step is possible (the player climbs, no jump)", () =
   const player = createPlayer({ x: -0.5, y: 5, z: 0 });
   step(player, NO_INPUT, world, TICK);
   assert(player.grounded, "player did not become grounded");
-  // push toward the ledge, hold right for 300 ticks, no jump
-  for (let i = 0; i < 300; i++) {
+  // push toward the ledge, hold right, no jump — 15 ticks ≈ 1.0 block of travel,
+  // enough to step up and still rest fully on the 1-block-wide ledge column
+  for (let i = 0; i < 15; i++) {
     step(player, { forward: false, back: false, left: false, right: true }, world, TICK);
   }
   assert(player.y >= 6 - 1e-3, `player did not climb the 1-block step: y=${player.y}`);
