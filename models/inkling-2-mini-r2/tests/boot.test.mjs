@@ -127,6 +127,8 @@ function makeFakeTHREE({ throwOnRenderer = false, throwOnBoxGeometry = false } =
       this.position = { set: () => {} };
       this.lookAt = () => {};
       this.updateProjectionMatrix = () => {};
+      // The first-person camera drives rotation.order/x/y/z every frame.
+      this.rotation = { order: "XYZ", x: 0, y: 0, z: 0 };
     }
   }
   class FakeLight {
@@ -191,6 +193,9 @@ function installGlobals(options = {}) {
     devicePixelRatio: 1,
     addEventListener: () => {},
   };
+  // The renderer's animation loop — stubbed: tick() must not run in this
+  // hermetic environment, and tick() is browser-only by contract.
+  globalThis.requestAnimationFrame = () => {};
   const byId = (id) => {
     if (!elements[id]) {
       elements[id] = new FakeEl("div", id);
@@ -200,6 +205,7 @@ function installGlobals(options = {}) {
   };
   globalThis.document = {
     getElementById: byId,
+    addEventListener: () => {},
     createElement: (tag) => {
       const el = new FakeEl(tag, null);
       el.attachClassList();
