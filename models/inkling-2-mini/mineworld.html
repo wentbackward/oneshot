@@ -320,10 +320,12 @@
     return true;
   }
 
-  // Place the given block at (x, y, z). The target must be in-bounds
-  // and match the height rule — the column top (placing directly above
-  // the aimed block) or, for a fully-broken void column, the bottom
-  // cell. Placing anywhere else is a no-op.
+  // Place the given block at (x, y, z). The target is the cell along the
+  // aimed face normal — for a face-up normal, directly above the hit
+  // block; for a side normal, the cell on the eye side, which sits on
+  // the neighbour column's top; for a fully-broken void column, the
+  // bottom cell. A target that is occupied or out-of-bounds, or above a
+  // short neighbour column (a gap), is a no-op.
   function placeBlock(x, y, z, type) {
     const col = columnAt(x, z);
     if (!col) return false;
