@@ -51,8 +51,9 @@ engineering practice:
 - **Tests stay hermetic.** Tests must not download anything at run time:
   test against a locked local copy of the same version (an npm dev
   dependency), not the CDN.
-- **Licences must allow redistribution**; record each in the sandbox's
-  `docs/DECISIONS.md`.
+- **Licences must allow redistribution**; record each library in the
+  sandbox's `docs/DECISIONS.md`, and each media asset in its
+  `docs/CREDITS.md` (`STANDARDS.md` §2.1).
 - **No secrets, no tracking, no runtime backend** the static host cannot
   serve.
 - The rest of good practice still applies: tests first, readable code,

@@ -62,7 +62,7 @@ A generic flocking/swarm algorithm is **not** acceptable on its own. Steering fo
 ## 9. Visual Direction & Media Design
 Follow the graphics pipeline in STANDARDS.md §2 and the HITL approval in §3:
 - Decide the graphics type (the natural fit is `illustrated`) and the palette per lighting phase (Day / Dusk / Night) and per element group (backdrop, substrate, plants, fish), so each occupies a deliberate contrast band.
-- Render the backdrop, substrate tiles, caustics, fish bodies, plants, rocks and bubbles with asset-forge. The backdrop is a bare tank: no fish, no plants and no glass in it, because the game draws its own.
+- Get the backdrop, substrate tiles, caustics, fish bodies, plants, rocks and bubbles from the sources in STANDARDS.md §2.1 (asset-forge, code, or open-licensed media). The backdrop is a bare tank: no fish, no plants and no glass in it, because the game draws its own.
 - Fish **animation** stays procedural: textured fish bodies ride the articulated spine, and the undulation follows §2.
 - Animation direction for everything that moves: tail undulation, fin sculling, kelp sway, bubble wobble, caustic drift, food sinking.
 

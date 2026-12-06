@@ -90,7 +90,7 @@ The start screen holds every pre-run setting, each persisted in browser storage:
 Follow the graphics pipeline in STANDARDS.md §2 and the HITL approval in §3:
 
 • Decide the graphics type (pixel or illustrated) and one palette per theme before any visual work.
-• Three selectable themes — Classic, Neon and Minimal — each with its own palette and its own asset set rendered by asset-forge: background, paddle, ball and ball trail, brick skins per tier, debris, and capsule icons. The choice persists.
+• Three selectable themes — Classic, Neon and Minimal — each with its own palette and its own asset set (from the sources in STANDARDS.md §2.1): background, paddle, ball and ball trail, brick skins per tier, debris, and capsule icons. The choice persists.
 • Gameplay pieces pop, backgrounds recede. Animation direction for everything that moves (ball trail, brick wear and break debris, capsule fall, paddle expand).
 • The human approves the look and the final assets before adoption.
 

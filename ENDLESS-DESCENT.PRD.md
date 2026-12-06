@@ -72,8 +72,9 @@ Design philosophy:
    only optional network integration is the player-configured LLM narrator
    (§12).
 4. Libraries (vendored or from a CDN) are allowed under the repo's
-   freedom-of-means rule. No remote fonts, images, or audio assets: visuals
-   use emoji, CSS, and Canvas shapes; sound uses Web Audio synthesis.
+   freedom-of-means rule. Fonts, images and audio follow `STANDARDS.md`
+   §2.1: copied into the app, never loaded from another site at run time.
+   Emoji, CSS and Canvas shapes remain fine for icons and effects.
 5. Runtime catalogs and browser assets are checked-in deployable artifacts.
    Offline authoring/validation tools may produce them, but a player-facing
    build step is not required on the host.
