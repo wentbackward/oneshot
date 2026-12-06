@@ -98,13 +98,10 @@ function resolveAxis(player, world, axis, move, feetY, airborne) {
     const cx0 = i - movedHalf;
     const cx1 = cx0 + 1;
     if (cx1 <= newPos - r || cx0 >= newPos + r) continue;   // does not overlap the new footprint
-    const curOverX = cx1 > pos - r && cx0 < pos + r;
     for (let j = j0; j <= j1; j++) {
       const cz0 = j - otherHalf;
       const cz1 = cz0 + 1;
       if (cz1 <= otherPos - r || cz0 >= otherPos + r) continue;   // does not overlap the footprint in the other axis
-      const curOverZ = cz1 > otherPos - r && cz0 < otherPos + r;
-      if (curOverX && curOverZ) continue;   // the player's current footprint overlaps this column: never resolve it out
       // i is the axis-cell index, j the other-axis cell index: in the z-axis pass i
       // is the depth (z) cell and j is the width (x) cell, so the lookup is transposed.
       const h = axis === "x" ? columnHeightAt(world, i, j) : columnHeightAt(world, j, i);
