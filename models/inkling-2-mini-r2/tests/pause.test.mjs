@@ -251,7 +251,7 @@ function installGlobals() {
         env.elements[id] = new FakeEl("div", id);
         env.elements[id].attachClassList();
         // Mirror the static markup of the pause overlay: hidden until the menu opens,
-        // with its three menu items nested inside the ul exactly as shipped.
+        // with its five menu items nested inside the ul exactly as shipped.
         if (id === "pause") {
           env.elements[id].setAttribute("aria-modal", "true");
           env.elements[id].setAttribute("aria-hidden", "true");
@@ -266,6 +266,8 @@ function installGlobals() {
           menu.attachClassList();
           const resumeLi = new FakeEl("li", null);
           const newWorldLi = new FakeEl("li", null);
+          const helpLi = new FakeEl("li", null);
+          const settingsLi = new FakeEl("li", null);
           const exitLi = new FakeEl("li", null);
           // Same cached instances the tests drive by id — nested inside the menu.
           const resumeBtn = document.getElementById("resume-btn");
@@ -274,11 +276,19 @@ function installGlobals() {
           const newWorldBtn = document.getElementById("new-world-btn");
           newWorldBtn.classSet.add("menu-btn");
           newWorldLi.appendChild(newWorldBtn);
+          const helpBtn = document.getElementById("pause-help-btn");
+          helpBtn.classSet.add("menu-btn");
+          helpLi.appendChild(helpBtn);
+          const settingsBtn = document.getElementById("pause-settings-btn");
+          settingsBtn.classSet.add("menu-btn");
+          settingsLi.appendChild(settingsBtn);
           const exitLink = document.getElementById("pause-exit-link");
           exitLink.classSet.add("menu-btn", "exit-link");
           exitLi.appendChild(exitLink);
           menu.appendChild(resumeLi);
           menu.appendChild(newWorldLi);
+          menu.appendChild(helpLi);
+          menu.appendChild(settingsLi);
           menu.appendChild(exitLi);
           card.appendChild(heading);
           card.appendChild(menu);
@@ -562,17 +572,24 @@ const scenarios = [
     assert(!nonTab.prevented, "a non-Tab key was intercepted by the trap");
     assert(env.document.activeElement === env.byId("resume-btn"),
       "focus moved on a non-Tab key");
-    // then Tab steps through the menu in order: Resume → New world → Exit
+    // then Tab steps through the menu in order:
+    // Resume → New world → Help → Settings → Exit
     fireMenuKeyDown(env, "Tab");
     assert(env.document.activeElement === env.byId("new-world-btn"),
       "Tab did not move focus to New world");
     fireMenuKeyDown(env, "Tab");
+    assert(env.document.activeElement === env.byId("pause-help-btn"),
+      "Tab did not move focus to Help");
+    fireMenuKeyDown(env, "Tab");
+    assert(env.document.activeElement === env.byId("pause-settings-btn"),
+      "Tab did not move focus to Settings");
+    fireMenuKeyDown(env, "Tab");
     assert(env.document.activeElement === env.byId("pause-exit-link"),
       "Tab did not move focus to the Exit link");
-    // and reverses: Exit → New world via Shift+Tab
+    // and reverses: Exit → Settings via Shift+Tab
     fireMenuKeyDown(env, "Tab", { shiftKey: true });
-    assert(env.document.activeElement === env.byId("new-world-btn"),
-      "Shift+Tab did not step focus back to New world");
+    assert(env.document.activeElement === env.byId("pause-settings-btn"),
+      "Shift+Tab did not step focus back to Settings");
   }],
   ["Tab with focus outside the menu pulls focus back into it", async () => {
     const env = installGlobals();
