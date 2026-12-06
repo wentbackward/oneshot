@@ -36,14 +36,16 @@ export function createPlayer({ x = 0, y = 0, z = 0, yaw = 0, pitch = 0 } = {}) {
   return { x, y, z, yaw, pitch, vy: 0, grounded: false };
 }
 
-// Height of the column at grid (gx, gy), or null outside the grid. The world shape is
-// documented as columns in row-major order (y outer, x inner), each carrying its own
-// (x, y) grid coordinates, so the lookup is bounds-, coordinates- and order-safe.
+// Height of the column at grid (gx, gy), or null outside the grid or when the column
+// is empty (every block broken) — an empty column is a void, exactly like the edge of
+// the world: the player falls through it. The world shape is documented as columns
+// in row-major order (y outer, x inner), each carrying its own (x, y) grid
+// coordinates, so the lookup is bounds-, coordinates- and order-safe.
 export function columnHeightAt(world, gx, gy) {
   if (gx < 0 || gy < 0 || gx >= world.width || gy >= world.depth) return null;
   const col = world.columns[gy * world.width + gx];
   if (!col || col.x !== gx || col.y !== gy) return null;
-  return col.height;
+  return col.height > 0 ? col.height : null;
 }
 
 // The highest solid surface under the player's footprint: the maximum column height
