@@ -92,9 +92,6 @@ function sameInstances(a, b) {
   return true;
 }
 
-let passedCount = 0;
-void passedCount;
-
 // ----- block switching ────────────────────────────────────────────────────
 check("keys 1 / 2 / 3 select grass / dirt / stone — three distinct selections; digits outside 1–3 and unmapped keys leave the selection unchanged", () => {
   const { app, handlers, bootError } = bootProduct();
@@ -129,7 +126,7 @@ check("keys 1 / 2 / 3 select grass / dirt / stone — three distinct selections;
 
 // ----- aim + break ─────────────────────────────────────────────────────────
 check("left-click removes exactly the aimed block — live world and renderer both lose it; neighbouring cells untouched", () => {
-  const { app, handlers, scene: sceneFromBoot, bootError } = bootProduct();
+  const { app, handlers, bootError } = bootProduct();
   assert(bootError === null, `boot threw: ${bootError && bootError.message}`);
   assert(app, "boot missing window.Mineworld");
 
@@ -172,8 +169,7 @@ check("left-click removes exactly the aimed block — live world and renderer bo
   }
   // The live scene's grass instances match the mutated world: same
   // per-type instance count, same instance translations.
-  const now = sceneFromBoot || app.scene;
-  const live = sceneInstances(now, app.COLORS);
+  const live = sceneInstances(app.scene, app.COLORS);
   const expected = expectedInstances(app.world);
   assert(sameInstances(live, expected),
     `renderer state (${JSON.stringify(live)}) does not match the mutated world (${JSON.stringify(expected)})`);
@@ -271,6 +267,95 @@ check("placing into an already-occupied cell changes nothing (no face-overwrite)
     "the world changed after trying to place into an occupied cell — the place must be a no-op");
   assert(JSON.stringify(sceneInstances(app.scene, app.COLORS)) === meshesBefore,
     "the renderer changed after trying to place into an occupied cell");
+});
+
+// ----- mid-column break collapse ───────────────────────────────────────
+check("breaking an interior cell collapses the column: cells below stay, cells above shift down", () => {
+  const { app, handlers, bootError } = bootProduct();
+  assert(bootError === null, `boot threw: ${bootError && bootError.message}`);
+
+  // Eye inside a solid cell (the column the player walks into); the
+  // aim steps straight out of the eye cell toward the neighbouring
+  // column and hits its interior cell at y = 3.
+  const p = app.player;
+  p.x = 12; p.z = 12; p.y = 2.0; p.yaw = 0; p.pitch = 0; p.grounded = false; p.vy = 0;
+  const aim = app.aimBlock();
+  assert(aim, "the aiming ray hit nothing — expected the interior cell of the neighbouring column");
+  assert(aim.x === 12 && aim.z === 11 && aim.y === 3,
+    `expected the interior cell (12, 3, 11), got ${JSON.stringify(aim)}`);
+  const hitCol = app.world.columns.find((c) => c.x === aim.x && c.z === aim.z);
+  assert(hitCol, "aimed column missing");
+  const cellsBefore = JSON.parse(JSON.stringify(hitCol.cells));
+  const heightBefore = hitCol.height;
+  const worldBefore = worldSnapshot(app.world);
+  assert(aim.y < heightBefore - 1, "the aimed cell is not an interior cell of the column");
+
+  mouseDown(handlers, 0); // left-click: break
+
+  const after = app.world.columns.find((c) => c.x === aim.x && c.z === aim.z);
+  assert(after.height === heightBefore - 1,
+    `column height ${after.height}, expected ${heightBefore - 1} after collapsing the column`);
+  // Cells below the hit cell are untouched.
+  for (let y = 0; y < aim.y; y++) {
+    assert(after.cells[y] === cellsBefore[y],
+      `cell ${y} changed from ${cellsBefore[y]} to ${after.cells[y]} — must not shift below the break`);
+  }
+  // Everything above the hit cell shifted down by one.
+  for (let y = aim.y; y < after.cells.length; y++) {
+    assert(after.cells[y] === cellsBefore[y + 1],
+      `cell ${y} is ${after.cells[y]}, expected ${cellsBefore[y + 1]} after shifting down`);
+  }
+  // Every other column is untouched.
+  for (const snap of worldBefore) {
+    if (snap.x === aim.x && snap.z === aim.z) continue;
+    const after = app.world.columns.find((c) => c.x === snap.x && c.z === snap.z);
+    assert(after && after.height === snap.height && JSON.stringify(after.cells) === JSON.stringify(snap.cells),
+      `neighbour column (${snap.x}, ${snap.z}) changed after the break`);
+  }
+  const live = sceneInstances(app.scene, app.COLORS);
+  const expected = expectedInstances(app.world);
+  assert(sameInstances(live, expected),
+    `renderer state (${JSON.stringify(live)}) does not match the collapsed column (${JSON.stringify(expected)})`);
+});
+
+// ----- side-face placement ─────────────────────────────────────────────
+check("right-click on a side face places the selected block along the face normal", () => {
+  const { app, handlers, bootError } = bootProduct();
+  assert(bootError === null, `boot threw: ${bootError && bootError.message}`);
+
+  // Slightly-downward heading along the world's +x side: the ray crosses
+  // lower columns and hits a side face of a taller one (face normal
+  // points back toward the eye).
+  const p = app.player;
+  p.x = (app.world.width - 1) / 2; p.z = (app.world.depth - 1) / 2; p.y = app.surfaceAt(p.x, p.z); p.yaw = -Math.PI / 2; p.pitch = -0.2; p.grounded = true; p.vy = 0;
+  const aim = app.aimBlock();
+  assert(aim, "the aiming ray hit nothing — expected a side-face hit");
+  assert(aim.normal.x === -1 && aim.normal.y === 0 && aim.normal.z === 0,
+    `expected a side-face normal pointing back toward the eye, got ${JSON.stringify(aim.normal)}`);
+  const target = { x: aim.x - 1, y: aim.y, z: aim.z };
+  const targetCol = app.world.columns.find((c) => c.x === target.x && c.z === target.z);
+  assert(targetCol, `target cell (${target.x}, ${target.y}, ${target.z}) — not a column`);
+  const heightBefore = targetCol.height;
+  const cellsBefore = JSON.parse(JSON.stringify(targetCol.cells));
+  assert(aim.y === heightBefore,
+    `the side-face target (${target.x}, ${target.y}, ${target.z}) is not the cell directly above the neighbour column's top (height ${heightBefore})`);
+
+  keyDown(handlers, "Digit3"); // select stone
+  mouseDown(handlers, 2); // right-click: place
+
+  const after = app.world.columns.find((c) => c.x === target.x && c.z === target.z);
+  assert(after.height === heightBefore + 1,
+    `neighbour column height ${after.height}, expected ${heightBefore + 1} after placing along the side face`);
+  for (let y = 0; y < heightBefore; y++) {
+    assert(after.cells[y] === cellsBefore[y],
+      `cell ${y} changed from ${cellsBefore[y]} to ${after.cells[y]} — existing cells must not move`);
+  }
+  assert(after.cells[after.height - 1] === "stone",
+    `the cell placed along the side face is ${after.cells[after.height - 1]}, expected stone`);
+  const live = sceneInstances(app.scene, app.COLORS);
+  const expected = expectedInstances(app.world);
+  assert(sameInstances(live, expected),
+    `renderer state (${JSON.stringify(live)}) does not match the world after the side-face place (${JSON.stringify(expected)})`);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

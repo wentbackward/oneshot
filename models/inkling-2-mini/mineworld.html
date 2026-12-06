@@ -124,11 +124,14 @@
     return { width, depth, columns };
   }
 
+  // One shared box geometry — allocated once, reused by every mesh
+  // and every rebuild (the block shape never changes).
+  const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
+
   // One InstancedMesh per block type: a handful of draw calls for the
   // whole world instead of one per block. Rebuilt after every break /
   // place so the renderer always matches the mutated heightfield.
   function buildWorldMeshes(scene, world) {
-    const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
     const buckets = { grass: [], dirt: [], stone: [] };
     for (const col of world.columns) {
       for (let y = 0; y < col.cells.length; y++) {
@@ -151,7 +154,13 @@
 
   function rebuildWorldMeshes(world, scene) {
     for (let i = scene.children.length - 1; i >= 0; i--) {
-      if (scene.children[i].type === "InstancedMesh") scene.children.splice(i, 1);
+      const child = scene.children[i];
+      if (child.type === "InstancedMesh") {
+        child.dispose?.();
+        child.material?.dispose?.();
+        child.instanceMatrix?.dispose?.();
+        scene.children.splice(i, 1);
+      }
     }
     buildWorldMeshes(scene, world);
   }
