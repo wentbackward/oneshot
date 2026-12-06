@@ -7,7 +7,12 @@ commit_paths() {
   local branch
   branch=$(git -C "$root" branch --show-current)
   [ "$branch" = main ] || echo "warning: committing on branch '$branch', not main — the dev loop starts from main" >&2
-  git -C "$root" add -- "$@"
+  # Stage the paths that exist; a deleted path is already staged by `git rm`
+  # (git add fails on a path that matches no file).
+  local p
+  for p in "$@"; do
+    [ -e "$root/$p" ] && git -C "$root" add -- "$p"
+  done
   if git -C "$root" diff --cached --quiet -- "$@"; then
     echo "nothing to commit"
     return 0
