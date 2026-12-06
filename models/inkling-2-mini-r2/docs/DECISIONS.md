@@ -26,3 +26,8 @@
 - Decision: the default world is seeded with `DEFAULT_SEED = 1234` (identical every boot) and the grid is centred on the world origin for the camera.
 - Reason: deterministic first paint for a fresh stranger; the world-gen contract (same seed -> identical world) is what the tests lock.
 - Alternatives: a random seed per boot (rejected — first-boot consistency, and later tickets can add "New world" on top).
+
+## 2026-12-06 — Init-failure disposal: release the partially-created renderer
+- Decision: when init() throws after the WebGL renderer was created (e.g. buildWorld() fails on geometry/material creation), the catch path disposes the partial renderer (renderer.dispose() + forceContextLoss()) before the failure message is shown, so a retry starts from a clean state. Disposal is best-effort (a try/catch inside) so a failing dispose never masks the original boot error.
+- Reason: a partially-created renderer that is not disposed leaks its WebGL context into the next attempt (browsers cap live contexts), turning a transient failure into a persistent one.
+- Alternatives: disposal in the Play handler (rejected — disposal belongs with the renderer's lifetime; one init() try/catch covers every failure point after creation); leaking the renderer (rejected — leaks a context per retry).
