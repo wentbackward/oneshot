@@ -105,6 +105,10 @@ function makeFakeTHREE({ throwOnRenderer = false, throwOnBoxGeometry = false } =
     add(obj) {
       this.children.push(obj);
     }
+    remove(obj) {
+      const i = this.children.indexOf(obj);
+      if (i >= 0) this.children.splice(i, 1);
+    }
   }
   class FakeColor {
     constructor(v) {
@@ -164,6 +168,28 @@ function makeFakeTHREE({ throwOnRenderer = false, throwOnBoxGeometry = false } =
       this.instanceMatrix = { needsUpdate: false, setUsage: () => {} };
     }
     setMatrixAt() {}
+    dispose() {
+      this.disposed = true;
+    }
+  }
+  class FakeLineSegments {
+    constructor(geometry, material) {
+      this.geometry = geometry;
+      this.material = material;
+      this.position = { set: () => {} };
+      this.visible = true;
+    }
+  }
+  class FakeEdgesGeometry {
+    constructor(geometry) {
+      this.sourceGeometry = geometry;
+    }
+  }
+  class FakeLineBasicMaterial {
+    constructor(opts) {
+      this.opts = opts;
+    }
+    dispose() {}
   }
   return {
     THREE: {
@@ -178,6 +204,9 @@ function makeFakeTHREE({ throwOnRenderer = false, throwOnBoxGeometry = false } =
       MeshLambertMaterial: FakeMaterial,
       Object3D: FakeObject3D,
       InstancedMesh: FakeInstancedMesh,
+      LineSegments: FakeLineSegments,
+      EdgesGeometry: FakeEdgesGeometry,
+      LineBasicMaterial: FakeLineBasicMaterial,
       StaticDrawUsage: 512,
     },
     renderers,

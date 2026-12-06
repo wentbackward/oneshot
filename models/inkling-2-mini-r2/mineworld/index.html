@@ -65,11 +65,43 @@
   .world.active { display: block; }
   .world canvas { display: block; width: 100%; height: 100%; }
   .world .hint {
-    position: fixed; left: 50%; bottom: max(1.5rem, env(safe-area-inset-bottom)); transform: translateX(-50%);
+    position: fixed; left: 50%; top: max(1rem, env(safe-area-inset-top)); transform: translateX(-50%);
     padding: 0.55rem 1.1rem; border-radius: 999px; border: 1px solid var(--line);
     background: rgba(11, 16, 23, 0.78); color: var(--ink);
-    font-size: 0.85rem; letter-spacing: 0.06em; pointer-events: none; white-space: nowrap;
+    font-size: 0.9rem; letter-spacing: 0.06em; pointer-events: none; white-space: nowrap;
   }
+
+  /* HUD: crosshair + hotbar (pointer-events: none — clicks pass through to the canvas) */
+  .hud { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
+  .crosshair {
+    position: absolute; left: 50%; top: 50%; width: 1.6rem; height: 1.6rem;
+    transform: translate(-50%, -50%);
+  }
+  .crosshair::before, .crosshair::after {
+    content: ""; position: absolute; background: #fff; border-radius: 2px;
+    box-shadow: 0 0 3px rgba(0, 0, 0, 0.75);
+  }
+  .crosshair::before { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%); }
+  .crosshair::after { top: 50%; left: 0; height: 2px; width: 100%; transform: translateY(-50%); }
+
+  .hotbar {
+    position: absolute; left: 50%; bottom: max(0.9rem, env(safe-area-inset-bottom)); transform: translateX(-50%);
+    display: flex; align-items: center; gap: 0.4rem;
+    padding: 0.35rem 0.9rem 0.35rem 0.55rem; border-radius: 12px;
+    background: rgba(11, 16, 23, 0.82); border: 1px solid var(--line);
+  }
+  .hotbar .slot {
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    padding: 0.3rem 0.45rem; border-radius: 9px; border: 1px solid transparent;
+  }
+  .hotbar .slot b { font-size: 0.78rem; font-weight: 600; color: var(--dim); }
+  .hotbar .slot .chip {
+    display: block; width: 2.1rem; height: 2.1rem; border-radius: 7px; background: var(--c);
+    box-shadow: inset 0 -8px 0 rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.22);
+  }
+  .hotbar .slot.is-selected { border-color: var(--accent); background: rgba(92, 242, 176, 0.14); }
+  .hotbar .slot.is-selected b { color: var(--accent); }
+  .hotbar .current { font-size: 0.9rem; letter-spacing: 0.08em; color: var(--ink); text-transform: capitalize; }
 </style>
 </head>
 <body>
@@ -84,7 +116,7 @@
       <span><b>Space</b> &nbsp;jump</span>
       <span><b>Left click</b> &nbsp;break a block</span>
       <span><b>Right click</b> &nbsp;place a block</span>
-      <span><b>1&ndash;4</b> &nbsp;switch block type</span>
+      <span><b>1&ndash;3</b> &nbsp;switch block type</span>
       <span><b>Esc</b> &nbsp;pause</span>
     </div>
     <button class="play" id="play-btn" type="button">Play</button>
@@ -93,6 +125,15 @@
 
   <div class="world" id="world" aria-hidden="true">
     <canvas id="scene" aria-label="MineWorld 3D world"></canvas>
+    <div class="hud" id="hud" aria-hidden="true">
+      <div class="crosshair"></div>
+      <div class="hotbar" id="hotbar">
+        <span class="slot is-selected" data-slot="1"><b>1</b><i class="chip" style="--c:#4f9d43" title="Grass"></i></span>
+        <span class="slot" data-slot="2"><b>2</b><i class="chip" style="--c:#9a6238" title="Dirt"></i></span>
+        <span class="slot" data-slot="3"><b>3</b><i class="chip" style="--c:#707070" title="Stone"></i></span>
+        <span class="current" id="current-block">Grass</span>
+      </div>
+    </div>
     <div class="hint" id="hint">Explore the world</div>
   </div>
 
