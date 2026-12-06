@@ -66,9 +66,12 @@ class FakeEl {
     }
   }
   querySelectorAll(sel) {
-    const m = /^\.([\w-]+)$/.exec(String(sel));
-    if (!m) return [];
-    return this.children.filter((c) => c.classSet && c.classSet.has(m[1]));
+    const parts = String(sel).split(",").map((s) => s.trim()).filter(Boolean);
+    return this.children.filter((c) => parts.some((s) => {
+      const classMatch = /^\.([\w-]+)$/.exec(s);
+      if (classMatch) return c.classSet && c.classSet.has(classMatch[1]);
+      return c.tagName && c.tagName.toLowerCase() === s.toLowerCase();
+    }));
   }
   addEventListener(type, fn) {
     this._listeners[type] = fn;
@@ -185,6 +188,34 @@ function makeFakeTHREE(env) {
 }
 
 // ---- environment ────────────────────────────────────────────────────────────
+// Tags + parents for the Help/Settings dialog's focusable controls — mirrors the
+// real markup (index.html), nested inside the dialog so querySelectorAll reaches them.
+const dialogParents = {
+  "help-credit-link": "help",
+  "help-done-btn": "help",
+  "sens-input": "settings",
+  "invert-y-input": "settings",
+  "fov-input": "settings",
+  "sound-input": "settings",
+  "volume-input": "settings",
+  "settings-done-btn": "settings",
+};
+// Real DOM order of each dialog's controls (index.html) — children are sorted
+// into this order on nesting, so querySelectorAll sees the walk order the browser would.
+const dialogOrder = {
+  "help": ["help-credit-link", "help-done-btn"],
+  "settings": ["sens-input", "invert-y-input", "fov-input", "sound-input", "volume-input", "settings-done-btn"],
+};
+const dialogTags = {
+  "help-credit-link": "a",
+  "help-done-btn": "button",
+  "sens-input": "input",
+  "invert-y-input": "input",
+  "fov-input": "input",
+  "sound-input": "input",
+  "volume-input": "input",
+  "settings-done-btn": "button",
+};
 function installGlobals() {
   const env = {
     elements: {},
@@ -213,10 +244,20 @@ function installGlobals() {
     exitPointerLock: () => { globalThis.document.pointerLockElement = null; },
     getElementById: (id) => {
       if (!env.elements[id]) {
-        env.elements[id] = new FakeEl("div", id);
+        env.elements[id] = new FakeEl(dialogTags[id] ?? "div", id);
         env.elements[id].attachClassList();
         if (id === "pause") env.elements[id].setAttribute("aria-hidden", "true");
         if (id === "help" || id === "settings") env.elements[id].setAttribute("aria-hidden", "true");
+        // Nest the dialog's controls inside its dialog, mirroring the real markup.
+        const parentId = dialogParents[id];
+        if (parentId && env.elements[parentId]) {
+          const parent = env.elements[parentId];
+          parent.children.push(env.elements[id]);
+          parent.children.sort(
+            (a, b) => (dialogOrder[parentId] ?? []).indexOf(a.id) - (dialogOrder[parentId] ?? []).indexOf(b.id),
+          );
+          env.elements[id]._parent = parent;
+        }
         if (id === "scene") {
           env.elements[id].requestPointerLock = () => {
             env.elements[id].pointerLockCalls += 1;
@@ -261,6 +302,23 @@ async function importMain() {
 
 function fireKeyDown(code, env) {
   return env.fireWindow("keydown", { code, preventDefault: () => {} });
+}
+// Fire a keydown on the dialog itself (bubbling from the focused control), the
+// same way the pause trap is driven in pause.test.mjs. Returns whether the
+// handler called preventDefault.
+function fireDialogKeyDown(env, name, key, extra = {}) {
+  const el = env.elements[name];
+  const fn = el && el._listeners.keydown;
+  assert(fn, `no keydown listener registered on the ${name} dialog`);
+  let prevented = false;
+  fn({
+    key,
+    code: key === "Tab" ? "Tab" : key,
+    shiftKey: false,
+    preventDefault: () => { prevented = true; },
+    ...extra,
+  });
+  return { prevented };
 }
 function play(env) {
   env.elements["play-btn"]._listeners.click();
@@ -385,6 +443,78 @@ const scenarios = [
       assert(el._listeners.change === undefined,
         `${id} still wires change alongside input (two firings per interaction)`);
     }
+  }],
+  ["Settings dialog traps Tab focus inside it — steps, wraps, ignores non-Tab keys, pulls escaped focus back", async () => {
+    const env = installGlobals();
+    await importMain();
+    env.elements["settings-btn"]._listeners.click();
+    const first = env.elements["sens-input"];
+    const done = env.elements["settings-done-btn"];
+    assert(globalThis.document.activeElement === first,
+      "the first control was not focused when Settings opened");
+    // non-Tab keys pass through untouched — no preventDefault, no focus move
+    const nonTab = fireDialogKeyDown(env, "settings", "Space");
+    assert(!nonTab.prevented, "a non-Tab key was intercepted by the trap");
+    assert(globalThis.document.activeElement === first, "focus moved on a non-Tab key");
+    // Tab steps through the dialog's controls in order
+    fireDialogKeyDown(env, "settings", "Tab");
+    assert(globalThis.document.activeElement === env.elements["invert-y-input"],
+      "Tab did not move focus to Invert Y");
+    fireDialogKeyDown(env, "settings", "Tab");
+    assert(globalThis.document.activeElement === env.elements["fov-input"],
+      "Tab did not move focus to FOV");
+    fireDialogKeyDown(env, "settings", "Tab");
+    assert(globalThis.document.activeElement === env.elements["sound-input"],
+      "Tab did not move focus to Sound");
+    fireDialogKeyDown(env, "settings", "Tab");
+    assert(globalThis.document.activeElement === env.elements["volume-input"],
+      "Tab did not move focus to Volume");
+    fireDialogKeyDown(env, "settings", "Tab");
+    assert(globalThis.document.activeElement === done, "Tab did not move focus to Done");
+    // Tab from the last control wraps back to the first
+    fireDialogKeyDown(env, "settings", "Tab");
+    assert(globalThis.document.activeElement === first,
+      "Tab did not wrap focus from Done back to the sensitivity input");
+    // Shift+Tab from the first control wraps to the last
+    const shiftBack = fireDialogKeyDown(env, "settings", "Tab", { shiftKey: true });
+    assert(shiftBack.prevented, "Shift+Tab on the first control was not prevented");
+    assert(globalThis.document.activeElement === done,
+      "Shift+Tab did not wrap focus from the sensitivity input back to Done");
+    // focus escaped the dialog (e.g. a click landed outside) — Tab must pull it back in
+    env.elements["settings-btn"].focus();
+    const { prevented } = fireDialogKeyDown(env, "settings", "Tab");
+    assert(prevented, "Tab with focus outside the dialog was not prevented");
+    assert(globalThis.document.activeElement === first,
+      "Tab did not pull focus back into the dialog");
+  }],
+  ["Help dialog traps Tab focus inside it — steps, wraps and pulls escaped focus back", async () => {
+    const env = installGlobals();
+    await importMain();
+    env.elements["help-btn"]._listeners.click();
+    const link = env.elements["help-credit-link"];
+    const back = env.elements["help-done-btn"];
+    assert(globalThis.document.activeElement === link,
+      "the credits link (first control) was not focused when Help opened");
+    // non-Tab keys pass through untouched
+    const nonTab = fireDialogKeyDown(env, "help", "ArrowRight");
+    assert(!nonTab.prevented, "a non-Tab key was intercepted by the trap");
+    assert(globalThis.document.activeElement === link, "focus moved on a non-Tab key");
+    // Tab steps to Back, then wraps back to the link
+    fireDialogKeyDown(env, "help", "Tab");
+    assert(globalThis.document.activeElement === back, "Tab did not move focus to Back");
+    fireDialogKeyDown(env, "help", "Tab");
+    assert(globalThis.document.activeElement === link,
+      "Tab did not wrap focus from Back back to the credits link");
+    // Shift+Tab from the first control wraps to the last
+    fireDialogKeyDown(env, "help", "Tab", { shiftKey: true });
+    assert(globalThis.document.activeElement === back,
+      "Shift+Tab did not wrap focus from the credits link back to Back");
+    // focus escaped the dialog (e.g. a click landed outside) — Tab must pull it back in
+    env.elements["help-btn"].focus();
+    const { prevented } = fireDialogKeyDown(env, "help", "Tab");
+    assert(prevented, "Tab with focus outside the dialog was not prevented");
+    assert(globalThis.document.activeElement === link,
+      "Tab did not pull focus back into the dialog");
   }],
   ["changing the field of view applies it to the camera live", async () => {
     const env = installGlobals();
