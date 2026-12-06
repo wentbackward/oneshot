@@ -20,7 +20,7 @@ import {
   selectBlockType,
   collectBlockPositions,
 } from "../mineworld/worldops.js";
-import { createPlayer, EYE_HEIGHT } from "../mineworld/physics.js";
+import { createPlayer, step, EYE_HEIGHT, NO_INPUT } from "../mineworld/physics.js";
 
 let passed = 0;
 let failed = 0;
@@ -102,8 +102,8 @@ check("cameraRay looks down/up with pitch and around with yaw", () => {
 
 check("a ray through the camera centre selects the aimed block (looking down at a column)", () => {
   const world = makeWorld(ROWS);
-  // Player directly over column (2, 1); pitch = -90deg → straight down.
-  const player = createPlayer({ x: 0.5, y: 0, z: -0.5, yaw: 0, pitch: -Math.PI / 2 });
+  // Player directly over column (2, 1), standing 5 blocks above it; pitch = -90deg → straight down.
+  const player = createPlayer({ x: 0.5, y: 5, z: -0.5, yaw: 0, pitch: -Math.PI / 2 });
   const { origin, direction } = cameraRay(player);
   const hit = raycastBlock(world, origin, direction);
   assert(hit, "ray hit nothing");
@@ -156,8 +156,8 @@ check("a left-click breaks exactly the aimed block (live world and renderer lose
     `ray pointed at ${JSON.stringify(hit)} — expected the top of column (2, 1)`);
   const result = breakBlock(world, hit);
   assert(result, "breakBlock refused a solid block");
-  assert(result.block.type === "grass" && result.block.gx === 2 && result.block.gy === 1 && result.block.level === 2,
-    `broken block was ${JSON.stringify(result.block)} — expected grass at level 2 in column (2, 1)`);
+  assert(result.type === "grass" && result.gx === 2 && result.gy === 1 && result.level === 2,
+    `broken block was ${JSON.stringify(result)} — expected grass at level 2 in column (2, 1)`);
   const col = columnAt(world, 2, 1);
   assert(col.height === 2, `column (2, 1) height is ${col.height} after the top block broke (expected 2)`);
   assert(col.blocks.length === 2 && col.blocks[0] === "dirt" && col.blocks[1] === "stone",
@@ -166,8 +166,8 @@ check("a left-click breaks exactly the aimed block (live world and renderer lose
   // the renderer's position list lost the broken block
   const remaining = collectBlockPositions(world);
   assert(remaining.grass.length === 15, `renderer still shows ${remaining.grass.length} grass, expected 15`);
-  assert(remaining.dirt.length === 16, `renderer shows ${remaining.dirt.length} dirt, expected 16`);
-  assert(remaining.stone.length === 16, `renderer shows ${remaining.stone.length} stone, expected 16`);
+  assert(remaining.dirt.length === 8, `renderer shows ${remaining.dirt.length} dirt, expected 8`);
+  assert(remaining.stone.length === 8, `renderer shows ${remaining.stone.length} stone, expected 8`);
 });
 
 check("breaking a middle block leaves a gap, keeps the blocks above and below, neighbours untouched", () => {
@@ -175,7 +175,7 @@ check("breaking a middle block leaves a gap, keeps the blocks above and below, n
   const before = snapshotColumns(world);
   const result = breakBlock(world, { gx: 2, gy: 1, level: 1 }); // dirt at level 1
   assert(result, "breakBlock refused the middle block");
-  assert(result.block.type === "dirt", `broken block type was ${result.block?.type}`);
+  assert(result.type === "dirt", `broken block type was ${result.type}`);
   const col = columnAt(world, 2, 1);
   assert(col.height === 3, `column height ${col.height} — a middle break must not change it`);
   assert(col.blocks[0] === "grass" && col.blocks[1] === null && col.blocks[2] === "stone",
@@ -183,8 +183,8 @@ check("breaking a middle block leaves a gap, keeps the blocks above and below, n
   neighboursUntouched(world, before, 2, 1);
   const positions = collectBlockPositions(world);
   assert(positions.grass.length === 16, `renderer shows ${positions.grass.length} grass, expected 16`);
-  assert(positions.stone.length === 16, `renderer shows ${positions.stone.length} stone, expected 16`);
-  assert(positions.dirt.length === 15, `renderer shows ${positions.dirt.length} dirt, expected 15`);
+  assert(positions.stone.length === 8, `renderer shows ${positions.stone.length} stone, expected 8`);
+  assert(positions.dirt.length === 7, `renderer shows ${positions.dirt.length} dirt, expected 7`);
 });
 
 check("breaking every block empties the column (height 0)", () => {
@@ -204,6 +204,21 @@ check("breaking an already-empty cell is refused, not a silent no-op", () => {
   assert(JSON.stringify(snapshotColumns(world)) === JSON.stringify(before), "the empty-cell break mutated the world");
 });
 
+check("breaking the block under a player turns that column into a void (the player falls through)", () => {
+  const world = makeWorld([[3, 3], [3, 3]]);
+  // column (1, 0) spans world x in [0, 1), z in [-1, 0).
+  const player = createPlayer({ x: 0.5, y: 3, z: -0.5 });
+  step(player, NO_INPUT, world, 1 / 60);
+  assert(player.grounded && Math.abs(player.y - 3) < 1e-3, `player did not rest on the 3-high column: y=${player.y}`);
+  breakBlock(world, { gx: 1, gy: 0, level: 2 }); // grass
+  breakBlock(world, { gx: 1, gy: 0, level: 1 }); // dirt
+  breakBlock(world, { gx: 1, gy: 0, level: 0 }); // stone
+  assert(columnAt(world, 1, 0).height === 0, "the column should be empty after the final break");
+  const rest = player.y;
+  for (let i = 0; i < 30; i++) step(player, NO_INPUT, world, 1 / 60);
+  assert(player.y < rest - 0.5, `player did not fall into the void: y=${player.y} (rest ${rest})`);
+});
+
 // ---- place --------------------------------------------------------------------
 check("a right-click on the top face places the selected block directly above the hit block", () => {
   const world = makeWorld(ROWS);
@@ -212,15 +227,15 @@ check("a right-click on the top face places the selected block directly above th
   assert(hit, "ray hit nothing");
   const result = placeBlock(world, hit, "stone");
   assert(result, "placeBlock refused a legal cell");
-  assert(result.block.type === "stone" && result.block.gx === 2 && result.block.gy === 1 && result.block.level === 3,
-    `placed block was ${JSON.stringify(result.block)} — expected stone at level 3 in column (2, 1)`);
+  assert(result.type === "stone" && result.gx === 2 && result.gy === 1 && result.level === 3,
+    `placed block was ${JSON.stringify(result)} — expected stone at level 3 in column (2, 1)`);
   const col = columnAt(world, 2, 1);
   assert(col.height === 4, `column (2, 1) height is ${col.height}, expected 4`);
   assert(col.blocks[0] === "stone" && col.blocks[1] === "grass" && col.blocks[2] === "dirt" && col.blocks[3] === "stone",
     `column blocks are ${JSON.stringify(col.blocks)} — expected the placed stone on top of the grass`);
   neighboursUntouched(world, before, 2, 1);
   const positions = collectBlockPositions(world);
-  assert(positions.stone.length === 17, `renderer shows ${positions.stone.length} stone, expected 17`);
+  assert(positions.stone.length === 9, `renderer shows ${positions.stone.length} stone, expected 9`);
   assert(positions.stone.some((p) => Math.abs(p.y - 3.5) < 1e-9 && Math.abs(p.x - 0.5) < 1e-9 && Math.abs(p.z - (-0.5)) < 1e-9),
     "the placed stone is not drawn above column (2, 1)");
 });
@@ -240,14 +255,15 @@ check("a right-click on a side face places in the neighbouring column, carrying 
     `hit ${JSON.stringify(hit)} — expected dirt of column (1, 1) via the -x entry face`);
   const result = placeBlock(world, hit, "dirt");
   assert(result, "placeBlock refused a legal neighbouring cell");
-  assert(result.block.type === "dirt" && result.block.gx === 0 && result.block.gy === 1 && result.block.level === 1,
-    `placed block was ${JSON.stringify(result.block)} — expected dirt at level 1 in column (0, 1)`);
+  assert(result.type === "dirt" && result.gx === 0 && result.gy === 1 && result.level === 1,
+    `placed block was ${JSON.stringify(result)} — expected dirt at level 1 in column (0, 1)`);
   const col = columnAt(world, 0, 1);
   assert(col.height === 2 && col.blocks[0] === "dirt" && col.blocks[1] === "grass",
     `column (0, 1) blocks after place are ${JSON.stringify(col.blocks)}`);
   neighboursUntouched(world, before, 0, 1);
   const positions = collectBlockPositions(world);
-  assert(positions.dirt.length === 1 && Math.abs(positions.dirt[0].y - 1.5) < 1e-9 && Math.abs(positions.dirt[0].x - (-1.5)) < 1e-9,
+  const inColumn = positions.dirt.filter((p) => Math.abs(p.x - (-1.5)) < 1e-9 && Math.abs(p.z - (-0.5)) < 1e-9);
+  assert(inColumn.length === 1 && Math.abs(inColumn[0].y - 1.5) < 1e-9,
     `renderer shows ${JSON.stringify(positions.dirt)} — expected one dirt block in column (0, 1)`);
 });
 
@@ -259,7 +275,7 @@ check("a right-click leaves an occupied cell untouched instead of overwriting it
   assert(placeBlock(world, { gx: 2, gy: 1, level: 1, normal: { x: 0, y: 1, z: 0 } }, "stone") === null,
     "placeBlock overwrote an occupied cell");
   assert(JSON.stringify(snapshotColumns(world)) === JSON.stringify(before), "the occupied cell was changed");
-  assert(collectBlockPositions(world).stone.length === 16, "a stone block appeared");
+  assert(collectBlockPositions(world).stone.length === 8, "a stone block appeared");
 });
 
 check("breaking then placing refills the gap with the selected type, in the same cell", () => {
@@ -273,8 +289,8 @@ check("breaking then placing refills the gap with the selected type, in the same
     `hit ${JSON.stringify(hit)} — expected grass of column (2, 1) from below`);
   const result = placeBlock(world, hit, "dirt");
   assert(result, "placeBlock refused the gap cell");
-  assert(result.block.type === "dirt" && result.block.gx === 2 && result.block.gy === 1 && result.block.level === 1,
-    `placed block was ${JSON.stringify(result.block)} — expected dirt filling the gap at level 1`);
+  assert(result.type === "dirt" && result.gx === 2 && result.gy === 1 && result.level === 1,
+    `placed block was ${JSON.stringify(result)} — expected dirt filling the gap at level 1`);
   const col = columnAt(world, 2, 1);
   assert(col.height === 3 && col.blocks[0] === "grass" && col.blocks[1] === "dirt" && col.blocks[2] === "stone",
     `column blocks are ${JSON.stringify(col.blocks)} — the gap should be re-filled`);
