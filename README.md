@@ -69,16 +69,32 @@ the old sandbox. The display name can stay the same.
    scripts/use-model.sh gemma4-12b-r2
    scripts/remove-model.sh gemma4-12b
    git push
+   scripts/fresh-run.sh            # dry run: shows what it will clear
+   scripts/fresh-run.sh --apply
    ```
 
 3. Start a new loop session and name the PRD again.
 
-Why a new slug: the loop only picks up open tickets labelled
-`model:<active slug>`, so the old run's tickets can never mislead the new
-run; nothing needs to be marked void. `remove-model.sh` refuses to remove
-the active model, so `ACTIVE_MODEL` never names a deleted folder. The old
-run stays in git history. To keep it on the site for comparison, skip the
-`remove-model.sh` step.
+`remove-model.sh` refuses to remove the active model, so `ACTIVE_MODEL`
+never names a deleted folder. The old run stays in git history. To keep it
+on the site for comparison, skip the `remove-model.sh` step.
+
+### Before every new loop session: `scripts/fresh-run.sh`
+
+The loop works on **every open ticket** and reads its old reports and wake
+messages, whatever model they came from. A run you stopped half-way leaves
+these behind, and the next session spends its time on them.
+`scripts/fresh-run.sh --apply` clears them:
+
+- it closes each open ticket that is not labelled `model:<active slug>`
+  ("not planned", with a comment);
+- it removes the loop's worktrees and branches of tickets that are no
+  longer open (a worktree with uncommitted changes is kept and reported);
+- it moves old loop reports and wake messages to
+  `~/.multipi/oneshot/archive/<time>/`.
+
+Without `--apply` it only lists what it would do. It refuses to run while a
+loop session is running.
 
 ### One model at a time per repo
 
