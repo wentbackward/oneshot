@@ -9,6 +9,7 @@
 //   - a horizontal push into a solid block stops the player without penetrating;
 //   - gravity is applied every tick;
 //   - walking forward walks along the yawed heading (two different yaws);
+//   - walking sideways walks along the right heading (two different yaws);
 //   - Space in mid-air does not lift the player (no double-jump);
 //   - a player straddling two columns rests on the higher column.
 //
@@ -121,6 +122,34 @@ check("walking forward walks along the yawed heading", () => {
   for (let i = 0; i < 20; i++) step(p2, { forward: true }, world, TICK);
   assert(p2.x < 0, `player should walk toward -x: x=${p2.x}`);
   assert(Math.abs(p2.z) < 1e-3, `player drifted in z: ${p2.z}`);
+});
+
+check("walking sideways walks along the right heading (per-yaw A/D)", () => {
+  // Right vector rx = cos(yaw), rz = -sin(yaw). A sign error there would ship
+  // silently (the wrong-way strafe is only visible in the browser).
+  const world = makeWorld([[5, 5, 5, 5], [5, 5, 5, 5], [5, 5, 5, 5], [5, 5, 5, 5]]); // half = 2
+  // yaw = 0: right vector is +x — D walks +x, A walks -x
+  const d = createPlayer({ x: 0, y: 5, z: 0, yaw: 0 });
+  step(d, NO_INPUT, world, TICK);
+  for (let i = 0; i < 20; i++) step(d, { right: true }, world, TICK);
+  assert(d.x > 0, `D at yaw=0 should walk toward +x: x=${d.x}`);
+  assert(Math.abs(d.z) < 1e-3, `player drifted in z: ${d.z}`);
+  const a = createPlayer({ x: 0, y: 5, z: 0, yaw: 0 });
+  step(a, NO_INPUT, world, TICK);
+  for (let i = 0; i < 20; i++) step(a, { left: true }, world, TICK);
+  assert(a.x < 0, `A at yaw=0 should walk toward -x: x=${a.x}`);
+  assert(Math.abs(a.z) < 1e-3, `player drifted in z: ${a.z}`);
+  // yaw = π/2: right vector is -z — D walks -z, A walks +z
+  const d2 = createPlayer({ x: 0, y: 5, z: 0, yaw: Math.PI / 2 });
+  step(d2, NO_INPUT, world, TICK);
+  for (let i = 0; i < 20; i++) step(d2, { right: true }, world, TICK);
+  assert(d2.z < 0, `D at yaw=π/2 should walk toward -z: z=${d2.z}`);
+  assert(Math.abs(d2.x) < 1e-3, `player drifted in x: ${d2.x}`);
+  const a2 = createPlayer({ x: 0, y: 5, z: 0, yaw: Math.PI / 2 });
+  step(a2, NO_INPUT, world, TICK);
+  for (let i = 0; i < 20; i++) step(a2, { left: true }, world, TICK);
+  assert(a2.z > 0, `A at yaw=π/2 should walk toward +z: z=${a2.z}`);
+  assert(Math.abs(a2.x) < 1e-3, `player drifted in x: ${a2.x}`);
 });
 
 check("Space in mid-air does not lift the player (no double-jump)", () => {
