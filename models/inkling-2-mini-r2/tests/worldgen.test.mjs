@@ -8,7 +8,7 @@
 //   - for every column: grass at the top, dirt directly beneath the grass,
 //     stone at the bottom, and no gaps.
 // Run: node tests/worldgen.test.mjs
-import { generateWorld } from "../mineworld/worldgen.js";
+import { generateWorld, freshSeed } from "../mineworld/worldgen.js";
 
 let passed = 0;
 let failed = 0;
@@ -62,6 +62,30 @@ check("every column: grass at the top, dirt beneath it, stone at the bottom, no 
     // (every block present, which the length check above already guarantees for a flat array)
     assert(col.height >= 3, `column (${col.x}, ${col.y}): height ${col.height} is too short for grass + dirt + stone`);
   }
+});
+
+
+check("freshSeed() (New world): two creations yield different worlds", () => {
+  // A deterministic stub rng gives each call a distinct value, so the two
+  // fresh seeds the app would mint differ by construction.
+  let call = 0;
+  const stubRng = () => (call += 1) / 1_000_000_000;
+  const seedA = freshSeed(stubRng);
+  const seedB = freshSeed(stubRng);
+  assert(seedA !== seedB, `two New world seeds were identical: ${seedA}`);
+  const worldA = generateWorld(seedA);
+  const worldB = generateWorld(seedB);
+  assert(JSON.stringify(worldA) !== JSON.stringify(worldB),
+    "the two New world worlds are identical");
+});
+
+check("freshSeed(): the same seed always yields an identical world", () => {
+  let call = 0;
+  const stubRng = () => (call += 1) / 1_000_000_000;
+  const seed = freshSeed(stubRng);
+  const a = generateWorld(seed);
+  const b = generateWorld(seed);
+  assert(JSON.stringify(a) === JSON.stringify(b), "the same seed produced different worlds");
 });
 
 
