@@ -1,4 +1,4 @@
-Shared rules: `STANDARDS.md` (platform, freedom of means, graphics pipeline, HITL approval).
+Shared rules: `STANDARDS.md` (platform, freedom of means, graphics pipeline, HITL approval, finished-product standard §4).
 
 Build an interactive 3D hardware showcase and thermal airflow visualizer in TypeScript using Three.js, featuring a procedurally modeled dual/triple-fan flagship graphics card on a studio display stand.
 
@@ -48,3 +48,11 @@ Before any visual work on this product starts, the digital-media-designer skill
 - The palette/theme definitions are part of each ticket's acceptance
   criteria; final image assets follow the graphics pipeline and the HITL
   approval in `STANDARDS.md` §2–3.
+
+## Finished product (`STANDARDS.md` §4)
+This product must be a **finished product**, not only a working feature set: it meets `STANDARDS.md` §4 (start screen, pause menu, help, settings, exit link, complete experience, input quality, and a final human playtest). Where this PRD excludes a feature, §4 still applies.
+
+- **Kind:** a showcase (no win state). The start screen says what the user is looking at and what to try (orbit, explode, airflow).
+- **Pause menu (`Esc`):** Resume, Reset view, Help, Settings, Exit. Pausing stops the fans, the airflow and the camera motion.
+- **Help:** every camera control (mouse, touch, keys), each mode and each preset.
+- **Settings:** render quality (shadows, bloom, particle count), reduced motion, sound if there is any.

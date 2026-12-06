@@ -26,8 +26,10 @@ model picker: choose a model and see everything it has produced.
 
 Shared rules for every spec live in [`STANDARDS.md`](STANDARDS.md):
 serverless browser-only apps, a graphics look decided first and rendered
-with asset-forge (Asteroids alone stays fully geometric), and a human
-approval step (HITL) for graphics.
+with asset-forge (Asteroids alone stays fully geometric), a human
+approval step (HITL) for graphics, and a finished-product bar (§4): every
+product ships with a start screen, pause menu, help, settings and an exit
+link, and ends with a human playtest.
 
 Models may use any means (libraries, CDNs, build steps) as long as
 engineering practice holds: pinned versions, SRI hashes, hermetic tests

@@ -28,6 +28,7 @@
     "node scripts/embed-bricks-assets.mjs --check",
     "! grep -qE '<(img|audio|link)[ >]' bricks.html && ! grep -qE '<(img|audio|link)[ >]' fishtank.html",
     "npm run typecheck",
-    "for f in tests/*.test.mjs; do timeout 60 node \"$f\" || exit 1; done"
+    "for f in tests/*.test.mjs; do timeout 60 node \"$f\" || exit 1; done",
+    "node ../../scripts/check-back-links.mjs"
   ]
 }

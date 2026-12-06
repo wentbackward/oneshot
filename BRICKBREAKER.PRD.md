@@ -1,6 +1,6 @@
 Product Requirement Document (PRD): Brick Breaker
 
-Shared rules: `STANDARDS.md` (platform, freedom of means, graphics pipeline, HITL approval).
+Shared rules: `STANDARDS.md` (platform, freedom of means, graphics pipeline, HITL approval, finished-product standard §4).
 
 
 1. Product Overview
@@ -93,3 +93,12 @@ Follow the graphics pipeline in STANDARDS.md §2 and the HITL approval in §3:
 • Three selectable themes — Classic, Neon and Minimal — each with its own palette and its own asset set rendered by asset-forge: background, paddle, ball and ball trail, brick skins per tier, debris, and capsule icons. The choice persists.
 • Gameplay pieces pop, backgrounds recede. Animation direction for everything that moves (ball trail, brick wear and break debris, capsule fall, paddle expand).
 • The human approves the look and the final assets before adoption.
+
+## Finished product (`STANDARDS.md` §4)
+This product must be a **finished product**, not only a working feature set: it meets `STANDARDS.md` §4 (start screen, pause menu, help, settings, exit link, complete experience, input quality, and a final human playtest). Where this PRD excludes a feature, §4 still applies.
+
+- **Kind:** a game. It already has start, pause and Game Over overlays and the settings on the start screen; add the rest of §4.1.
+- **Pause menu (`Esc` or `P`):** Resume, Restart run, Help, Settings, Exit. Settings changed during a run apply to the next run, as section 4 says.
+- **Help:** the controls per input (keyboard, mouse, touch), the three modes, every power-up with its icon, and the scoring rules.
+- **Win screen:** after the last level of an arena, with the final score and the leaderboard.
+- The start screen and the pause menu link back to the hub (§4.1 item 5).

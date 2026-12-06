@@ -39,4 +39,9 @@ for all sandboxes; this file holds the rules for this sandbox only.
   recorded. The gate runs `../../scripts/check-external-refs.mjs`.
 - Each product links back to `index.html` (this sandbox's hub), if you
   build one.
+- Every product is a finished MVP (`../../STANDARDS.md` §4): start
+  screen, pause menu, help, settings, an exit link back to the site, a
+  complete experience and a final human playtest ticket. Plan the shell
+  ticket with the feature tickets. The gate runs
+  `../../scripts/check-back-links.mjs`.
 - Keep the 60 fps target: no allocation churn in hot paths.

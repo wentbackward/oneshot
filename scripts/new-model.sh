@@ -38,6 +38,7 @@ cat > "$dir/checks.json" <<'JSON'
   "checks": [
     "for f in *.html; do [ -e \"$f\" ] || continue; head -c 15 \"$f\" | grep -qi '<!doctype html>' || { echo \"$f: no doctype\"; exit 1; }; done",
     "node ../../scripts/check-external-refs.mjs",
+    "node ../../scripts/check-back-links.mjs",
     "for f in tests/*.test.mjs; do [ -e \"$f\" ] || continue; timeout 60 node \"$f\" || exit 1; done"
   ]
 }

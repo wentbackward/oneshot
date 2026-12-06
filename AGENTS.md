@@ -20,8 +20,11 @@ so the results can be compared side by side (see `README.md`).
   `STANDARDS.md` and the reference data in `game-data/` are shared,
   read-only inputs. Read `STANDARDS.md` before any product work: it sets the
   platform (serverless, browser-only app — one file or many), the graphics
-  pipeline (decide type and palette, render with asset-forge) and the HITL
-  step where a human selects and approves graphics.
+  pipeline (decide type and palette, render with asset-forge), the HITL
+  step where a human selects and approves graphics, and **§4: every product
+  is a finished MVP** (start screen, pause menu, help, settings, exit link,
+  a complete experience, a shell ticket and a final human playtest). The
+  PRD's acceptance criteria are the minimum, not the finish line.
 - Per-sandbox paths: the decision log is `models/<slug>/docs/DECISIONS.md`,
   tests are `models/<slug>/tests/*.test.mjs`, the gate is
   `models/<slug>/checks.json`. Any build tooling (`package.json`, `src/`,
@@ -55,8 +58,9 @@ engineering practice:
 - The rest of good practice still applies: tests first, readable code,
   named constants, the 60 fps budget, the sandbox gate green.
 
-`scripts/check-external-refs.mjs` enforces the first two rules; new
-sandboxes run it in their `checks.json`.
+`scripts/check-external-refs.mjs` enforces the first two rules, and
+`scripts/check-back-links.mjs` enforces the exit link (`STANDARDS.md` §4.1);
+new sandboxes run both in their `checks.json`.
 
 ## Root (factory + showcase — not model work)
 
