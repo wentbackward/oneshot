@@ -52,6 +52,7 @@ const pauseHelpBtn = document.getElementById("pause-help-btn");
 const pauseSettingsBtn = document.getElementById("pause-settings-btn");
 const helpEl = document.getElementById("help");
 const helpDoneBtn = document.getElementById("help-done-btn");
+const helpCreditLink = document.getElementById("help-credit-link");
 const settingsEl = document.getElementById("settings");
 const settingsDoneBtn = document.getElementById("settings-done-btn");
 const sensInput = document.getElementById("sens-input");
@@ -81,7 +82,7 @@ let settings = loadSettings(getStorage());
 let activeScreen = null;        // "help" | "settings" | null
 let screenReturnEl = null;      // the button that opened the screen
 let screenUnderlying = null;    // the screen that sits underneath the dialog
-let screenUnderlyingAria = null; // its aria-hidden value before the screen opened
+let screenUnderlyingAria = null; // its aria-hidden value before the screen opened (null when absent)
 
 let renderer = null;
 let scene = null;
@@ -440,7 +441,7 @@ function openScreen(name, opener, underlying) {
   activeScreen = name;
   screenReturnEl = opener ?? null;
   screenUnderlying = underlying ?? null;
-  screenUnderlyingAria = screenUnderlying ? screenUnderlying.getAttribute("aria-hidden") : null;
+  screenUnderlyingAria = screenUnderlying ? (screenUnderlying.getAttribute("aria-hidden") ?? null) : null;
   if (screenUnderlying) {
     screenUnderlying.inert = true;
     screenUnderlying.setAttribute("aria-hidden", "true");
@@ -448,8 +449,10 @@ function openScreen(name, opener, underlying) {
   if (name === "settings") syncSettingsUI();
   el.classList.add("active");
   el.setAttribute("aria-hidden", "false");
-  // Focus the first control so the keyboard user never has to hunt for it.
-  const focusTarget = name === "settings" ? sensInput : helpDoneBtn;
+  // Focus the first focusable control in the dialog — the credits link for
+  // Help, the sensitivity slider for Settings — so the keyboard user never
+  // has to hunt for it. (Focusing Back / Done, the last control, is the odd choice.)
+  const focusTarget = name === "settings" ? sensInput : helpCreditLink;
   if (focusTarget && typeof focusTarget.focus === "function") focusTarget.focus();
 }
 
@@ -460,7 +463,14 @@ function closeScreen() {
   el.setAttribute("aria-hidden", "true");
   if (screenUnderlying) {
     screenUnderlying.inert = false;
-    screenUnderlying.setAttribute("aria-hidden", screenUnderlyingAria ?? "false");
+    // Restore the underlying screen to its original markup: if it was opened
+    // with no aria-hidden attribute (the start screen), remove the one the
+    // open set rather than leaving a cosmetic aria-hidden="false" behind.
+    if (screenUnderlyingAria == null) {
+      if (typeof screenUnderlying.removeAttribute === "function") screenUnderlying.removeAttribute("aria-hidden");
+    } else {
+      screenUnderlying.setAttribute("aria-hidden", screenUnderlyingAria);
+    }
   }
   const returnEl = screenReturnEl;
   activeScreen = null;
@@ -606,10 +616,9 @@ pauseHelpBtn?.addEventListener("click", () => openScreen("help", pauseHelpBtn, p
 pauseSettingsBtn?.addEventListener("click", () => openScreen("settings", pauseSettingsBtn, pauseEl));
 helpDoneBtn?.addEventListener("click", closeScreen);
 settingsDoneBtn?.addEventListener("click", closeScreen);
-// The settings inputs are the one place the UI writes live settings: change or
-// input both apply (change fires on blur for ranges, input while dragging).
+// The settings inputs are the one place the UI writes live settings. Input
+// fires on every change (drag, toggle, typing) — once per interaction.
 for (const el of [sensInput, invertYInput, fovInput, soundInput, volumeInput].filter(Boolean)) {
-  el.addEventListener("change", applySettingsFromUI);
   el.addEventListener("input", applySettingsFromUI);
 }
 
