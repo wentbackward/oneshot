@@ -1,0 +1,69 @@
+#!/usr/bin/env node
+// tests/worldgen.test.mjs — seeded world generation, hermetic (node only, no I/O, no network).
+//
+// Covers the acceptance criteria for "Boot the sandbox to the start screen":
+//   - a seeded world-gen module returns an identical world for the same seed;
+//   - different seeds return different worlds;
+//   - a grid with at least 2 distinct column heights (hilly);
+//   - for every column: grass at the top, dirt directly beneath the grass,
+//     stone at the bottom, and no gaps.
+// Run: node tests/worldgen.test.mjs
+import { generateWorld } from "../mineworld/worldgen.js";
+
+let passed = 0;
+let failed = 0;
+function check(name, fn) {
+  try {
+    fn();
+    passed += 1;
+    console.log(`ok   - ${name}`);
+  } catch (err) {
+    failed += 1;
+    console.error(`FAIL - ${name}\n       ${err.message}`);
+  }
+}
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg);
+}
+
+const SEED = 1234;
+
+check("same seed returns an identical world", () => {
+  const a = generateWorld(SEED);
+  const b = generateWorld(SEED);
+  assert(JSON.stringify(a) === JSON.stringify(b), "the two worlds differ");
+});
+
+check("different seeds return different worlds", () => {
+  const a = generateWorld(SEED);
+  const b = generateWorld(SEED + 1);
+  assert(JSON.stringify(a) !== JSON.stringify(b), "the two worlds are identical");
+});
+
+check("world has at least 2 distinct column heights (hilly)", () => {
+  const world = generateWorld(SEED);
+  const distinct = new Set(world.columns.map((c) => c.height));
+  assert(distinct.size >= 2, `only ${distinct.size} distinct height(s): ${[...distinct].join(", ")}`);
+});
+
+check("every column: grass at the top, dirt beneath it, stone at the bottom, no gaps", () => {
+  const world = generateWorld(SEED);
+  assert(world.columns.length === world.width * world.depth, "column count does not fill the grid");
+  for (const col of world.columns) {
+    assert(Array.isArray(col.blocks), `column (${col.x}, ${col.y}) has no blocks array`);
+    assert(col.blocks.length === col.height, `column (${col.x}, ${col.y}): block count ${col.blocks.length} != height ${col.height}`);
+    assert(col.blocks.every((b) => b === "grass" || b === "dirt" || b === "stone"),
+      `column (${col.x}, ${col.y}): unknown block type ${[...col.blocks].filter((b) => b !== "grass" && b !== "dirt" && b !== "stone").join(", ")}`);
+    assert(col.blocks[0] === "grass", `column (${col.x}, ${col.y}): top block is ${col.blocks[0]}, not grass`);
+    assert(col.blocks[1] === "dirt", `column (${col.x}, ${col.y}): block beneath grass is ${col.blocks[1]}, not dirt`);
+    assert(col.blocks.at(-1) === "stone", `column (${col.x}, ${col.y}): bottom block is ${col.blocks.at(-1)}, not stone`);
+    assert(!col.blocks.slice(1).includes("grass"), `column (${col.x}, ${col.y}): grass below the top layer`);
+    // no gaps: the stack is contiguous, top-to-bottom, with exactly one block per cell
+    // (every block present, which the length check above already guarantees for a flat array)
+    assert(col.height >= 3, `column (${col.x}, ${col.y}): height ${col.height} is too short for grass + dirt + stone`);
+  }
+});
+
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);
