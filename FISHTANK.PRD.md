@@ -1,6 +1,6 @@
 # Fish Tank — PRD
 
-Build a calm, living aquarium as a serverless, browser-only app in TypeScript on HTML5 Canvas: a scene you can leave running and simply watch. Fish swim the way real fish swim, everything respects gravity and buoyancy, and the user can gently interact. Shared rules: `STANDARDS.md` (platform, freedom of means, graphics pipeline, HITL approval).
+Build a calm, living aquarium as a serverless, browser-only app in TypeScript on HTML5 Canvas: a scene you can leave running and simply watch. Fish swim the way real fish swim, everything respects gravity and buoyancy, and the user can gently interact. Shared rules: `STANDARDS.md` (platform, freedom of means, graphics pipeline, HITL approval, finished-product standard §4).
 
 **The first test of this product is a human watching it for two minutes: it must feel peaceful and natural.** Every requirement below serves that.
 
@@ -65,3 +65,12 @@ Follow the graphics pipeline in STANDARDS.md §2 and the HITL approval in §3:
 - Render the backdrop, substrate tiles, caustics, fish bodies, plants, rocks and bubbles with asset-forge. The backdrop is a bare tank: no fish, no plants and no glass in it, because the game draws its own.
 - Fish **animation** stays procedural: textured fish bodies ride the articulated spine, and the undulation follows §2.
 - Animation direction for everything that moves: tail undulation, fin sculling, kelp sway, bubble wobble, caustic drift, food sinking.
+
+## Finished product (`STANDARDS.md` §4)
+This product must be a **finished product**, not only a working feature set: it meets `STANDARDS.md` §4 (start screen, pause menu, help, settings, exit link, complete experience, input quality, and a final human playtest). Where this PRD excludes a feature, §4 still applies.
+
+- **Kind:** a toy that is meant to be watched (no win state). It keeps running when the window loses focus, safely (§4.3), and the pause menu still pauses it.
+- **Start screen:** "Enter the tank", one line about the scene, and the hint "Click to drop food, tap the glass to startle the fish". After Start, the same hint shows briefly in the scene.
+- **Pause menu (`Esc`):** Resume, Reset tank (a new seeded layout), Help, Settings, Exit.
+- **Help:** each tool (drop food, tap glass), each species and how it behaves, the lighting cycle and the HUD.
+- **Settings:** sound (ambient water, if there is any), show/hide the HUD, the lighting-cycle speed, reduced motion.

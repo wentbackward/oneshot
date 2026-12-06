@@ -1,5 +1,5 @@
 ## Brief
-Create a complete, playable arcade action game as a serverless, browser-only app using HTML5, CSS, and JavaScript. Shared rules: `STANDARDS.md` (platform, freedom of means).
+Create a complete, playable arcade action game as a serverless, browser-only app using HTML5, CSS, and JavaScript. Shared rules: `STANDARDS.md` (platform, freedom of means, finished-product standard §4).
 
 ## Concept: "Asteroid Horizon" — a fast-paced 2D top-down space shooter where the player controls a ship that rotates, thrusts, shoots lasers, and dodges/destroys incoming waves of asteroids and enemy drones.
 
@@ -23,3 +23,13 @@ Create a complete, playable arcade action game as a serverless, browser-only app
 - Define, before visual work, a palette (named hex list) and a contrast plan: ship, lasers and hazards pop against a dark, calm background.
 - Animation direction for everything that moves: engine flame flicker, explosion particles, laser trails, invulnerability blink.
 - All of it is realised in vector code and procedural animation.
+
+## Finished product (`STANDARDS.md` §4)
+This product must be a **finished product**, not only a working feature set: it meets `STANDARDS.md` §4 (start screen, pause menu, help, settings, exit link, complete experience, input quality, and a final human playtest). Where this PRD excludes a feature, §4 still applies.
+
+- **Kind:** a game. It already has a start screen, waves, HP and Game Over; add the rest of §4.1.
+- **Pause menu (`Esc` or `P`):** Resume, Restart, Help, Settings, Exit. The game also pauses when the window loses focus.
+- **Help:** the controls (move, rotate, thrust, shoot, full screen, pause), the scoring table and the HP rule.
+- **Settings:** sound on/off and volume.
+- **Best score:** kept in browser storage and shown on the start and Game Over screens.
+- The start screen and the pause menu link back to the hub (§4.1 item 5). Geometric styling applies to the menus too.
