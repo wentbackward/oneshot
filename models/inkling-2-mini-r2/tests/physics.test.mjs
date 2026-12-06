@@ -217,6 +217,52 @@ check("jumping while pushing into a 2-block wall never penetrates it", () => {
   assert(player.x <= -0.25 + 1e-6, `player should stay at the face: x=${player.x}`);
 });
 
+check("a forward push toward a +z wall stops the player without penetrating (yaw=π)", () => {
+  // cell 0 (world z in [-1, 0)) height 5; cell 1 (world z in [0, 1)) height 7 — a 2-block wall on the +z side
+  const world = makeWorld([[5], [7]]);
+  const player = createPlayer({ x: 0, y: 5, z: -0.5, yaw: Math.PI }); // yaw=π faces +z
+  step(player, NO_INPUT, world, TICK);
+  assert(player.grounded, "player did not become grounded");
+  const z0 = player.z;
+  // push forward (toward the +z wall) for 120 ticks
+  for (let i = 0; i < 120; i++) {
+    step(player, { forward: true }, world, TICK);
+  }
+  assert(player.z > z0, `player did not move toward the wall: z=${player.z.toFixed(4)} (z0=${z0.toFixed(4)})`);
+  assert(player.z <= 0 - 0.25 + 1e-6, `player penetrated the +z wall: footprint edge at ${(player.z + 0.25).toFixed(4)} (cell 1 starts at z=0)`);
+  assert(player.y === 5, `player should rest on the 5-high column: y=${player.y}`);
+});
+
+check("walking up a 1-block step facing +z is possible (the player climbs, no jump)", () => {
+  // cell 0 (world z in [-1, 0)) height 5; cell 1 (world z in [0, 1)) height 6 — a 1-block ledge on the +z side
+  const world = makeWorld([[5], [6]]);
+  const player = createPlayer({ x: 0, y: 5, z: -0.5, yaw: Math.PI }); // yaw=π faces +z
+  step(player, NO_INPUT, world, TICK);
+  assert(player.grounded, "player did not become grounded");
+  // push forward, no jump — 15 ticks ≈ 1.0 block of travel, enough to step up and rest on the ledge
+  for (let i = 0; i < 15; i++) {
+    step(player, { forward: true }, world, TICK);
+  }
+  assert(player.y >= 6 - 1e-3, `player did not climb the 1-block +z step: y=${player.y}`);
+  assert(player.grounded, "player floated above the ledge instead of resting on it");
+});
+
+check("jumping while pushing toward a +z wall never penetrates it", () => {
+  // cell 0 (world z in [-1, 0)) height 5; cell 1 (world z in [0, 1)) height 7 — a 2-block wall on the +z side
+  const world = makeWorld([[5], [7]]);
+  const player = createPlayer({ x: 0, y: 5, z: -0.5, yaw: Math.PI }); // yaw=π faces +z
+  step(player, NO_INPUT, world, TICK);
+  assert(player.grounded, "player did not become grounded");
+  // push forward AND hold Space (jump every tick) for 120 ticks
+  for (let i = 0; i < 120; i++) {
+    step(player, { forward: true, jump: true }, world, TICK);
+    const footprintEdge = player.z + 0.25;
+    assert(footprintEdge <= 0 + 1e-6, `player penetrated the +z wall: footprint edge at ${footprintEdge.toFixed(4)} (cell 1 starts at z=0)`);
+  }
+  assert(Math.abs(player.y - 5) < 1e-3, `player did not stay on the 5-high column: y=${player.y}`);
+  assert(player.z <= 0 - 0.25 + 1e-6, `player should stay at the face: z=${player.z}`);
+});
+
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
