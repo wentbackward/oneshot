@@ -276,6 +276,38 @@ function updateHotbar() {
 // focus loss) freezes the world, releases the mouse and opens the menu.
 // Resume and New world close the menu and re-capture the mouse; Exit is a
 // static link out. F toggles fullscreen from anywhere.
+
+// ---- focus trap -----------------------------------------------------------
+// The pause overlay is an aria-modal dialog: Tab must stay inside .pause-menu, so
+// keyboard/screen-reader focus can never reach the hidden start screen or the body
+// behind the menu. The trap suppresses the browser's default focus move and steps
+// focus through the menu items by hand. Focus outside the menu (e.g. a click landed
+// elsewhere) is pulled back to the first item — where the menu opens focused anyway.
+function pauseFocusables() {
+  return Array.from(pauseEl.querySelectorAll(".menu-btn"));
+}
+
+function onPauseKeyDown(event) {
+  const isTab = event.key === "Tab" || event.code === "Tab";
+  if (!isTab) return;
+  const focusables = pauseFocusables();
+  if (focusables.length === 0) return;
+  const current = document.activeElement;
+  const idx = focusables.indexOf(current);
+  event.preventDefault();
+  if (idx === -1) {
+    focusables[0].focus();
+    return;
+  }
+  if (event.shiftKey) {
+    focusables[idx === 0 ? focusables.length - 1 : idx - 1].focus();
+  } else {
+    focusables[idx === focusables.length - 1 ? 0 : idx + 1].focus();
+  }
+}
+
+pauseEl.addEventListener("keydown", onPauseKeyDown);
+
 function openPauseMenu() {
   if (paused) return;
   paused = true;
