@@ -79,6 +79,25 @@ check("freshSeed() (New world): two creations yield different worlds", () => {
     "the two New world worlds are identical");
 });
 
+check("the New world action's exact call — freshSeed() with Math.random — differs from the boot world", () => {
+  // main.js calls freshSeed() with no argument, so Math.random is the only
+  // source it can draw from. Mint exactly that way (deterministic stub) and
+  // lock that the result differs from the boot world — the contract a
+  // DEFAULT_SEED regression would silently break.
+  let call = 0;
+  const realRandom = Math.random;
+  Math.random = () => (call += 1) / 1_000_000_000;
+  let seed;
+  try {
+    seed = freshSeed();
+  } finally {
+    Math.random = realRandom;
+  }
+  assert(seed !== SEED, `freshSeed() mints the boot seed ${seed} — the fixed default seed regressed into the New world action`);
+  assert(JSON.stringify(generateWorld(seed)) !== JSON.stringify(generateWorld(SEED)),
+    "the fresh world is identical to the boot world");
+});
+
 check("freshSeed(): the same seed always yields an identical world", () => {
   let call = 0;
   const stubRng = () => (call += 1) / 1_000_000_000;

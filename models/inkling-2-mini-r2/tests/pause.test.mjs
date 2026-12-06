@@ -6,7 +6,9 @@
 //   - Esc in the world opens the pause menu and releases the pointer lock
 //     (both via the Escape key and via the browser exiting the lock);
 //   - Resume closes the menu and re-captures the mouse;
-//   - New world closes the menu, re-captures the mouse and re-renders;
+//   - New world closes the menu, re-captures the mouse and re-renders a DIFFERENT
+//     world (fresh seed — the block-type counts of the new instanced meshes differ
+//     from boot's, a DEFAULT_SEED regression is caught here, not only by the smoke);
 //   - focus loss (window blur) opens the pause menu and freezes the world;
 //   - the world keeps rendering frozen behind the menu (physics does not advance);
 //   - F toggles fullscreen both ways;
@@ -345,6 +347,18 @@ function play(env) {
   env.elements["play-btn"]._listeners.click();
 }
 
+// Per-type block-count signature of the instanced meshes created in the slice
+// [from, to). One mesh per non-empty block type, keyed by the material's palette
+// color — reads the observable render, not the world data.
+function meshSummary(env, from, to = env.meshes.length) {
+  const sig = {};
+  for (const m of env.meshes.slice(from, to)) {
+    const color = m.material && m.material.opts ? m.material.opts.color : null;
+    sig[color] = (sig[color] || 0) + m.count;
+  }
+  return sig;
+}
+
 // ---- scenarios ---------------------------------------------------------------
 const scenarios = [
   ["Esc in the world opens the pause menu, releases the pointer lock and focuses Resume", async () => {
@@ -394,22 +408,37 @@ const scenarios = [
     assert(env.document.pointerLockElement === env.byId("scene"),
       "pointer lock was not re-captured after Resume");
   }],
-  ["New world closes the menu, re-captures the mouse and re-renders the world", async () => {
+  ["New world closes the menu, re-captures the mouse and re-renders a DIFFERENT world", async () => {
     const env = installGlobals();
     await importMain();
     play(env);
     env.runTicks(1);
     const meshesBefore = env.meshes.length;
     assert(meshesBefore > 0, "no instanced meshes were rendered at boot");
+    // The boot-time per-type block counts — the observation the New-world click
+    // must change. Reverting newWorld() to the fixed DEFAULT_SEED renders exactly
+    // this same signature, so this is the one assertion that catches that regression.
+    const bootSummary = meshSummary(env, 0, meshesBefore);
     env.document.pointerLockElement = env.byId("scene");
     fireKeyDown("Escape", env);
     assert(env.byId("pause").classList.contains("active"), "pause menu did not open");
-    env.elements["new-world-btn"]._listeners.click();
+    // Deterministic rng: the New-world action mints a known seed, so the fresh
+    // world differs from boot exactly as designed (not by chance).
+    const realRandom = Math.random;
+    Math.random = () => 0.5;
+    try {
+      env.elements["new-world-btn"]._listeners.click();
+    } finally {
+      Math.random = realRandom;
+    }
     assert(!env.byId("pause").classList.contains("active"), "pause menu stayed open after New world");
     assert(env.byId("scene").pointerLockCalls === 1,
       `canvas was not re-captured after New world (${env.byId("scene").pointerLockCalls} calls)`);
     assert(env.meshes.length > meshesBefore,
       "New world did not re-render (no new instanced meshes created)");
+    const newSummary = meshSummary(env, meshesBefore);
+    assert(JSON.stringify(newSummary) !== JSON.stringify(bootSummary),
+      `New world rendered the same world as boot (${JSON.stringify(newSummary)}) — the fresh-seed mint regressed to the fixed default seed`);
   }],
   ["focus loss opens the pause menu and freezes the world", async () => {
     const env = installGlobals();
