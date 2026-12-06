@@ -7,7 +7,7 @@ import { defineTool } from "@earendil-works/pi-coding-agent";
 import type { AgentToolResult, AgentToolUpdateCallback, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { loadConfig, resolvePaths, resolveState, repoSlugFromRemote, scenariosOn, type DevloopConfig, type Paths } from "./config.ts";
 import { TOOL_NAMES } from "./toolnames.ts";
-import { readState, updateState, pruneDead, reconcileState, runningCount, unseenTerminals, ackTerminals, readSeen, terminalTime, type DispatchEntry, type DispatchState } from "./state.ts";
+import { readState, updateState, pruneDead, reconcileState, runningCount, unseenTerminals, ackTerminals, readSeen, terminalTime, isFocusedEntry, type DispatchEntry, type DispatchState } from "./state.ts";
 import {
 	branchSlug,
 	worktreePath,
@@ -17,9 +17,11 @@ import {
 	assembleVerifierBrief,
 	assembleAnalystBrief,
 	assembleScenarioWriterBrief,
+	parseReviewVerdict,
 	parseScenarioLines,
 	scenarioLinesForTicket,
 	buildScenarioComment,
+	type OutstandingReview,
 } from "./brief.ts";
 import * as childreg from "./childreg.ts";
 import { spawnPi, parentModelArg, type ChildResult } from "./child.ts";
@@ -39,6 +41,7 @@ import {
 	readDriveState,
 	writeDriveState,
 	resetDriveState,
+	readLoopHolds,
 } from "./stopgate.ts";
 import { runGateTrain, type GateOutcome } from "./gate.ts";
 import { runMergeTrain, type MergeOutcome } from "./merge.ts";
@@ -125,6 +128,25 @@ async function runBounded<T>(name: string, toolCtx: { cwd: string }, fn: (ctx: T
 	const r = await withTimeout(() => runGuarded(toolCtx, fn, ctx), ms);
 	if (r.status === "ok") return r.value;
 	return { ...text(timeoutText(name, r.ms)), isError: true } as AgentToolResult<T>;
+}
+
+/**
+ * The stored review report of a ticket, when its verdict is outstanding (#172): the report
+ * exists and its last parsable VERDICT is anything but APPROVE (an absent or unparsable
+ * report keeps the review outstanding — fail-closed). Undefined for a fresh ticket or an
+ * APPROVE'd one, so the brief stays quiet.
+ */
+function storedOutstandingReview(ctx: ToolContext, ticket: number): OutstandingReview | undefined {
+	const p = reportFilePath(ctx, `review-${ticket}`);
+	let report: string;
+	try {
+		report = readFileSync(p, "utf8");
+	} catch {
+		return undefined; // no stored review for this ticket
+	}
+	const verdict = parseReviewVerdict(report);
+	if (verdict === "APPROVE") return undefined;
+	return { verdict, path: p };
 }
 
 export function noteFilePath(ctx: ToolContext, branch: string): string {
@@ -591,6 +613,9 @@ async function dispatchImpl(ctx: ToolContext, params: DispatchParams, signal: Ab
 	};
 	const idx = runningImplementers.length; // this child's port slice position
 	const reviewNote = latestComment(ctx.repoSlug, ticket);
+	// Review mission (#172): a stored review report whose verdict is outstanding (non-APPROVE,
+	// or no parsable verdict) states the mission in the brief — the fix round implements findings.
+	const outstandingReview = storedOutstandingReview(ctx, ticket);
 	const brief = assembleImplementerBrief({
 		ticket,
 		title: issue.title,
@@ -604,6 +629,7 @@ async function dispatchImpl(ctx: ToolContext, params: DispatchParams, signal: Ab
 		portRange: portRange(ctx.cfg.heavy, idx),
 		resumed: !!prev,
 		reviewNote,
+		outstandingReview,
 	});
 	persistEntry(ctx, key, entry);
 	const ac = spawnAndTrack(ctx, key, role, { task: brief, worktree, signal, onUpdate, parentModel });
@@ -760,6 +786,17 @@ function ensureWorktree(ctx: ToolContext, branch: string, worktree: string, fres
 // ---------------------------------------------------------------------------
 // Cancel
 // ---------------------------------------------------------------------------
+
+/**
+ * Ticket #171: the pid guard for EVERY kill site. `process.kill(0, …)` signals the CALLER's
+ * own process group and a negative pid signals a process group, so a pid<=0 entry — the spawn
+ * placeholder that never landed — must never reach process.kill. Same rule as `isAlive`
+ * (state.ts) and `lv_pid_alive` (scripts/lib/liveness.sh): pid <= 0 is not a process.
+ */
+function canSignal(pid: number): boolean {
+	return pid > 0;
+}
+
 export function cancelImpl(ctx: ToolContext, key: string): AgentToolResult<undefined> {
 	const state = readState(ctx.stateDir);
 	pruneDead(state);
@@ -767,13 +804,17 @@ export function cancelImpl(ctx: ToolContext, key: string): AgentToolResult<undef
 	if (!entry) return { ...text(`no dispatch known for '${key}'`), isError: true };
 	if (entry.status !== "running") return { ...text(`dispatch '${key}' is ${entry.status}, not running`), isError: true };
 	const controller = controllers.get(key);
-	if (controller) controller.abort();
-	else {
+	let signalled = false;
+	if (controller) {
+		controller.abort();
+		signalled = true;
+	} else if (canSignal(entry.pid)) {
 		try {
 			process.kill(entry.pid, "SIGTERM");
 		} catch {
 			/* process already gone; status below records the intent */
 		}
+		signalled = true;
 	}
 	updateState(ctx.stateDir, (s) => {
 		const e = s[key];
@@ -782,7 +823,11 @@ export function cancelImpl(ctx: ToolContext, key: string): AgentToolResult<undef
 			e.endedAt = Date.now();
 		}
 	});
-	return { ...text(`cancel sent for '${key}' (pid ${entry.pid || "?"}); the worktree is kept for a re-dispatch`) };
+	// A pid<=0 entry has no process to signal (#171): the state update above is the whole
+	// action — the same reclaim pruneDead's grace window would apply 60 s later, sooner.
+	return signalled
+		? { ...text(`cancel sent for '${key}' (pid ${entry.pid || "?"}); the worktree is kept for a re-dispatch`) }
+		: { ...text(`no live child for '${key}' (pid ${entry.pid} is not a signalable pid — a spawn placeholder that never landed); marked interrupted, the worktree is kept for a re-dispatch`) };
 }
 
 // ---------------------------------------------------------------------------
@@ -871,7 +916,9 @@ export async function pauseImpl(ctx: ToolContext): Promise<AgentToolResult<undef
 	for (const key of runningKeys) {
 		const controller = controllers.get(key);
 		if (controller) controller.abort();
-		else {
+		else if (canSignal(state[key]!.pid)) {
+			// The pid guard (#171): a pid<=0 entry has no process to signal — the loop below
+			// still marks it interrupted, the same reclaim pruneDead would apply later.
 			try {
 				process.kill(state[key]!.pid, "SIGTERM");
 			} catch {
@@ -975,6 +1022,12 @@ export async function evaluateSettle(cwd: string): Promise<{ entries: { type: "c
 		// survives session restarts; any change to the drive state resets the count).
 		const dpath = driveStatePath(ctx.cfg.root);
 		const dstate = readDriveState(dpath);
+		// Declared orchestrator holds (ticket #164): the raw registry read (missing/corrupt ⇒
+		// []) plus the expiry facts — every ticket whose dispatch entry is terminal. Expiry is
+		// evaluated inside the gate, BEFORE any suppression (the anti-masking invariant).
+		const holdBlockersTerminal = Object.keys(state)
+			.filter((k) => /^\d+$/.test(k) && state[k].status !== "running")
+			.map(Number);
 		const decision = evaluateStopGate({
 			fastCheckPassed: fc.passed,
 			fastCheckTail: fc.tail,
@@ -1004,6 +1057,8 @@ export async function evaluateSettle(cwd: string): Promise<{ entries: { type: "c
 			covered: storeOn ? coveredTicketsFromScan(scanStore(ctx.paths.scenariosDir)) : [],
 			lastDriveFingerprint: dstate?.fp,
 			driveBlocks: dstate?.n ?? 0,
+			holds: readLoopHolds(ctx.stateDir),
+			holdBlockersTerminal,
 		});
 		if (decision.action === "pass") {
 			if (decision.gaveUp) {
@@ -1158,17 +1213,32 @@ export function makeTools(instructions?: string): Array<ToolDefinition<TSchema, 
 	const status = defineTool({
 		name: TOOL_NAMES.status,
 		label: "Dev-loop status",
-		description: "Show the loop's current state: in-flight children, open tickets with dl/ labels, capacity, and the last green gate record. Reclaims orphaned children (a dead pid reclassifies running -> crashed, freeing the slot and allowing a re-dispatch) and lists the children that reached a terminal state since the last status (late reports, with their report tail).",
-		parameters: Type.Object({}),
-		execute: (_id: string, _p: unknown, _s: AbortSignal | undefined, _u: unknown, toolCtx: { cwd: string }): Promise<AgentToolResult<undefined>> =>
+		description: "Show the loop's current state: in-flight children, open tickets with dl/ labels, capacity, and the last green gate record. Reclaims orphaned children (a dead pid reclassifies running -> crashed, freeing the slot and allowing a re-dispatch) and lists the children that reached a terminal state since the last status (late reports, with their report tail). The children table defaults to scope 'focused' — in-flight children, anomalous terminals (crashed/interrupted/blocked) and terminals within the last 48 h; pass scope: 'full' for the complete children history.",
+		parameters: Type.Object({
+			scope: Type.Optional(Type.String({ description: "'focused' (default): the children table keeps current work only (in-flight, anomalous and last-48h terminals; a note names the hidden count). 'full': the complete children history table. Every other section is identical." })),
+		}),
+		execute: (_id: string, params: unknown, _s: AbortSignal | undefined, _u: unknown, toolCtx: { cwd: string }): Promise<AgentToolResult<undefined>> =>
 			runBounded(TOOL_NAMES.status, toolCtx, async (ctx) => {
+				// scope validation (the parameter schema is advisory at this seam): an unknown
+				// scope is a usage error, never a silent guess at either table.
+				const scope = (params as { scope?: unknown } | undefined)?.scope ?? "focused";
+				if (scope !== "focused" && scope !== "full") {
+					return { ...text(`unknown scope ${JSON.stringify(scope)} — use "focused" (default: in-flight, anomalous and last-48h terminals) or "full" (the complete children history)`), isError: true };
+				}
+				const now = Date.now();
 				// The reconcile pass: dead running entries are reclassified crashed WITH endedAt
 				// and persisted, so this status (and the board, and the next dispatch) all agree
 				// the slot is free. Late reports surface the terminals since the last status, then
 				// ack them (a re-terminal of the same child carries a new endedAt and resurfaces).
-				const { state } = reconcileState(ctx.stateDir);
+				const { state } = reconcileState(ctx.stateDir, now);
 				const late = unseenTerminals(state, readSeen(ctx.stateDir));
-				const kids = Object.entries(state)
+				// (#167) The dispatch.json read path is untouched: only the RENDER filters.
+				// focused = in-flight + anomalous terminals + terminals within the recent window;
+				// full = the legacy complete table.
+				const allKids = Object.entries(state);
+				const kidsEntries = scope === "focused" ? allKids.filter(([, e]) => isFocusedEntry(e, now)) : allKids;
+				const hidden = allKids.length - kidsEntries.length;
+				const kids = kidsEntries
 					.map(([k, e]) => `| #${k} | ${e.role} | ${e.branch ?? "-"} | ${e.status} | ${new Date(e.startedAt).toISOString().slice(0, 16).replace("T", " ")} |`)
 					.join("\n");
 				const issues = listOpenIssues(ctx.repoSlug)
@@ -1207,7 +1277,7 @@ export function makeTools(instructions?: string): Array<ToolDefinition<TSchema, 
 					ackTerminals(ctx.stateDir, Object.fromEntries(late.map(([k, e]) => [k, terminalTime(e)])));
 				}
 				return text(
-					[`# devloop status`, "", `Implementers in flight: ${running}/${ctx.cfg.heavy.slots}`, "", "## Children", "| ticket | role | branch | status | since |", "|---|---|---|---|---|", kids || "| - | - | - | (none) | - |", "", "## Late reports (terminal since your last status)", ...lateReportsBlock(late), "", "## Open tickets", "| # | title | dl/ labels | depends | polish |", "|---|---|---|---|---|", issues || "| - | (none) | - | - | - |", "", `## Last green gate`, train, ""].join("\n"),
+					[`# devloop status`, "", `Implementers in flight: ${running}/${ctx.cfg.heavy.slots}`, "", "## Children", "| ticket | role | branch | status | since |", "|---|---|---|---|---|", kids || "| - | - | - | (none) | - |", ...(hidden > 0 ? [`(${hidden} historical ${hidden === 1 ? "row" : "rows"} not shown — the focused view keeps in-flight, anomalous and last-48h terminals; call devloop_status with scope="full" for the complete children history)`] : []), "", "## Late reports (terminal since your last status)", ...lateReportsBlock(late), "", "## Open tickets", "| # | title | dl/ labels | depends | polish |", "|---|---|---|---|---|", issues || "| - | (none) | - | - | - |", "", `## Last green gate`, train, ""].join("\n"),
 				);
 		}),
 	});

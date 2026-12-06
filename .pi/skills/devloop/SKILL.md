@@ -100,6 +100,17 @@ Then dispatch implementers per the normal rules. If the analyst came back `STATU
 - Never run two tickets that edit the same hot files at once — conflicts cost more than waiting. The
   area labels ARE that pairing rule; where a ticket declares no areas, treat its diff targets as the
   declaration and pair accordingly.
+- **Declared holds (stop-gate discipline):** when you LEGITIMATELY withhold a startable ticket —
+  same-hot-file pairing, critical-area serialization, an operator instruction — record the hold in
+  the loop state's `loop-holds.json`: an array of `{"tickets":[n,…],"reason":"…","heldAt":<epoch ms>,
+  "blocker":<ticket you wait on>}` (a usable entry REQUIRES a positive blocker; malformed entries
+  are ignored). The stop-gate then excludes held tickets from its nudge — an all-held settle
+  produces ONE informational "held … settling" line instead of re-injecting the impossible dispatch
+  instruction every turn — and the board lists the active holds (aged ones as a question line).
+  Holds auto-expire the moment the blocker's ticket closes or its child entry turns terminal (the
+  expiry runs BEFORE the suppression, so a stale hold never masks a startable ticket) — still,
+  CLEAR the entry when the condition ends (rewrite the file; `[]` = no holds). A hold is for
+  genuinely-blocked-on work, never for skipping the queue you should be driving.
 - After every report, gate or merge, dispatch the next startable ticket in the SAME turn. Continuous
   work is the norm; stopping to narrate is not.
 - **Cycle cleanup (only when `.devloop.json` sets `"factory": "dark"`):** once per loop cycle —
@@ -137,6 +148,12 @@ the implementer. Never skip it; never merge on the implementer's self-review.
 - `VERDICT: CHANGES REQUIRED`: comment the must-fix list verbatim on the issue, re-dispatch the
   implementer for the same ticket (it resumes in the same worktree), then review again. Repeat until
   APPROVE. Cheap should-fix items: fold them into the same round. Expensive ones: follow-up issue.
+  **Collecting a fix round is a check, not a trust (ticket #172):** the re-dispatch brief already
+  states the outstanding verdict as the mission, and the child owes a `## Findings addressed`
+  section citing each finding with its commit — but you verify: the branch head must have moved
+  PAST the commit the review reviewed, AND the report must cite the findings. HEAD unmoved or
+  findings uncited ⇒ the round is FAILED (a verify-only report — the historical failure mode: a
+  stale STATUS: DONE report read as "work complete"): re-dispatch, never advance the label.
 - `VERDICT: APPROVE`: label `dl/approved`. **Rebase-on-approval (ticket #134, before the branch
   enters the gate):** after the fetch, if `git merge-base --is-ancestor origin/main <branch-head>`
   is FALSE the branch sits on a stale base — re-dispatch the OWNING IMPLEMENTER for the same ticket
@@ -231,8 +248,9 @@ and where, and stop ONLY then.
 
 - **The operator's console** (spec 2026-11-15): when the user reports the loop looks wedged, the
   first move is `scripts/multipi-status.sh` (rc 2 = suspected wedge, rc 3 = dead) and, if the
-  session is alive but silent, `scripts/multipi-interrupt.sh "..."` to force-send a message into
-  it — the watchdog (`multipi-watch.sh --daemon`, auto-started) already does this on its own
+  session is alive but silent, `scripts/multipi-interrupt.sh "..."` to queue a message into
+  its wake inbox (a live session's extension delivers it via `pi.sendUserMessage`) — the
+  watchdog (`multipi-watch.sh --daemon`, auto-started) already does this on its own
   cadence. Every `devloop_*` call is bounded (default 45 min), so a wedged tool resolves on its
   own with the reconciliation text. For the whole loop at a glance, the user runs
   `scripts/multipi-board.sh` (pure-read; rc 1 = a `dl/blocked` ticket waits on their decision,
