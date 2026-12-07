@@ -8,8 +8,9 @@
 //     (no animation loop, no timers, nothing painted, start visible, world hidden);
 //   - pressing Enter / clicking Start more than once is a harmless no-op.
 //
-// Markup facts (title, description, controls summary, exit link) are verified once
-// at review and by the sandbox gate — not by this test.
+// Markup facts (title, description, controls summary, exit link) are review-only:
+// verified once at review, not pinned here and not by the sandbox gate (which only
+// checks the doctype of top-level pages and the exit link).
 let failures = 0;
 async function check(name, fn) {
   try {
@@ -190,17 +191,7 @@ const scenarios = [
     const starts = canvas._ctx.calls.filter(([name]) => name === "fillRect");
     assert(starts.length === 1, `expected exactly one static frame paint, got ${starts.length}`);
     assert(env.elements["start"].classList.contains("hidden"), "start screen was not hidden");
-    assert(env.elements["world"].classList.contains("active"), "world was not activated");
-  }],
-  ["Enter after the world is active does nothing (no re-show, no double paint)", async () => {
-    const env = installGlobals();
-    await importMain();
-    env.elements["start-btn"]._listeners.click();
-    pressKey("Enter");
-    const canvas = env.elements["scene"];
-    const fillRects = canvas._ctx.calls.filter(([name]) => name === "fillRect");
-    assert(fillRects.length === 1, `expected exactly one static frame paint, got ${fillRects.length}`);
-    assert(env.elements["start"].classList.contains("hidden"), "start screen was not hidden");
+    assert(env.elements["start"].getAttribute("aria-hidden") === "true", "start screen aria-hidden was not true");
     assert(env.elements["world"].classList.contains("active"), "world was not activated");
     assert(env.elements["world"].getAttribute("aria-hidden") === "false", "world aria-hidden was not false");
   }],
