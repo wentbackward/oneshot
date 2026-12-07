@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>2048</title>
+<style>
+  :root {
+    --bg: #0b1220;
+    --board: #141f30;
+    --cell: #1c2940;
+    --ink: #eef4fb;
+    --dim: #8fa3bd;
+    --accent: #ffd166;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .boot { text-align: center; padding: 2rem 1.25rem; max-width: 34rem; }
+  .kicker { font-size: 0.75rem; letter-spacing: 0.35em; text-transform: uppercase; color: var(--dim); }
+  h1 { margin: 0; font-size: clamp(2.6rem, 10vw, 4.2rem); letter-spacing: 0.14em; text-indent: 0.14em; color: #f2f8fd; }
+  #status { min-height: 1.2em; color: var(--dim); font-size: 0.95rem; }
+  a.exit-link {
+    display: inline-block; margin-top: 1.25rem; padding: 0.55rem 1.1rem;
+    border: 1px solid var(--cell); border-radius: 8px;
+    color: var(--accent); text-decoration: none; font-size: 0.9rem;
+  }
+</style>
+</head>
+<body>
+  <main class="boot">
+    <p class="kicker">A dark arcade cabinet · TS pipeline · scaffold</p>
+    <h1>2048</h1>
+    <p id="status" role="status"></p>
+    <a class="exit-link" href="../../index.html">← Back to the picker</a>
+  </main>
+<script>
+"use strict";
+(() => {
+  // src/engine/index.ts
+  var ENGINE_STAGE = "stub";
+
+  // src/ai/index.ts
+  var AI_STAGE = "stub";
+
+  // src/ui/main.ts
+  function boot() {
+    return { engine: ENGINE_STAGE, ai: AI_STAGE };
+  }
+  if (typeof document !== "undefined") {
+    const status = document.getElementById("status");
+    if (status) {
+      const { engine, ai } = boot();
+      status.textContent = `pipeline boot (scaffold) \u2014 engine: ${engine} \xB7 ai: ${ai}`;
+    }
+  }
+})();
+
+</script>
+</body>
+</html>

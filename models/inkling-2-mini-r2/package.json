@@ -1,0 +1,16 @@
+{
+  "name": "inkling-2-mini-r2-2048",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TS pipeline for the 2048 product — see 2048.PRD.md",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-2048.mjs",
+    "build:check": "node scripts/build-2048.mjs --check",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  }
+}
