@@ -8,6 +8,7 @@
 // is held, false otherwise. The canvas fills and follows the window through
 // resizeCanvas(), wired to the `resize` event by the product shell (index.html).
 import { FLAME_FLICKER_HZ } from "./ship.js";
+import { BLINK_HZ } from "./damage.js";
 import { PALETTE } from "./palette.js";
 
 // Size the canvas to the window. `dims` is the { innerWidth, innerHeight } of the
@@ -22,12 +23,17 @@ export function resizeCanvas(canvas, dims) {
 
 // Draw the ship (vector triangle, nose along its heading) at its wrapped position.
 // When the physics state reports `flame` visible, a flickering flame is drawn
-// behind the ship, flickering at FLAME_FLICKER_HZ. `time` is the seconds counter
-// the loop passes in; the ship's flicker phase depends only on it.
-export function drawShip(ctx, ship, { time = 0, nose = 10, halfWidth = 6 } = {}) {
+// behind the ship, flickering at FLAME_FLICKER_HZ. When the damage state reports
+// `blink` visible, the whole ship is dimmed at BLINK_HZ — the invulnerability
+// blink. `time` is the seconds counter the loop passes in; both phases depend
+// only on it.
+export function drawShip(ctx, ship, { time = 0, nose = 10, halfWidth = 6, blinkDim = 0.3 } = {}) {
   ctx.save();
   ctx.translate(ship.x, ship.y);
   ctx.rotate(ship.heading);
+  if (ship.blink) {
+    ctx.globalAlpha = Math.sin(2 * Math.PI * BLINK_HZ * time) > 0 ? 1 : blinkDim;
+  }
   if (ship.flame) {
     const flick = 0.75 + 0.25 * Math.sin(2 * Math.PI * FLAME_FLICKER_HZ * time);
     const base = -6 - 12 * flick;
