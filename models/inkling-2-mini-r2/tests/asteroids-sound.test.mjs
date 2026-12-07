@@ -124,6 +124,17 @@ const scenarios = [
       assert(ctx.state.started === 1, `"${event}" source never started`);
     }
   }],
+  ["the noise events synthesize a non-empty, filled buffer", async () => {
+    for (const event of ["explosion", "hit"]) {
+      const ctx = fakeAudioContext();
+      const played = playSound(ctx, event, { sound: true, volume: 1 });
+      assert(played === true, `"${event}" did not report as played`);
+      assert(ctx.state.noiseBuffers.length === 1, `"${event}" built ${ctx.state.noiseBuffers.length} noise buffers, expected exactly 1`);
+      const data = ctx.state.noiseBuffers[0].data;
+      assert(data.length > 0, `"${event}" built an empty noise buffer`);
+      assert(data.some((v) => v !== 0), `"${event}" noise buffer was never filled`);
+    }
+  }],
   ["sound on/off swallows every event silently", async () => {
     for (const event of SOUND_EVENTS) {
       const ctx = fakeAudioContext();
