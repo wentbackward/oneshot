@@ -49,13 +49,6 @@ export function createLoop({ run, bounds, rng = Math.random, audio = null, onGam
 
   function reset() {
     wave = createWave(1);
-    startWave(wave, bounds, rng);
-    setWave(run.hud, wave.number);
-    lasers.length = 0;
-    particles.length = 0;
-    launcher = createLaserLauncher();
-    time = 0;
-    gameOverFired = false;
     const ship = run.ship;
     ship.x = bounds.w / 2;
     ship.y = bounds.h / 2;
@@ -65,6 +58,15 @@ export function createLoop({ run, bounds, rng = Math.random, audio = null, onGam
     ship.flame = false;
     ship.blink = false;
     ship.invulnerable = 0;
+    // The wave spawns clear of the ship — a hazard within the contact radius of
+    // the spawn point would cost the player a hit on the first tick.
+    startWave(wave, bounds, rng, { x: ship.x, y: ship.y });
+    setWave(run.hud, wave.number);
+    lasers.length = 0;
+    particles.length = 0;
+    launcher = createLaserLauncher();
+    time = 0;
+    gameOverFired = false;
     active = true;
     return loop;
   }
@@ -145,9 +147,10 @@ export function createLoop({ run, bounds, rng = Math.random, audio = null, onGam
       for (let i = 0; i < drones.length; i += 1) stepDrone(drones[i], dt, ship, bounds);
     }
 
-    // waves — drift / completion / pause -> banner -> next wave
+    // waves — drift / completion / pause -> banner -> next wave (the next wave
+    // spawns clear of the ship, so it never lands on its contact radius)
     const wasPause = wave.state === "pause";
-    stepWave(wave, dt, bounds, rng);
+    stepWave(wave, dt, bounds, rng, { x: ship.x, y: ship.y });
     if (wasPause && wave.state === "banner") play("wave");
     if (wave.number !== run.hud.wave) setWave(run.hud, wave.number);
 
