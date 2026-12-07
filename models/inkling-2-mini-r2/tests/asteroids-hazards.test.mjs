@@ -332,6 +332,16 @@ check("after the last hazard is destroyed, the wave pauses ~3 s, banners, then s
   assert(largeRockCount(2) > largeRockCount(1), "the next wave should have more large rocks");
 });
 
+check("destroyHazard reports a rock's own points, not the size lookup", () => {
+  const wave = createWave(1);
+  startWave(wave, BOUNDS, mulberry32(21));
+  const rock = wave.hazards[0];
+  assert(rock, "wave 1 should spawn rocks");
+  rock.points = 50;
+  const { points } = destroyHazard(wave, rock, mulberry32(22));
+  assert(points === 50, `destroyHazard must report the rock's own points (50), got ${points}`);
+});
+
 check("a wave's large rocks are spawned inside the bounds at the reported count", () => {
   const wave = createWave(1);
   startWave(wave, BOUNDS, mulberry32(12));
