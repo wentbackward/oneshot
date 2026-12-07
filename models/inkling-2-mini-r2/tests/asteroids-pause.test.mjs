@@ -264,23 +264,6 @@ function fireKeyDown(env, event) {
 function fireBlur(env) {
   for (const fn of env.winHandlers.blur || []) fn();
 }
-// Tab fired at the pause overlay itself — the trap's live path (the document
-// capture handler returns without preventing, the overlay's own keydown does the
-// manual focus stepping, exactly as the browser delivers it).
-function fireMenuKeyDown(env, key, extra = {}) {
-  const fn = env.elements.pause && env.elements.pause._listeners.keydown;
-  assert(fn, "no keydown listener registered on the pause overlay");
-  let prevented = false;
-  fn({
-    key,
-    code: key,
-    shiftKey: false,
-    preventDefault: () => { prevented = true; },
-    ...extra,
-  });
-  return { prevented };
-}
-
 function startGame(env) {
   env.elements["start-btn"]._listeners.click();
 }
@@ -511,29 +494,28 @@ await check("Tab steps through the menu in order, wraps at both ends and pulls e
   await importMain();
   startGame(env);
   fireKeyDown(env, { key: "Escape", code: "Escape" });
-  const pause = env.elements.pause;
   assert(env.document.activeElement === env.elements["resume-btn"], "Resume was not focused when the menu opened");
 
-  const nonTab = fireMenuKeyDown(env, "Space");
+  const nonTab = fireKeyDown(env, { key: "Space", code: "Space" });
   assert(!nonTab.prevented, "a non-Tab key was intercepted by the trap");
   assert(env.document.activeElement === env.elements["resume-btn"], "focus moved on a non-Tab key");
 
-  fireMenuKeyDown(env, "Tab");
+  fireKeyDown(env, { key: "Tab", code: "Tab" });
   assert(env.document.activeElement === env.elements["restart-btn"], "Tab did not move focus to Restart");
-  fireMenuKeyDown(env, "Tab");
+  fireKeyDown(env, { key: "Tab", code: "Tab" });
   assert(env.document.activeElement === env.elements["pause-help-btn"], "Tab did not move focus to Help");
-  fireMenuKeyDown(env, "Tab");
+  fireKeyDown(env, { key: "Tab", code: "Tab" });
   assert(env.document.activeElement === env.elements["pause-settings-btn"], "Tab did not move focus to Settings");
-  fireMenuKeyDown(env, "Tab");
+  fireKeyDown(env, { key: "Tab", code: "Tab" });
   assert(env.document.activeElement === env.elements["pause-exit-link"], "Tab did not move focus to the Exit link");
-  fireMenuKeyDown(env, "Tab");
+  fireKeyDown(env, { key: "Tab", code: "Tab" });
   assert(env.document.activeElement === env.elements["resume-btn"], "Tab did not wrap from the Exit link back to Resume");
-  fireMenuKeyDown(env, "Tab", { shiftKey: true });
+  fireKeyDown(env, { key: "Tab", code: "Tab", shiftKey: true });
   assert(env.document.activeElement === env.elements["pause-exit-link"], "Shift+Tab did not wrap back from Resume to the Exit link");
 
   // focus escaped the menu (e.g. a click landed outside it) — the next Tab pulls it back
   env.elements.world.focus();
-  const { prevented } = fireMenuKeyDown(env, "Tab");
+  const { prevented } = fireKeyDown(env, { key: "Tab", code: "Tab" });
   assert(prevented, "Tab with focus outside the menu was not prevented");
   assert(env.document.activeElement === env.elements["resume-btn"], "Tab did not pull focus back into the menu");
 });
@@ -566,6 +548,59 @@ await check("window blur while the menu is open does not double-open or close it
   fireBlur(env);
   assert(env.elements.pause.classList.contains("active"), "the menu closed on blur");
   assert(module.isPaused() === true, "blur unpaused the game");
+});
+
+// ---- scenario 14: a held key (auto-repeat) never toggles anything ─────────
+
+await check("a held key (auto-repeat) never toggles fullscreen, the menu or the dialog", async () => {
+  const env = installGlobals();
+  const module = await importMain();
+  startGame(env);
+  // F: a repeat must not enter/exit fullscreen
+  fireKeyDown(env, { key: "F", code: "KeyF", repeat: true });
+  assert(env.document.fullscreenElement === null, "a repeat F toggled fullscreen");
+  fireKeyDown(env, { key: "F", code: "KeyF" });
+  assert(env.document.fullscreenElement === env.document.documentElement, "F did not enter fullscreen");
+  fireKeyDown(env, { key: "F", code: "KeyF", repeat: true });
+  assert(env.document.fullscreenElement === env.document.documentElement, "a repeat F exited fullscreen");
+
+  // the menu: a held Escape must not close the menu the user is still holding open
+  fireKeyDown(env, { key: "Escape", code: "Escape" });
+  assert(env.elements.pause.classList.contains("active"), "the menu did not open on Escape");
+  fireKeyDown(env, { key: "Escape", code: "Escape", repeat: true });
+  assert(env.elements.pause.classList.contains("active"), "a repeat Escape closed the menu");
+  assert(module.isPaused() === true, "the game resumed under a held Escape");
+
+  // the dialog-cascade case: a repeat Escape over the open-menu/dialog stack
+  // must not close the dialog or cascade through to the menu
+  env.elements["pause-help-btn"]._listeners.click();
+  assert(env.elements.help.classList.contains("active"), "Help did not open over the menu");
+  fireKeyDown(env, { key: "Escape", code: "Escape", repeat: true });
+  assert(env.elements.help.classList.contains("active"), "a repeat Escape closed the dialog");
+  assert(env.elements.pause.classList.contains("active"), "a repeat Escape closed the menu under the dialog");
+});
+
+// ---- scenario 15: the world is inert while the menu is open ────────────────
+
+await check("the world is inert while the menu is open (scene still visible) and restored on close", async () => {
+  const env = installGlobals();
+  const module = await importMain();
+  startGame(env);
+  fireKeyDown(env, { key: "Escape", code: "Escape" });
+  assert(env.elements.pause.classList.contains("active"), "the menu did not open");
+  const world = env.elements.world;
+  assert(world.inert === true, "the world was not inert while the menu was open");
+  assert(world.getAttribute("aria-hidden") === "false", "the scene lost its aria-hidden=false — the scene must stay visible");
+
+  env.elements["resume-btn"]._listeners.click();
+  assert(world.inert === false, "the world stayed inert after Resume");
+  assert(world.getAttribute("aria-hidden") === "false", "the world lost its aria-hidden=false after Resume");
+
+  fireKeyDown(env, { key: "Escape", code: "Escape" });
+  assert(env.elements.pause.classList.contains("active"), "the menu did not reopen");
+  env.elements["restart-btn"]._listeners.click();
+  assert(world.inert === false, "the world stayed inert after Restart");
+  assert(module.isPaused() === false, "the game stayed paused after Restart");
 });
 
 console.log(`\n${failures === 0 ? "ALL PASSED" : "FAILURES"} — ${failures} failed`);
