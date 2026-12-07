@@ -20,6 +20,7 @@
 
 import { step as stepShip, DEFAULT_HEADING } from "./ship.js";
 import { stepShipDamage, contactShip, addScore } from "./damage.js";
+import { setWave } from "./hud.js";
 import { createLaserLauncher, tryFire, stepLauncher, stepLaser, impactOn } from "./lasers.js";
 import { createWave, startWave, stepWave, destroyHazard } from "./waves.js";
 import { stepDrone, wrapDelta } from "./drones.js";
@@ -49,6 +50,7 @@ export function createLoop({ run, bounds, rng = Math.random, audio = null, onGam
   function reset() {
     wave = createWave(1);
     startWave(wave, bounds, rng);
+    setWave(run.hud, wave.number);
     lasers.length = 0;
     particles.length = 0;
     launcher = createLaserLauncher();
@@ -147,6 +149,7 @@ export function createLoop({ run, bounds, rng = Math.random, audio = null, onGam
     const wasPause = wave.state === "pause";
     stepWave(wave, dt, bounds, rng);
     if (wasPause && wave.state === "banner") play("wave");
+    if (wave.number !== run.hud.wave) setWave(run.hud, wave.number);
 
     // contact — the ship vs hazards; the invulnerability window refuses the rest
     if (!run.over) {

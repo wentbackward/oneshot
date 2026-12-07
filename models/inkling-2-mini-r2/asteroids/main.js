@@ -286,13 +286,16 @@ function armScheduler() {
 }
 
 function frame(now) {
-  if (!running) return;
+  if (!running || !loop.active) return;   // frozen (paused) or over — no work, no chain
   const dt = lastFrameTime ? (now - lastFrameTime) / 1000 : 0;
   lastFrameTime = now;
   loop.tick(dt, readInput());
+  // paint() before reading running again: the seam may have frozen the loop mid-tick
   paint();
-  if (typeof requestAnimationFrame === "function") {
+  if (running && loop.active && typeof requestAnimationFrame === "function") {
     frameId = requestAnimationFrame(frame);
+  } else {
+    frameId = null;
   }
 }
 
