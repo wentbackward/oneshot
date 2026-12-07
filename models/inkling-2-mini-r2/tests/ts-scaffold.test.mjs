@@ -97,6 +97,34 @@ await check("build --check compares the output: in-sync temp file exits 0, stale
   }
 });
 
+await check("build --out followed by another flag is a usage error (exit 2, not a path)", () => {
+  // Regression: `--out --check` used to treat `--check` as the output path and
+  // exit 0 with a bogus file — the arity guard must reject a next-token that
+  // looks like a flag.
+  const r = runBuild(sandbox, ["--out", "--check"]);
+  assert(r.status === 2, `expected exit 2, got ${r.status}: ${(r.stderr || r.stdout || "").trim()}`);
+});
+
+await check("build logs name the actual output file, not a hardcoded name", () => {
+  // Regression: the log/stale messages hardcoded `2048.html`, so with --out the
+  // messages lied about which file was written/checked.
+  const tmp = tmpFixture("build-2048-out-msg", "html");
+  try {
+    const built = runBuild(sandbox, ["--out", tmp]);
+    assert(built.status === 0, `build --out exited ${built.status}: ${(built.stderr || built.stdout || "").trim()}`);
+    assert(built.stdout.includes(tmp), `built message should name the actual output path "${tmp}", got: ${built.stdout.trim()}`);
+    const sync = runBuild(sandbox, ["--check", "--out", tmp]);
+    assert(sync.status === 0, `build --check exited ${sync.status}: ${(sync.stderr || sync.stdout || "").trim()}`);
+    assert(sync.stdout.includes(tmp), `in-sync message should name the actual output path "${tmp}", got: ${sync.stdout.trim()}`);
+    writeFileSync(tmp, "<!doctype html><p>not the build</p>\n");
+    const stale = runBuild(sandbox, ["--check", "--out", tmp]);
+    assert(stale.status === 1, `stale --check exited ${stale.status} — expected exit 1`);
+    assert(stale.stderr.includes(tmp), `stale message should name the actual output path "${tmp}", got: ${stale.stderr.trim()}`);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+});
+
 // ---- committed HTML contract --------------------------------------------------
 await check("2048.html passes the repo's check-external-refs (zero remote src=/href=)", () => {
   const r = spawnSync(process.execPath,
