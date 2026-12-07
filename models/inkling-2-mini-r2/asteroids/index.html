@@ -67,7 +67,35 @@
   .start .exit-link:hover, .start .exit-link:focus-visible {
     color: #f2f8fd; outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px;
   }
+  .start .best-line {
+    margin: 0.15rem 0 0; font-size: 0.9rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--accent);
+  }
   @media (prefers-reduced-motion: reduce) { .start .start-btn { transition: none; } }
+
+  /* ============ Game Over screen (end state) ============ */
+  .game-over {
+    position: fixed; inset: 0; z-index: 10;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 1.05rem; padding: 2rem 1.25rem; text-align: center;
+  }
+  .game-over.hidden { display: none; }
+  .game-over .kicker {
+    font-size: 0.875rem; letter-spacing: 0.35em; text-transform: uppercase; color: var(--dim);
+  }
+  .game-over .over-title {
+    margin: 0; font-size: clamp(1.9rem, 6vw, 3.4rem); letter-spacing: 0.18em; text-indent: 0.18em;
+    text-transform: uppercase; color: #f2f8fd;
+    text-shadow: 0 0 26px rgba(255, 94, 122, 0.4);
+  }
+  .game-over .over-score {
+    margin: 0; font-size: 1.35rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink);
+  }
+  .game-over .over-best {
+    margin: 0; font-size: 1.05rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--accent);
+  }
+  .game-over .over-hint {
+    margin: 0.35rem 0 0; font-size: 0.875rem; letter-spacing: 0.22em; text-transform: uppercase; color: var(--dim);
+  }
 
   /* ============ Canvas world shell ============ */
   .world { position: fixed; inset: 0; display: none; }
@@ -84,12 +112,21 @@
     <div class="controls" id="controls-summary" aria-label="Controls">
       <span><b>Enter</b> or click <b>Start</b></span>
     </div>
+    <p class="best-line" id="best-start">BEST 0</p>
     <button class="start-btn" id="start-btn" type="button">Start</button>
     <a class="exit-link" id="exit-link" href="../../../index.html">&larr; Exit &mdash; back to the site</a>
   </div>
 
   <div class="world" id="world" aria-hidden="true" tabindex="-1">
     <canvas id="scene" role="img" aria-label="Asteroid Horizon world shell"></canvas>
+  </div>
+
+  <div class="game-over hidden" id="game-over" role="main" aria-label="Game over" aria-hidden="true">
+    <div class="kicker">Run over</div>
+    <h2 class="over-title">Game Over</h2>
+    <p class="over-score" id="over-score">SCORE 0</p>
+    <p class="over-best" id="over-best">BEST 0</p>
+    <p class="over-hint">Enter or R &mdash; fresh run</p>
   </div>
 
   <script type="module" src="main.js"></script>

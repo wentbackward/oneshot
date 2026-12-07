@@ -2,13 +2,18 @@
 //
 // The game loop (waves, ships, lasers, particles, sound) belongs to later tickets.
 // This module owns the shell: it applies the palette to the page, shows the
-// geometric start screen, and — on Start (click or Enter) — hides the start screen
-// and shows the canvas world shell. Nothing moves before Start and nothing animates
-// after it yet: there is no animation loop, no timer and no physics in this module.
+// geometric start screen with its best score, and — on Start (click or Enter) —
+// hides the start screen and shows the canvas world shell. When the loop's contact
+// flow ends the run, it shows the Game Over screen (the exported gameOver() is the
+// shell's game-over entry point); Enter or R on the Game Over screen restarts the
+// run in-page. Nothing moves before Start and nothing animates after it yet:
+// there is no animation loop, no timer and no physics in this module.
 // Start moves focus into the world so focus never drops silently to BODY; the
 // document keydown handler deliberately leaves Enter on the exit link alone so
 // the link still navigates to the picker.
 import { PALETTE } from "./palette.js";
+import { createShip, DEFAULT_HEADING } from "./ship.js";
+import { createRun, restartRun, writeBestScore } from "./damage.js";
 
 // Named hex block -> page custom property. The start screen and the canvas shell
 // both read these vars, so the palette stays the single source of truth.
@@ -38,11 +43,40 @@ function applyPalette() {
 
 applyPalette();
 
+// The run is the damage/game-over/best-score layer (asteroids/damage.js);
+// the shell renders its state on the screens and restarts it in-page. The ship
+// is carried by the run and is armed at boot — the loop will drive it later.
+function storage() {
+  try {
+    if (typeof localStorage !== "undefined" && localStorage && typeof localStorage.getItem === "function") {
+      return localStorage;
+    }
+  } catch {
+    // fall through — storageless visitors still play (best is just not kept)
+  }
+  return null;
+}
+
 const startScreen = document.getElementById("start");
 const world = document.getElementById("world");
 const canvas = document.getElementById("scene");
 const startButton = document.getElementById("start-btn");
 const exitLink = document.getElementById("exit-link");
+const gameOverScreen = document.getElementById("game-over");
+const overScore = document.getElementById("over-score");
+const overBest = document.getElementById("over-best");
+const bestStart = document.getElementById("best-start");
+
+// Exported as the shell's run seam: the loop (and the tests) drive a live
+// score/over state through it; the game-over seam below records the best.
+export const run = createRun({ storage: storage(), ship: createShip({ x: 400, y: 300, heading: DEFAULT_HEADING }) });
+
+const renderBestLines = () => {
+  const text = `BEST ${run.best}`;
+  if (bestStart) bestStart.textContent = text;
+  if (overBest) overBest.textContent = text;
+};
+renderBestLines();
 
 // Deterministic static stars in the shell — [x fraction, y fraction, radius].
 const SHELL_STARS = [
@@ -105,10 +139,46 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   });
 }
 
+function showGameOverScreen() {
+  if (!gameOverScreen) return;
+  if (overScore) overScore.textContent = `SCORE ${run.hud.score}`;
+  if (overBest) overBest.textContent = `BEST ${run.best}`;
+  gameOverScreen.classList.remove("hidden");
+  gameOverScreen.setAttribute("aria-hidden", "false");
+}
+
+function hideGameOverScreen() {
+  if (!gameOverScreen) return;
+  gameOverScreen.classList.add("hidden");
+  gameOverScreen.setAttribute("aria-hidden", "true");
+}
+
+function restartGame() {
+  restartRun(run);
+  renderBestLines();
+  hideGameOverScreen();
+}
+
 document.addEventListener("keydown", (event) => {
+  if (run.over && (event.key === "Enter" || event.key === "r" || event.key === "R")) {
+    restartGame();
+    return;
+  }
   if (event.key !== "Enter") return;
   if (!startScreen || startScreen.classList.contains("hidden")) return;
   // Enter on the exit link must not start the game: the link navigates to the picker.
   if (event.target === exitLink) return;
   startGame();
 });
+
+// The shell's Game Over entry point — the loop calls this when the ship is
+// destroyed. It marks the run over, records the best through the same
+// idempotent writeBestScore path (so any caller of the seam — not only the
+// contactShip flow — records the best, even one that never went live), and
+// shows the Game Over screen with the run's final score and the best score.
+// Kept explicit so the screens render the run's state, never stale markup.
+export function gameOver() {
+  run.over = true;
+  run.best = writeBestScore(run.storage, run.hud.score);
+  showGameOverScreen();
+}
