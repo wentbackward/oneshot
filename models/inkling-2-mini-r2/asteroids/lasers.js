@@ -17,7 +17,7 @@
 import { wrap } from "./ship.js";
 import { ROCK_POINTS } from "./hazards.js";
 import { spawnExplosion } from "./particles.js";
-import { wrapDelta } from "./drones.js";
+import { wrapDelta, DRONE_POINTS } from "./drones.js";
 
 // --- named-constant block (PRD §Tuning) ---
 
@@ -98,14 +98,15 @@ export function hitTest(laser, hazards, bounds) {
 
 // The laser-hit flow: the laser hits a hazard -> explosion particles spawn at the
 // hit point and the points are reported. Works for both hazard families (rocks and
-// drones) — points come from the hazard itself (`hazard.points`); the rock-size lookup
-// is only a fallback for a caller-supplied hazard with no points of its own.
+// drones) — points come from the hazard itself (`hazard.points`); the fallback for a
+// caller-supplied hazard with no points of its own is DRONE_POINTS for a drone and the
+// rock-size lookup for a rock.
 // `bounds` is the window's current size, passed through to hitTest. Returns null when
 // the laser misses.
 export function impactOn(laser, hazards, bounds, rng = Math.random) {
   const hit = hitTest(laser, hazards, bounds);
   if (!hit) return null;
   const particles = spawnExplosion({ x: hit.hazard.x, y: hit.hazard.y }, { rng });
-  const points = hit.hazard.points ?? ROCK_POINTS[hit.hazard.size];
+  const points = hit.hazard.points ?? (hit.hazard.kind === "drone" ? DRONE_POINTS : ROCK_POINTS[hit.hazard.size]);
   return { hit, particles, points };
 }
