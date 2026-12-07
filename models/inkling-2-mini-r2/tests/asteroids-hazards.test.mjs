@@ -371,6 +371,35 @@ check("damage reduces the hull and never below zero", () => {
   assert(applyDamage(hud) === hud, "applyDamage should return the hud");
 });
 
+check("applyDamage ignores a negative or non-finite amount and hull never exceeds maxHull", () => {
+  const hud = createHud({});
+  applyDamage(hud, -2);
+  assert(hud.hull === MAX_HULL, `hull must be unchanged by a negative amount, got ${hud.hull}`);
+  applyDamage(hud, NaN);
+  assert(hud.hull === MAX_HULL, `hull must be unchanged by a non-finite amount, got ${hud.hull}`);
+  applyDamage(hud, 5);
+  assert(hud.hull === 0, `hull should clamp at 0, got ${hud.hull}`);
+  applyDamage(hud, Infinity);
+  assert(hud.hull === 0, `hull must be unchanged by Infinity, got ${hud.hull}`);
+  assert(hud.hull >= 0 && hud.hull <= hud.maxHull, `hull ${hud.hull} outside [0, ${hud.maxHull}]`);
+});
+
+check("addScore and setWave ignore non-finite values", () => {
+  const hud = createHud({ wave: 1 });
+  addScore(hud, NaN);
+  assert(hud.score === 0, `score must be unchanged by a non-finite amount, got ${hud.score}`);
+  addScore(hud, Infinity);
+  assert(hud.score === 0, `score must be unchanged by Infinity, got ${hud.score}`);
+  addScore(hud, 15);
+  assert(hud.score === 15, `score should grow by a finite amount, got ${hud.score}`);
+  setWave(hud, NaN);
+  assert(hud.wave === 1, `wave must be unchanged by a non-finite value, got ${hud.wave}`);
+  setWave(hud, Infinity);
+  assert(hud.wave === 1, `wave must be unchanged by Infinity, got ${hud.wave}`);
+  setWave(hud, 2);
+  assert(hud.wave === 2, `wave should be set by a finite value, got ${hud.wave}`);
+});
+
 // --- renderers (recording ctx — vector shapes, palette colours) ---
 
 class RecordingCtx {
