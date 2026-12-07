@@ -26,48 +26,56 @@ states (empty cells, win, game over) reuse these, not new hexes.
 | Token | Hex | Job |
 |---|---|---|
 | `background` | `#0b1220` | Page backdrop — the darkest surface, recedes hardest |
-| `board` | `#141f30` | Board surface — slightly lighter than the backdrop |
-| `cell` | `#1c2940` | Empty cell on the board — a faint step from the surface |
-| `ink` | `#eef4fb` | Primary text on dark surfaces; the lit face of text on tiles |
+| `board` | `#141f30` | Board surface — one step lighter than the backdrop |
+| `cell` | `#1c2940` | Empty cell — one step lighter than the surface |
+| `ink` | `#eef4fb` | Text on dark surfaces (titles, menus, captions) |
 | `dim` | `#8fa3bd` | Secondary text, captions, hints |
 | `accent` | `#ffd166` | The win tile and highlights — the loudest gold, reserved |
-| `inkDark` | `#16233a` | Text on light tiles (2–8) — dark ink on the light face |
-| tile `2` | `#f6e7c8` | Soft cream — dimmest tile, lowest contrast step |
-| tile `4` | `#f2cf7e` | Light gold |
-| tile `8` | `#f0a95e` | Amber |
-| tile `16` | `#ec7f49` | Warm orange |
-| tile `32` | `#e2574c` | Coral red |
-| tile `64` | `#d23f63` | Rose red |
-| tile `128` | `#b14fc4` | Violet |
-| tile `256` | `#7f63d8` | Purple |
-| tile `512` | `#4f7ed8` | Blue |
-| tile `1024` | `#3fc4b8` | Teal |
-| tile `2048` | `#ffd166` | Gold — the win tile, the single loudest colour |
-| tile `4096` | `#ffffff` | Near-white — the board's highest tier |
-| tile `8192` | `#ffffff` | Same white with the top-most hard outline (shared fill) |
-| tile `16384+` | `#ffffff` | Same white; outline carries the tier distinction |
+| `inkDark` | `#16233a` | Text on every light tile (2–1024) — dark ink on the light face |
+| tile `2` | `#f6e7c8` | Soft cream — dimmest tile |
+| tile `4` | `#f2d07e` | Light gold |
+| tile `8` | `#f0b35e` | Amber |
+| tile `16` | `#f09a4d` | Warm orange |
+| tile `32` | `#ee7528` | Burnt orange — the hottest warm tier |
+| tile `64` | `#2e9e89` | Deep teal — the first high-tier tile |
+| tile `128` | `#37b18f` | Teal |
+| tile `256` | `#3ec4a0` | Bright teal |
+| tile `512` | `#28c9bd` | Teal |
+| tile `1024` | `#5ad6b4` | Bright mint — the highest teal tier |
+| tile `2048` | `#ffd166` | Gold — the win tile, the single loudest tier |
+| tile `4096+` | `#ffffff` | Near-white — the board's highest tier |
 
-(18 distinct hexes across 21 named rows — the 4096/8192/16384+ tiers share the white fill.)
+(18 distinct hexes across 19 named rows — the palette ships 19 rows, with the
+peak white shared across 4096/8192/16384+.)
 
-### Contrast plan (board recedes, tiles pop; contrast ramp by magnitude)
+### Contrast plan (board recedes, tiles pop)
 
-- **Background → board → cell** step down in luminance by exactly one flat
-  step (`#0b1220` → `#141f30` → `#1c2940`): the dark surfaces recede one
-  step at a time, so the board never reads as a flat black hole but never
-  competes with the tiles.
-- **Every tile pops.** Tiles are all far lighter than the board (warm
-  cream/gold/orange/white against `#141f30`); the dimmest (`#f6e7c8`) sits
-  above 8:1 on the board. The ramp is **luminance ascending by magnitude**:
-  `2 < 4 < 8 < …` — higher magnitude, brighter and more saturated — so the
-  highest tile on the board is always the most visually dominant.
-- **Win tier outranks everything.** `2048` is `#ffd166` — the same gold as
-  `accent`, the single loudest colour in the palette — and 4096+ collapses
-  into near-white with a brighter hard outline. The 2048 tile therefore
-  reads as a trophy, not just another step.
-- **Text on tiles** flips by luminance: `inkDark` (`#16233a`) on the light
-  tiles (2–8), `ink` (`#eef4fb`) on the saturated/darker tiles (16+).
-  `inkDark` on `#f6e7c8` is > 10:1; `ink` on `#ec7f49` and darker is > 4.5:1
-  throughout the ramp.
+- **Surfaces recede in flat steps:** background `#0b1220` → board `#141f30`
+  → empty cell `#1c2940`, each one faint step lighter (L 0.006 → 0.013 → 0.022), so the page is never a flat hole and never competes with tiles
+  below the 4.5:1 threshold the tiles clear.
+- **Warm band (2–32)**: cream → gold → amber → orange → burnt orange.
+  Contrast vs the board declines 13.5:1 → 11.1 → 8.9 → 7.4 → 5.7 as the tier
+  heats up — the higher tiers stay warm, hot and identical in kind, so the
+  low tiers stay calm.
+- **Teal high band (64–1024):** deep teal → bright mint, luminance and
+  contrast vs the board ascend together 5.0 → 6.2 → 7.6 → 8.0 → 9.2 as the
+  tier grows — the high tiles are visually louder than the warm band, and
+  the teal/amber hue break makes the band boundary unmistakable.
+- **The 2048 win gold** (`#ffd166`, 11.5:1 on the board) is the single loudest
+  tier in the 2–2048 range: louder than any teal tier (peak 9.2:1 at 1024)
+  and its warm-band cousins (burnt orange, 5.7:1), so the moment a 2048 first
+  appears, the trophy reads instantly off the settled board. 4096+ (white,
+  16.6:1) is the deliberate outlier above it, keeping the same hard 2 px
+  top-left light lip shared by every tile.
+- **Text on tiles** is dark ink (`#16233a`) throughout the light warm band
+  and teal band (4.8:1 at 64, 8.8:1 at 1024 — every tier passes 4.5:1, verified
+  per-tier); white ink is used only on dark surfaces. The
+  text color never flips by tier — one rule, deterministic, easy to audit.
+- Contrast measured against the cell (`#1c2940`): warm band 11.9 → 5.0,
+  teal band 4.4 → 8.1, gold 10.1, white 14.6.
+
+All ratios above are computed (WCAG relative luminance, `#141f30`/`#1c2940`
+against the tier hexes) — not estimated.
 
 ## Consistency anchors
 
