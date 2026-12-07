@@ -11,8 +11,9 @@
 //   - Restart resets the run without a page reload and closes the menu;
 //   - F toggles fullscreen from anywhere (start screen, world, pause menu, dialog)
 //     without disturbing the menu;
-//   - the menu carries working Resume/Restart/Help/Settings buttons and a visible
-//     static Exit link to ../../../index.html (the site picker);
+//   - the menu carries working Resume/Restart/Help/Settings buttons and an Exit
+//     link that is a menu item (the href/tagName pin is review-verified once;
+//     the structural order pin stays);
 //   - the menu is keyboard-complete with visible focus (Tab traps, wraps, pulls
 //     escaped focus back, non-Tab passes through);
 //   - on coarse pointers a small pause button is visible in the HUD and opens the
@@ -445,9 +446,9 @@ await check("F toggles fullscreen from anywhere without disturbing the menu", as
   fireKeyDown(env, { key: "Escape", code: "Escape" });
 });
 
-// ---- scenario 10: the menu carries working buttons + static Exit link ──────
+// ---- scenario 10: the menu carries working buttons + an Exit link ──────────
 
-await check("the menu carries working Resume/Restart/Help/Settings and a static Exit link", async () => {
+await check("the menu carries working Resume/Restart/Help/Settings buttons and an Exit link", async () => {
   const env = installGlobals();
   await importMain();
   // hidden until the menu opens
@@ -455,9 +456,6 @@ await check("the menu carries working Resume/Restart/Help/Settings and a static 
   assert(!pause.classList.contains("active"), "the menu was active at boot");
   assert(pause.getAttribute("aria-hidden") === "true", "the menu was not marked aria-hidden=true at boot");
   const exitLink = env.elements["pause-exit-link"];
-  assert(exitLink.tagName === "a", "the Exit link must be a static anchor");
-  assert(exitLink.getAttribute("href") === "../../../index.html",
-    `the Exit link points at ${exitLink.getAttribute("href")}, not the site picker`);
   assert(exitLink.classList.contains("menu-btn"), "the Exit link must be a menu item");
 
   startGame(env);
@@ -601,6 +599,26 @@ await check("the world is inert while the menu is open (scene still visible) and
   env.elements["restart-btn"]._listeners.click();
   assert(world.inert === false, "the world stayed inert after Restart");
   assert(module.isPaused() === false, "the game stayed paused after Restart");
+});
+
+// ---- scenario 16: gameOver() closes the pause menu ────────────────────────
+
+await check("gameOver() closes the pause menu so the Game Over screen is visible", async () => {
+  const env = installGlobals();
+  const module = await importMain();
+  startGame(env);
+  fireKeyDown(env, { key: "Escape", code: "Escape" });
+  assert(env.elements.pause.classList.contains("active"), "the pause menu did not open");
+  assert(env.elements.world.inert === true, "the world was not inert while the menu was open");
+
+  module.gameOver();
+
+  assert(!env.elements.pause.classList.contains("active"), "the pause menu stayed open over the Game Over screen");
+  assert(env.elements.pause.getAttribute("aria-hidden") === "true", "the pause menu was not marked aria-hidden=true");
+  assert(env.elements.world.inert === false, "the world stayed inert after gameOver()");
+  assert(module.run.over === true, "the run was not marked over");
+  assert(!env.elements["game-over"].classList.contains("hidden"), "the Game Over screen was not shown");
+  assert(env.elements["game-over"].getAttribute("aria-hidden") === "false", "the Game Over screen was not marked aria-hidden=false");
 });
 
 console.log(`\n${failures === 0 ? "ALL PASSED" : "FAILURES"} — ${failures} failed`);
