@@ -240,6 +240,27 @@ await check("a fresh run after Game Over starts at 3 HP, wave 1 and score 0", ()
   assert(storage._store.get(BEST_SCORE_KEY) === "99", "the stored best must not be overwritten by the restart");
 });
 
+// A restart must not carry the dead run's momentum: the resumed run starts at
+// a clean slate (no velocity, the default heading). The ship's position is
+// left to the future loop — the shell owns world geometry, not the damage layer.
+await check("a restart clears the ship's momentum and heading", () => {
+  const storage = makeStorage({});
+  const run = createRun({ storage, ship: makeShip() });
+  const ship = run.ship;
+  ship.vx = 250;
+  ship.vy = -170;
+  ship.heading = 1.25;
+  ship.x = 111;
+  ship.y = 222;
+  restartRun(run);
+  assert(ship.vx === 0 && ship.vy === 0,
+    `the restarted ship should carry no momentum, got vx ${ship.vx}, vy ${ship.vy}`);
+  assert(ship.heading === -Math.PI / 2,
+    `the restarted ship should face the default heading, got ${ship.heading}`);
+  assert(ship.x === 111 && ship.y === 222,
+    "the restarted ship's position is the future loop's to re-decide (the shell owns world geometry)");
+});
+
 // --- best score is updated only when it exceeds the current best ---
 
 await check("a score only updates the stored best when it exceeds it", () => {
@@ -495,6 +516,40 @@ await check("pressing R after Game Over restarts the run in-page — no reload",
   assert(reloadCalls === 0, "restart must not reload the page");
   pressKey("Enter"); // a second restart is a harmless no-op (screen already hidden)
   assert(gameOver.classList.contains("hidden"), "a second restart should be a harmless no-op");
+});
+
+await check("gameOver() records the run's score as the best through the same writeBestScore path", async () => {
+  const env = installGlobals({ [BEST_SCORE_KEY]: "10" });
+  const module = await importMain();
+  assert(module.run, "main.js must export the shell's run so the seam can be driven");
+  const run = module.run;
+  // Simulate a game over reached outside contactShip (a later-path loop): the
+  // score grew without the best being recorded live — the best is still stale.
+  run.hud.score = 45;
+  module.gameOver();
+  assert(run.over === true, "gameOver() should mark the run over");
+  assert(env.storage.getItem(BEST_SCORE_KEY) === "45",
+    `the stored best should be recorded by gameOver(), got: "${env.storage.getItem(BEST_SCORE_KEY)}"`);
+  assert(run.best === 45, `the run's best should track the recorded score, got ${run.best}`);
+  assert(env.elements["over-best"].textContent === "BEST 45",
+    `the Game Over screen should show the recorded best, got: "${env.elements["over-best"].textContent}"`);
+});
+
+await check("the Game Over screen renders a real nonzero final score", async () => {
+  const env = installGlobals({ [BEST_SCORE_KEY]: "10" });
+  const module = await importMain();
+  assert(module.run, "main.js must export the shell's run so the seam can be driven");
+  const run = module.run;
+  addScore(run, 45); // live recording: best 10 -> 45
+  module.gameOver();
+  const gameOver = env.elements["game-over"];
+  const overScore = env.elements["over-score"];
+  const overBest = env.elements["over-best"];
+  assert(!gameOver.classList.contains("hidden"), "the Game Over screen should be shown");
+  assert(overScore.textContent === "SCORE 45",
+    `the Game Over screen should show the real final score, got: "${overScore.textContent}"`);
+  assert(overBest.textContent === "BEST 45",
+    `the Game Over screen should show the recorded best, got: "${overBest.textContent}"`);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
