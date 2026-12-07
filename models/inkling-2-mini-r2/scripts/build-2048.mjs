@@ -2,6 +2,9 @@
 // scripts/build-2048.mjs — bundles src/ui/main.ts into the committed,
 // self-contained 2048.html (doctype + one <style> + one inline <script>, no
 // remote references). Node stdlib + the pinned esbuild.
+// The inlined bundle is escaped before it is written into the HTML
+// (escapeInlineScript) so a literal "</script" or "<!--" inside the bundle
+// cannot terminate the <script> element.
 //
 // Usage (from the sandbox folder):
 //   node scripts/build-2048.mjs                      — build + write 2048.html
@@ -57,6 +60,19 @@ const CSS = `
   }
 `;
 
+// Escape the bundle before it is inlined: a literal "</script" (any casing)
+// would terminate the <script> element, and a literal "<!--" would send the
+// HTML parser into the script-data-escaped state, where the same literal
+// closes the script early. Escaping "\/"/"!" keeps every JS position valid —
+// string, template, comment and regex all read the same value back.
+// "-->" needs no escape: the escaped state is unreachable once "<!--" is
+// neutralized, and in plain script data it is inert text.
+export function escapeInlineScript(scriptText) {
+  return scriptText
+    .replace(/<\/script/gi, "<\\/script")
+    .replace(/<!--/g, "<\\!--");
+}
+
 export function renderHtml(scriptText) {
   return `<!doctype html>
 <html lang="en">
@@ -74,7 +90,7 @@ export function renderHtml(scriptText) {
     <a class="exit-link" href="../../index.html">← Back to the picker</a>
   </main>
 <script>
-${scriptText}
+${escapeInlineScript(scriptText)}
 </script>
 </body>
 </html>
@@ -96,12 +112,22 @@ async function build() {
   return renderHtml(js);
 }
 
+// The stale message must suggest the invocation that would regenerate the
+// actual target — with --out, that is the --out invocation, not the committed
+// default (which would rewrite the committed 2048.html instead).
+function staleMessage() {
+  const suggested = outFlagIndex === -1
+    ? "node scripts/build-2048.mjs"
+    : `node scripts/build-2048.mjs --out ${outValue}`;
+  return `build-2048: ${outFile} is stale — run \`${suggested}\` and commit the result`;
+}
+
 async function main() {
   if (argv.includes("--check")) {
     const built = await build();
     const current = existsSync(outFile) ? readFileSync(outFile, "utf8") : null;
     if (current !== built) {
-      console.error(`build-2048: ${outFile} is stale — run \`node scripts/build-2048.mjs\` and commit the result`);
+      console.error(staleMessage());
       process.exit(1);
     }
     console.log(`build-2048: ${outFile} is in sync`);
