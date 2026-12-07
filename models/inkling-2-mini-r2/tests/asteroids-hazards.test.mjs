@@ -270,7 +270,7 @@ check("a laser hitting a hazard bursts explosion particles at the hit point and 
   const rng = mulberry32(31);
   const rock = createRock({ size: "large", x: 400, y: 350, rng });
   const laser = createLaser({ x: rock.x, y: rock.y, heading: 0 });
-  const impact = impactOn(laser, [rock], rng);
+  const impact = impactOn(laser, [rock], BOUNDS, rng);
   assert(impact, "a laser at the rock must hit");
   assert(impact.points === 20, `large rock should score 20, got ${impact.points}`);
   assert(impact.particles.length === PARTICLE_COUNT, "impact should spawn particles");
@@ -282,8 +282,8 @@ check("a laser hitting a hazard bursts explosion particles at the hit point and 
 check("a laser that misses the hazards produces no impact", () => {
   const rock = createRock({ size: "large", x: 500, y: 400, rng: mulberry32(1) });
   const laser = createLaser({ x: 10, y: 10, heading: 0 });
-  assert(hitTest(laser, [rock]) === null, "laser far from the rock must miss");
-  assert(impactOn(laser, [rock]) === null, "a miss must not spawn an impact");
+  assert(hitTest(laser, [rock], BOUNDS) === null, "laser far from the rock must miss");
+  assert(impactOn(laser, [rock], BOUNDS) === null, "a miss must not spawn an impact");
 });
 
 // --- waves ---
@@ -332,6 +332,16 @@ check("after the last hazard is destroyed, the wave pauses ~3 s, banners, then s
   assert(largeRockCount(2) > largeRockCount(1), "the next wave should have more large rocks");
 });
 
+check("destroyHazard reports a rock's own points, not the size lookup", () => {
+  const wave = createWave(1);
+  startWave(wave, BOUNDS, mulberry32(21));
+  const rock = wave.hazards[0];
+  assert(rock, "wave 1 should spawn rocks");
+  rock.points = 50;
+  const { points } = destroyHazard(wave, rock, mulberry32(22));
+  assert(points === 50, `destroyHazard must report the rock's own points (50), got ${points}`);
+});
+
 check("a wave's large rocks are spawned inside the bounds at the reported count", () => {
   const wave = createWave(1);
   startWave(wave, BOUNDS, mulberry32(12));
@@ -354,7 +364,7 @@ check("the HUD reflects the score/hull/wave after a laser hit", () => {
   const rng = mulberry32(11);
   const rock = createRock({ size: "large", x: 300, y: 300, rng });
   const laser = createLaser({ x: rock.x, y: rock.y, heading: 0 });
-  const impact = impactOn(laser, [rock], rng);
+  const impact = impactOn(laser, [rock], BOUNDS, rng);
   addScore(hud, impact.points);
   assert(hud.score === 20, `score after hitting a large rock should be 20, got ${hud.score}`);
   assert(hud.hull === MAX_HULL, "a hazard hit must not cost hull");

@@ -11,6 +11,9 @@ import { FLAME_FLICKER_HZ } from "./ship.js";
 import { BLINK_HZ } from "./damage.js";
 import { PALETTE } from "./palette.js";
 
+// Pulse rate (Hz) of the drone marker — its radius and opacity oscillate at this rate.
+export const DRONE_PULSE_HZ = 2.4;
+
 // Size the canvas to the window. `dims` is the { innerWidth, innerHeight } of the
 // window (or a stand-in); returns the size the canvas was set to.
 export function resizeCanvas(canvas, dims) {
@@ -126,3 +129,36 @@ export function drawHud(ctx, hud, { x = 12, y = 18 } = {}) {
   ctx.restore();
 }
 
+// Draw a drone as a spiky marker (an 8-point starburst) — visually distinct from the
+// rounded rock outline: pointed, pink-red (PALETTE.DRONE), and pulsing in both radius
+// (0.9R..1.2R) and opacity (0.55..1.0) so it reads as an enemy at a glance. The pulse
+// is driven by the caller's clock (`time`) plus the drone's own pulse phase (`drone.phase`),
+// so two drones never pulse in lockstep and the renderer reads the drone state, never
+// a global timer. No images, no gradients, no arcs.
+const DRONE_SPIKE_COUNT = 8;
+export function drawDrone(ctx, drone, { time = 0, spikeCount = DRONE_SPIKE_COUNT } = {}) {
+  const pulse = Math.sin(2 * Math.PI * DRONE_PULSE_HZ * time + drone.phase);
+  const t = pulse * 0.5 + 0.5;                    // 0..1
+  const alpha = 0.55 + 0.45 * t;                  // 0.55..1.0
+  const outerR = drone.radius * (0.9 + 0.3 * t);  // 0.9R..1.2R
+  const innerR = outerR * 0.45;
+  ctx.save();
+  ctx.translate(drone.x, drone.y);
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  for (let i = 0; i < spikeCount * 2; i += 1) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const a = (i / (spikeCount * 2)) * Math.PI * 2;
+    const px = Math.cos(a) * r;
+    const py = Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fillStyle = PALETTE.DRONE;
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.DRONE;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+}
