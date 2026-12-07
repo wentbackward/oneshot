@@ -72,12 +72,14 @@ export function startWave(wave, bounds, rng = Math.random) {
 
 // Destroy one live hazard: it leaves the wave, drops its split children into the
 // same wave, and reports the points to score. Drones drop nothing — they never
-// split, and report DRONE_POINTS. Returns null for a foreign hazard.
+// split — and report the points carried by the hazard itself (DRONE_POINTS from the
+// constructor); a caller-supplied bare drone without points falls back to DRONE_POINTS.
+// Returns null for a foreign hazard.
 export function destroyHazard(wave, hazard, rng = Math.random) {
   const droneIndex = wave.drones.indexOf(hazard);
   if (droneIndex !== -1) {
     wave.drones.splice(droneIndex, 1);
-    return { points: DRONE_POINTS, hazard, children: [] };
+    return { points: hazard.points ?? DRONE_POINTS, hazard, children: [] };
   }
   const index = wave.hazards.indexOf(hazard);
   if (index === -1) return null;

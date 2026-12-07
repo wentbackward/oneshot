@@ -44,8 +44,9 @@ export function createDrone({ x = 0, y = 0, phase, rng = Math.random } = {}) {
 
 // Shortest wrapped delta: the signed short-way distance from 0 to `d` on a toroid of
 // the given size — never longer than half the size. Returns 0 only when the two are
-// effectively the same position.
-function wrapDelta(d, size) {
+// effectively the same position. Shared with the laser hit test (lasers.js) so the
+// whole world toroids the same way.
+export function wrapDelta(d, size) {
   return ((((d + size / 2) % size) + size) % size) - size / 2;
 }
 

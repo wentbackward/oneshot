@@ -163,14 +163,14 @@ check("a laser hits a drone across the world wrap edges (screen-edge case)", () 
   // 788px apart by raw Euclidean distance but 6px along the wrapped path.
   const laser = createLaser({ x: 797, y: 300, heading: 0 });
   const drone = createDrone({ x: 3, y: 300, rng: mulberry32(21) });
-  const hit = hitTest(laser, [drone]);
+  const hit = hitTest(laser, [drone], BOUNDS);
   assert(hit, "a laser 6px from the drone across the wrap must hit (raw distance is ~794px)");
   assert(hit.distance < 20, `the reported distance must be the wrapped one (got ${hit.distance})`);
 
   // Same on the vertical edge: 8px across the bottom/top wrap.
   const laserY = createLaser({ x: 300, y: 596, heading: 0 });
   const droneY = createDrone({ x: 300, y: 4, rng: mulberry32(22) });
-  const hitY = hitTest(laserY, [droneY]);
+  const hitY = hitTest(laserY, [droneY], BOUNDS);
   assert(hitY, "a laser 8px from the drone across the bottom/top wrap must hit");
 });
 
@@ -185,7 +185,7 @@ check("a laser firing from the right edge hits a chase drone across the wrap (re
   for (let t = 0; t < LASER_LIFETIME && lasers.length > 0; t += dt) {
     stepDrone(drone, dt, player, BOUNDS);
     stepLasers(lasers, dt, BOUNDS);
-    if (lasers.length > 0 && hitTest(lasers[0], [drone])) { hit = true; break; }
+    if (lasers.length > 0 && hitTest(lasers[0], [drone], BOUNDS)) { hit = true; break; }
   }
   assert(hit, "the laser must hit the chase drone at the wrap crossing");
 });
@@ -213,7 +213,7 @@ check("a bare caller-supplied drone without points falls back to DRONE_POINTS", 
 check("a laser hitting a drone scores 25 and bursts explosion particles at the hit point", () => {
   const drone = createDrone({ x: 350, y: 250, rng: mulberry32(8) });
   const laser = createLaser({ x: drone.x, y: drone.y, heading: 0 });
-  const impact = impactOn(laser, [drone], mulberry32(9));
+  const impact = impactOn(laser, [drone], BOUNDS, mulberry32(9));
   assert(impact, "a laser on the drone must hit");
   assert(impact.points === 25, `a drone should score 25, got ${impact.points}`);
   assert(DRONE_POINTS === 25, "DRONE_POINTS should be 25");
