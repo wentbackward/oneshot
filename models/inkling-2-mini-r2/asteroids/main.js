@@ -46,8 +46,6 @@ applyPalette();
 // The run is the damage/game-over/best-score layer (asteroids/damage.js);
 // the shell renders its state on the screens and restarts it in-page. The ship
 // is carried by the run and is armed at boot — the loop will drive it later.
-// Exported as the shell's run seam: the loop (and the tests) drive a live
-// score/over state through it; the game-over seam below records the best.
 function storage() {
   try {
     if (typeof localStorage !== "undefined" && localStorage && typeof localStorage.getItem === "function") {
@@ -69,6 +67,8 @@ const overScore = document.getElementById("over-score");
 const overBest = document.getElementById("over-best");
 const bestStart = document.getElementById("best-start");
 
+// Exported as the shell's run seam: the loop (and the tests) drive a live
+// score/over state through it; the game-over seam below records the best.
 export const run = createRun({ storage: storage(), ship: createShip({ x: 400, y: 300, heading: DEFAULT_HEADING }) });
 
 const renderBestLines = () => {
