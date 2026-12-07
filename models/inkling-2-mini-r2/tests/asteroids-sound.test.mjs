@@ -250,6 +250,58 @@ const scenarios = [
     const noisePlayed = playSound(throwingNoise, "explosion", { sound: true, volume: 1 });
     assert(noisePlayed === false, "a throwing noise path escaped");
   }],
+  ["a clip is never started when the destination connect throws", async () => {
+    // The documented contract is "returns true when the clip was started": the
+    // destination connect must happen before the source starts, so a gain whose
+    // connect() throws yields false with no source ever built or started.
+    let oscCreated = false;
+    let gainConnectCalled = false;
+    const oscCtx = {
+      currentTime: 1,
+      destination: { id: "fake-destination" },
+      createGain() {
+        return {
+          gain: makeParam(),
+          connect() { gainConnectCalled = true; throw new Error("destination explodes"); },
+        };
+      },
+      createOscillator() {
+        oscCreated = true;
+        return { type: "", frequency: makeParam(), connect() {}, start() {}, stop() {} };
+      },
+      createBuffer() { throw new Error("must not be reached"); },
+      createBufferSource() { throw new Error("must not be reached"); },
+    };
+    const oscPlayed = playSound(oscCtx, "shoot", { sound: true, volume: 1 });
+    assert(oscPlayed === false, "an unconnected oscillator clip must not report as played");
+    assert(gainConnectCalled === true, "the gain was never asked to connect to the destination");
+    assert(oscCreated === false, "the oscillator was created after the destination connect threw");
+    let bufferCreated = false;
+    let bufferSourceCreated = false;
+    const noiseCtx = {
+      currentTime: 1,
+      sampleRate: 8000,
+      destination: { id: "fake-destination" },
+      createGain() {
+        return {
+          gain: makeParam(),
+          connect() { throw new Error("destination explodes"); },
+        };
+      },
+      createBuffer(channels, length, sampleRate) {
+        bufferCreated = true;
+        return { channels, length, sampleRate, getChannelData() { return new Float32Array(length); } };
+      },
+      createBufferSource() {
+        bufferSourceCreated = true;
+        return { connect() {}, start() {}, stop() {} };
+      },
+      createOscillator() { throw new Error("must not be reached"); },
+    };
+    const noisePlayed = playSound(noiseCtx, "explosion", { sound: true, volume: 1 });
+    assert(noisePlayed === false, "an unconnected noise clip must not report as played");
+    assert(!bufferCreated && !bufferSourceCreated, "the noise buffer/source were built after the destination connect threw");
+  }],
   ["the context is created lazily and failures are swallowed", async () => {
     let factoryCalls = 0;
     const factory = () => {
@@ -340,6 +392,20 @@ const scenarios = [
     assert(audio.play("hit") === false, "a throwing factory must swallow the second play");
     assert(audio.play("wave") === false, "a throwing factory must swallow the third play");
     assert(factoryCalls === 3, `the throwing factory was not re-tried on each play() — ran ${factoryCalls} times, expected 3`);
+  }],
+  ["a falsy non-null factory result is re-tried on each play(), never cached", async () => {
+    // Documenting "the factory's non-null result is cached permanently" is
+    // false for falsy non-null results (0, "", false, NaN): the `?? null` only
+    // coalesces null/undefined and the truthy cache check re-invokes the
+    // factory. Pin that play() stays silent either way and the factory is
+    // re-tried (it is not cached).
+    let factoryCalls = 0;
+    const factory = () => { factoryCalls += 1; return 0; };
+    const audio = createAudio({ factory, settings: { sound: true } });
+    assert(audio.play("shoot") === false, "a falsy factory result must swallow the first play");
+    assert(audio.play("hit") === false, "a falsy factory result must swallow the second play");
+    assert(audio.play("wave") === false, "a falsy factory result must swallow the third play");
+    assert(factoryCalls === 3, `the falsy-returning factory should be re-tried on each play() — ran ${factoryCalls} times, expected 3`);
   }],
   ["non-finite / out-of-range settings are sanitized, never spread", async () => {
     const ctx = fakeAudioContext();
