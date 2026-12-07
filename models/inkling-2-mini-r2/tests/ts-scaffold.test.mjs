@@ -98,9 +98,9 @@ await check("build --check compares the output: in-sync temp file exits 0, stale
 });
 
 await check("build --out followed by another flag is a usage error (exit 2, not a path)", () => {
-  // Regression: `--out --check` used to treat `--check` as the output path and
-  // exit 0 with a bogus file — the arity guard must reject a next-token that
-  // looks like a flag.
+  // Regression: `--out --check` used to treat `--check` as the output path
+  // instead of erroring — the arity guard must reject a next-token that looks
+  // like a flag.
   const r = runBuild(sandbox, ["--out", "--check"]);
   assert(r.status === 2, `expected exit 2, got ${r.status}: ${(r.stderr || r.stdout || "").trim()}`);
 });
