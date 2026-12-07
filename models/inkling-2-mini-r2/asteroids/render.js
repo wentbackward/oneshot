@@ -1,4 +1,4 @@
-// asteroids/render.js — the ship's renderer: geometric canvas draw + window resize.
+// asteroids/render.js — geometric canvas renderers: ship, lasers, particles, HUD.
 //
 // Plain ESM, no browser APIs at import time — `ctx`, `canvas` and window dims are
 // injected, so the module is importable and testable in node.
