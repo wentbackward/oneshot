@@ -229,6 +229,35 @@ const scenarios = [
     assert(sourceCount(ctx) === 0 && ctx.state.gains.length === 0, "an unknown event still built something");
     const noEvent = playSound(ctx, undefined, { sound: true, volume: 1 });
     assert(noEvent === false, "an undefined event must not report as played");
+    // prototype-chain names must not resolve through Object.prototype: an
+    // own-property lookup is the only honest way to reject them.
+    for (const protoName of ["constructor", "toString", "hasOwnProperty", "valueOf", "__proto__", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString"]) {
+      const protoCtx = fakeAudioContext();
+      const protoPlayed = playSound(protoCtx, protoName, { sound: true, volume: 1 });
+      assert(protoPlayed === false, `a prototype-chain name ("${protoName}") must not report as played`);
+      assert(sourceCount(protoCtx) === 0 && protoCtx.state.gains.length === 0, `a prototype-chain name ("${protoName}") still built something`);
+    }
+  }],
+  ["an override settings object wins over the constructor settings", async () => {
+    let built = [];
+    const factory = () => { const c = fakeAudioContext(); built.push(c); return c; };
+    const audio = createAudio({ factory, settings: { sound: true, volume: 1 } });
+    const played = audio.play("shoot", { sound: true, volume: 0.5 });
+    assert(played === true, "an overridden play did not report as played");
+    assertAlmostEqual(peakGain(built[0]), CLIPS.shoot.peak * 0.5, "the override volume did not win over the constructor settings");
+    const audioNull = createAudio({ factory, settings: { sound: true, volume: 1 } });
+    const playedNull = audioNull.play("shoot", null);
+    assert(playedNull === true, "a null override must still play");
+    assertAlmostEqual(peakGain(built[1]), CLIPS.shoot.peak * 1, "a null override must fall back to the constructor settings");
+  }],
+  ["a throwing factory is re-tried on each play() after a failure", async () => {
+    let factoryCalls = 0;
+    const factory = () => { factoryCalls += 1; throw new Error("no AudioContext here"); };
+    const audio = createAudio({ factory, settings: { sound: true } });
+    assert(audio.play("shoot") === false, "a throwing factory must swallow the first play");
+    assert(audio.play("hit") === false, "a throwing factory must swallow the second play");
+    assert(audio.play("wave") === false, "a throwing factory must swallow the third play");
+    assert(factoryCalls === 3, `the throwing factory was not re-tried on each play() — ran ${factoryCalls} times, expected 3`);
   }],
   ["non-finite / out-of-range settings are sanitized, never spread", async () => {
     const ctx = fakeAudioContext();
