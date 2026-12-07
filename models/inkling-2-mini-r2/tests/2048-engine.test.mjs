@@ -204,6 +204,8 @@ await check("sliding up/down: crafted columns mirror the left fixtures", () => {
 // ---- spawn rule ---------------------------------------------------------------
 await check("a no-op move leaves board, score and the undo stack untouched and spawns nothing", () => {
   // Full checkerboard (no orthogonal merges anywhere) — every direction is a no-op.
+  // The board is full and merge-free, so the run is over; the pin is that
+  // every no-op move leaves the whole state byte-identical.
   const checkerboard = grid([
     [2, 4, 2, 4],
     [4, 2, 4, 2],
@@ -211,14 +213,42 @@ await check("a no-op move leaves board, score and the undo stack untouched and s
     [4, 2, 4, 2],
   ]);
   const game = createGame({ gridSize: 4, prng: mulberry32(9), initialBoard: checkerboard });
+  assert(game.over, "a full, merge-free board must be over");
   const before = game.grid;
+  const beforeWon = game.won;
+  const beforeOver = game.over;
+  const beforeDismissed = game.winDismissed;
   for (const dir of ["left", "right", "up", "down"]) {
     const r = game.move(dir);
     assert(!r.changed, `move ${dir} must be a no-op`);
     eq(game.grid, before, `board after no-op move ${dir}`);
     assert(game.score === 0, `score after no-op move ${dir}`);
     assert(game.undoDepth === 0, `undo stack after no-op move ${dir}`);
-    assert(!game.won && !game.over, `win/over after no-op move ${dir}`);
+    assert(game.won === beforeWon && game.over === beforeOver && game.winDismissed === beforeDismissed,
+      `win/over/dismissed unchanged after no-op move ${dir}`);
+  }
+});
+
+await check("a mid-game no-op move (empty cell present) leaves state unchanged", () => {
+  // Tiles already against the left/top edge with no merges: left/right/up are no-ops.
+  const game = createGame({
+    gridSize: 4,
+    prng: mulberry32(9),
+    initialBoard: grid([
+      [2, 4, 8, 16],
+      [0, 0, 0, 0],
+      [0, 0, 0, 0],
+      [0, 0, 0, 0],
+    ]),
+  });
+  const before = game.grid;
+  assert(!game.over, "an empty board must not be over");
+  for (const dir of ["left", "right", "up"]) {
+    const r = game.move(dir);
+    assert(!r.changed, `move ${dir} must be a no-op`);
+    eq(game.grid, before, `board after no-op move ${dir}`);
+    assert(game.undoDepth === 0, `undo stack after no-op move ${dir}`);
+    assert(!game.over && !game.won, `win/over after no-op move ${dir}`);
   }
 });
 
