@@ -23,7 +23,7 @@ import {
   loadSettings,
   saveSettings,
 } from "../asteroids/settings.js";
-import { HELP_CONTENT, renderHelp } from "../asteroids/help.js";
+import { HELP_CONTENT, renderHelp, renderControlsSummary } from "../asteroids/help.js";
 
 let failures = 0;
 async function check(name, fn) {
@@ -624,6 +624,32 @@ await check("renderHelp builds the goal, controls, scoring table and hull rule i
   assert(text.includes("3 HP"), "the hull rule did not render");
   // the goal and controls are frozen data — the product never drifts
   assert(Object.isFrozen(HELP_CONTENT.controls), "the controls list is not frozen");
+});
+
+await check("renderControlsSummary renders the Start line and one span per locked control row", () => {
+  const env = installGlobals();
+  const el = new FakeEl("div", "controls-summary");
+  el.attachClassList();
+  renderControlsSummary(el);
+  assert(el.children.length === HELP_CONTENT.controls.length + 1,
+    `expected 1 Start line + ${HELP_CONTENT.controls.length} control spans, got ${el.children.length}`);
+  const start = el.children[0];
+  const startText = dialogText(start);
+  assert(startText.includes("Enter"), `the Start line is missing Enter: ${startText}`);
+  assert(startText.includes("or click"), `the Start line is missing "or click": ${startText}`);
+  assert(startText.includes("Start"), `the Start line is missing Start: ${startText}`);
+  for (let i = 0; i < HELP_CONTENT.controls.length; i += 1) {
+    const control = HELP_CONTENT.controls[i];
+    const row = el.children[i + 1];
+    const rowText = dialogText(row);
+    assert(rowText.includes(control.keys), `row ${i} is missing the keys "${control.keys}": ${rowText}`);
+    const split = control.action.indexOf(" — ");
+    const lead = split === -1 ? control.action : control.action.slice(0, split);
+    assert(rowText.includes(lead), `row ${i} is missing the action lead "${lead}": ${rowText}`);
+  }
+  // re-rendering replaces the summary — a stale span must never survive
+  renderControlsSummary(el);
+  assert(el.children.length === HELP_CONTENT.controls.length + 1, "a re-render left stale spans");
 });
 
 console.log(`\n${failures === 0 ? "ALL PASSED" : "FAILURES"} — ${failures} failed`);

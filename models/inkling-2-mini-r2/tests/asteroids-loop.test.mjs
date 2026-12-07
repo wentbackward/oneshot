@@ -68,7 +68,7 @@ const BOUNDS = { w: 800, h: 600 };
 
 // ---- Part A: the loop module ──────────────────────────────────────────────
 import { wrapDelta } from "../asteroids/drones.js";
-import { createLoop } from "../asteroids/loop.js";
+import { createLoop, SHIP_HIT_RADIUS } from "../asteroids/loop.js";
 import { createRun } from "../asteroids/damage.js";
 import { createShip, DEFAULT_HEADING } from "../asteroids/ship.js";
 import { createRock } from "../asteroids/hazards.js";
@@ -119,6 +119,20 @@ await check("reset() starts a fresh run — wave 1 spawned, the ship respawned a
   assert(run.ship.x === BOUNDS.w / 2 && run.ship.y === BOUNDS.h / 2,
     `the ship is respawned at the centre (${run.ship.x}, ${run.ship.y})`);
   assert(run.hud.wave === 1, `the HUD wave is reset to 1 (got ${run.hud.wave})`);
+});
+
+await check("a fresh run never spawns a hazard within contact range of the ship's spawn point", () => {
+  for (const seed of [1, 11, 44, 58, 72, 122]) {
+    const { loop, run } = freshLoop(seed);
+    loop.reset();
+    const ship = run.ship;
+    assert(ship.x === BOUNDS.w / 2 && ship.y === BOUNDS.h / 2, "the ship respawned at the centre");
+    for (const hazard of loop.wave.hazards) {
+      const d = Math.hypot(wrapDelta(hazard.x - ship.x, BOUNDS.w), wrapDelta(hazard.y - ship.y, BOUNDS.h));
+      assert(d > hazard.radius + SHIP_HIT_RADIUS,
+        `seed ${seed}: a wave 1 hazard spawned ${d.toFixed(1)}px of the ship — within contact range (${hazard.radius + SHIP_HIT_RADIUS}px)`);
+    }
+  }
 });
 
 await check("one tick advances the ship along its heading and wraps the position", () => {
