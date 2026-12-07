@@ -8,7 +8,8 @@
 //     (no animation loop, no timers, nothing painted, start visible, world hidden);
 //   - pressing Enter / clicking Start more than once is a harmless no-op;
 //   - a window resize after Start repaints the static shell to the current size,
-//     while a redundant resize does not reallocate the canvas backing store;
+//     while a redundant resize does not reallocate the canvas backing store, and
+//     a resize before Start paints nothing;
 //   - Start moves focus into the world, and Enter on the exit link still navigates
 //     (the document keydown handler does not start the game from the link);
 //   - the defensive early returns are exercised when the start screen or world is missing.
@@ -230,6 +231,18 @@ const scenarios = [
       `canvas backing store did not follow the window (${canvas.width}x${canvas.height})`);
     assert(rafCalls === 0, `expected no requestAnimationFrame calls on resize, got ${rafCalls}`);
     assert(timerCalls === 0, `expected no timers on resize, got ${timerCalls}`);
+  }],
+  ["a resize before Start does not paint the canvas", async () => {
+    const env = installGlobals();
+    await importMain();
+    fireResize(env);
+    const startScreen = env.elements["start"];
+    const world = env.elements["world"];
+    const canvas = env.elements["scene"];
+    assert(!startScreen.classList.contains("hidden"), "start screen was hidden by a resize before Start");
+    assert(!world.classList.contains("active"), "world was activated by a resize before Start");
+    const fillRects = canvas._ctx ? canvas._ctx.calls.filter(([name]) => name === "fillRect") : [];
+    assert(fillRects.length === 0, `expected zero fillRects on a resize before Start, got ${fillRects.length}`);
   }],
   ["the palette is applied to the page's custom properties", async () => {
     const env = installGlobals();
