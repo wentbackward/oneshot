@@ -18,7 +18,7 @@ import { PALETTE } from "./palette.js";
 import { createShip, DEFAULT_HEADING } from "./ship.js";
 import { createRun, restartRun, writeBestScore } from "./damage.js";
 import { loadSettings, saveSettings } from "./settings.js";
-import { renderHelp } from "./help.js";
+import { renderHelp, renderControlsSummary } from "./help.js";
 import { createAudio } from "./sound.js";
 import { createLoop } from "./loop.js";
 
@@ -65,6 +65,7 @@ function storage() {
 }
 
 const startScreen = document.getElementById("start");
+const controlsSummary = document.getElementById("controls-summary");
 const world = document.getElementById("world");
 const canvas = document.getElementById("scene");
 const startButton = document.getElementById("start-btn");
@@ -188,6 +189,9 @@ for (const el of [soundInput, volumeInput].filter(Boolean)) {
 // Render the Help content once at boot — the dialog always reflects the locked
 // content contract, never stale markup.
 if (helpBody) renderHelp(helpBody);
+// The start screen's summary is rebuilt from the locked help content, so the
+// advertised controls can never drift from the Help dialog.
+if (controlsSummary) renderControlsSummary(controlsSummary);
 
 // Exported as the shell's run seam: the loop (and the tests) drive a live
 // score/over state through it; the game-over seam below records the best.
