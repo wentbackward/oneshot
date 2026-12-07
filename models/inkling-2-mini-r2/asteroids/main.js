@@ -14,6 +14,8 @@
 import { PALETTE } from "./palette.js";
 import { createShip, DEFAULT_HEADING } from "./ship.js";
 import { createRun, restartRun, writeBestScore } from "./damage.js";
+import { loadSettings, saveSettings } from "./settings.js";
+import { renderHelp } from "./help.js";
 
 // Named hex block -> page custom property. The start screen and the canvas shell
 // both read these vars, so the palette stays the single source of truth.
@@ -66,6 +68,143 @@ const gameOverScreen = document.getElementById("game-over");
 const overScore = document.getElementById("over-score");
 const overBest = document.getElementById("over-best");
 const bestStart = document.getElementById("best-start");
+
+// ---- Help / Settings dialogs (issue #204) ─────────────────────────────────
+// Two full-screen aria-modal dialogs opened from the start screen (the pause menu
+// wires the same seam — openScreen/closeScreen — in the pause-menu ticket). The
+// underlying screen is inert while a dialog is open; focus steps through the
+// dialog's focusable controls by hand (Tab/Shift+Tab, wrapping at the boundaries,
+// focus escaped by a click pulled back to the first control); Escape closes the
+// dialog and returns focus to the opener. Settings persist in localStorage and
+// apply live (in-memory settings + readout + storage, synchronously).
+const helpEl = document.getElementById("help");
+const helpBody = document.getElementById("help-body");
+const helpDoneBtn = document.getElementById("help-done-btn");
+const settingsEl = document.getElementById("settings");
+const soundInput = document.getElementById("sound-input");
+const volumeInput = document.getElementById("volume-input");
+const volumeValue = document.getElementById("volume-value");
+const settingsDoneBtn = document.getElementById("settings-done-btn");
+const helpBtn = document.getElementById("help-btn");
+const settingsBtn = document.getElementById("settings-btn");
+
+let settings = loadSettings(storage());
+
+let activeScreen = null;        // "help" | "settings" | null
+let screenReturnEl = null;      // the button that opened the screen
+let screenUnderlying = null;    // the screen that sits underneath the dialog
+let screenUnderlyingAria = null; // its aria-hidden value before the dialog opened (null when absent)
+
+function dialogFocusables(el) {
+  return Array.from(el.querySelectorAll("a, button, input"));
+}
+
+function syncSettingsUI() {
+  if (soundInput) soundInput.checked = settings.sound;
+  if (volumeInput) volumeInput.value = String(Math.round(settings.volume * 100));
+  updateSettingsReadouts();
+}
+
+function updateSettingsReadouts() {
+  if (volumeValue) volumeValue.textContent = `${Math.round(settings.volume * 100)}%`;
+}
+
+// One place where the UI becomes the live settings: read the inputs, sanitize +
+// persist, and refresh the readouts. Applied on every input, before the dialog
+// closes — a sound-on/off toggle or a volume drag takes effect immediately.
+function applySettingsFromUI() {
+  if (!soundInput || !volumeInput) return;
+  settings = saveSettings(storage(), {
+    sound: soundInput.checked === true,
+    volume: Number(volumeInput.value) / 100,
+  });
+  updateSettingsReadouts();
+}
+
+function onDialogKeyDown(el) {
+  return (event) => {
+    const isTab = event.key === "Tab" || event.code === "Tab";
+    if (!isTab) return;
+    const focusables = dialogFocusables(el);
+    if (focusables.length === 0) return;
+    const current = document.activeElement;
+    const idx = focusables.indexOf(current);
+    event.preventDefault();
+    if (idx === -1) {
+      focusables[0].focus();
+      return;
+    }
+    if (event.shiftKey) {
+      focusables[idx === 0 ? focusables.length - 1 : idx - 1].focus();
+    } else {
+      focusables[idx === focusables.length - 1 ? 0 : idx + 1].focus();
+    }
+  };
+}
+
+// The seam the pause menu (#205) will wire its Help/Settings buttons to: open a
+// dialog over an opener, inert the underlying screen, focus the dialog's first
+// control. Keyboard-complete and inert-aware; called by tests as the contract.
+export function openScreen(name, opener, underlying) {
+  if (activeScreen) return;
+  const el = name === "help" ? helpEl : settingsEl;
+  if (!el) return;
+  activeScreen = name;
+  screenReturnEl = opener ?? null;
+  screenUnderlying = underlying ?? null;
+  screenUnderlyingAria = screenUnderlying ? (screenUnderlying.getAttribute("aria-hidden") ?? null) : null;
+  if (screenUnderlying) {
+    screenUnderlying.inert = true;
+    screenUnderlying.setAttribute("aria-hidden", "true");
+  }
+  if (name === "settings") syncSettingsUI();
+  el.classList.add("active");
+  el.setAttribute("aria-hidden", "false");
+  // Focus the first focusable control — Back for Help, the sound toggle for
+  // Settings — so the keyboard user never has to hunt for it.
+  const focusTarget = dialogFocusables(el)[0];
+  if (focusTarget && typeof focusTarget.focus === "function") focusTarget.focus();
+}
+
+export function closeScreen() {
+  if (!activeScreen) return;
+  const el = activeScreen === "help" ? helpEl : settingsEl;
+  if (el) {
+    el.classList.remove("active");
+    el.setAttribute("aria-hidden", "true");
+  }
+  if (screenUnderlying) {
+    screenUnderlying.inert = false;
+    // Restore the underlying screen to its original markup — if it was opened
+    // with no aria-hidden attribute (the start screen), remove the one the
+    // open set rather than leaving a cosmetic aria-hidden behind.
+    if (screenUnderlyingAria == null) {
+      if (typeof screenUnderlying.removeAttribute === "function") screenUnderlying.removeAttribute("aria-hidden");
+    } else {
+      screenUnderlying.setAttribute("aria-hidden", screenUnderlyingAria);
+    }
+  }
+  const returnEl = screenReturnEl;
+  activeScreen = null;
+  screenReturnEl = null;
+  screenUnderlying = null;
+  screenUnderlyingAria = null;
+  if (returnEl && typeof returnEl.focus === "function") returnEl.focus();
+}
+
+if (helpEl) helpEl.addEventListener("keydown", onDialogKeyDown(helpEl));
+if (settingsEl) settingsEl.addEventListener("keydown", onDialogKeyDown(settingsEl));
+if (helpBtn) helpBtn.addEventListener("click", () => openScreen("help", helpBtn, startScreen));
+if (settingsBtn) settingsBtn.addEventListener("click", () => openScreen("settings", settingsBtn, startScreen));
+if (helpDoneBtn) helpDoneBtn.addEventListener("click", closeScreen);
+if (settingsDoneBtn) settingsDoneBtn.addEventListener("click", closeScreen);
+for (const el of [soundInput, volumeInput].filter(Boolean)) {
+  el.addEventListener("input", applySettingsFromUI);
+}
+
+// Render the Help content once at boot — the dialog always reflects the locked
+// content contract, never stale markup.
+if (helpBody) renderHelp(helpBody);
 
 // Exported as the shell's run seam: the loop (and the tests) drive a live
 // score/over state through it; the game-over seam below records the best.
@@ -160,6 +299,12 @@ function restartGame() {
 }
 
 document.addEventListener("keydown", (event) => {
+  // The open dialog owns the keyboard — Escape closes it (never starts or restarts
+  // the run), every other key is left to the dialog.
+  if (activeScreen) {
+    if (event.key === "Escape" || event.code === "Escape") closeScreen();
+    return;
+  }
   if (run.over && (event.key === "Enter" || event.key === "r" || event.key === "R")) {
     restartGame();
     return;
