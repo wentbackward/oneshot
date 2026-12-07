@@ -7,7 +7,11 @@
 //   - the world shell is painted once (a static frame) and nothing moves before Start
 //     (no animation loop, no timers, nothing painted, start visible, world hidden);
 //   - pressing Enter / clicking Start more than once is a harmless no-op;
-//   - a window resize after Start repaints the static shell to the current size.
+//   - a window resize after Start repaints the static shell to the current size,
+//     while a redundant resize does not reallocate the canvas backing store;
+//   - Start moves focus into the world, and Enter on the exit link still navigates
+//     (the document keydown handler does not start the game from the link);
+//   - the defensive early returns are exercised when the start screen or world is missing.
 //
 // Markup facts (title, description, controls summary, exit link) are review-only:
 // verified once at review, not pinned here and not by the sandbox gate (which only
@@ -93,14 +97,17 @@ class FakeEl {
     if (!this._ctx) this._ctx = makeFakeCtx();
     return this._ctx;
   }
-  focus() {}
+  focus() {
+    this.focusCalls = (this.focusCalls || 0) + 1;
+  }
 }
 
 let rafCalls = 0;
 let timerCalls = 0;
 let docHandlers = {};
 
-function installGlobals() {
+function installGlobals({ ids = ["start", "world", "scene", "start-btn"] } = {}) {
+  const wanted = new Set(ids);
   const elements = {};
   const winHandlers = {};
   rafCalls = 0;
@@ -124,6 +131,7 @@ function installGlobals() {
   globalThis.document = {
     documentElement,
     getElementById: (id) => {
+      if (!wanted.has(id)) return null;
       if (!elements[id]) {
         elements[id] = new FakeEl(id === "scene" ? "canvas" : "div", id);
         elements[id].attachClassList();
@@ -141,9 +149,9 @@ function fireResize(env) {
   for (const fn of env.winHandlers.resize || []) fn();
 }
 
-function pressKey(key) {
+function pressKey(key, target) {
   for (const fn of docHandlers.keydown || []) {
-    fn({ key, preventDefault() {} });
+    fn({ key, target, preventDefault() {} });
   }
 }
 
@@ -236,6 +244,53 @@ const scenarios = [
     assert(props["--drone"] === "#ff5e7a", `--drone was ${props["--drone"]}`);
     assert(props["--star"] === "#d8e2ee", `--star was ${props["--star"]}`);
     assert(props["--horizon"] === "#2a3650", `--horizon was ${props["--horizon"]}`);
+  }],
+  ["startGame moves focus into the world after hiding the start screen", async () => {
+    const env = installGlobals();
+    await importMain();
+    env.elements["start-btn"]._listeners.click();
+    assert(env.elements["world"].focusCalls > 0, "focus was not moved into the world");
+    assert(env.elements["start"].classList.contains("hidden"), "start screen was not hidden");
+    assert(env.elements["world"].classList.contains("active"), "world was not activated");
+  }],
+  ["Enter on the exit link does not start the game — the link still navigates", async () => {
+    const env = installGlobals({ ids: ["start", "world", "scene", "start-btn", "exit-link"] });
+    await importMain();
+    pressKey("Enter", env.elements["exit-link"]);
+    const startScreen = env.elements["start"];
+    const world = env.elements["world"];
+    assert(!startScreen.classList.contains("hidden"), "start screen was hidden on Enter over the exit link");
+    assert(!world.classList.contains("active"), "world was activated on Enter over the exit link");
+    assert(!env.elements["scene"]._ctx, "the canvas was painted on Enter over the exit link");
+  }],
+  ["a redundant resize (same size) does not reallocate the canvas backing store", async () => {
+    const env = installGlobals();
+    await importMain();
+    env.elements["start-btn"]._listeners.click();
+    const canvas = env.elements["scene"];
+    const callsBefore = canvas._ctx.calls.filter(([name]) => name === "fillRect").length;
+    const w = canvas.width;
+    const h = canvas.height;
+    fireResize(env);
+    const callsAfter = canvas._ctx.calls.filter(([name]) => name === "fillRect").length;
+    assert(callsAfter === callsBefore, `redundant resize repainted the shell (${callsBefore} -> ${callsAfter} fillRects)`);
+    assert(canvas.width === w && canvas.height === h, "canvas backing store was reallocated on a redundant resize");
+  }],
+  ["startGame bails out when the start screen is missing", async () => {
+    const env = installGlobals({ ids: ["world", "scene", "start-btn"] });
+    await importMain();
+    env.elements["start-btn"]._listeners.click();
+    assert(!env.elements["world"].classList.contains("active"), "world was activated without a start screen");
+    assert(!env.elements["scene"]._ctx, "the canvas was painted without a start screen");
+  }],
+  ["startGame bails out when the world is missing", async () => {
+    const env = installGlobals({ ids: ["start", "scene", "start-btn"] });
+    await importMain();
+    env.elements["start-btn"]._listeners.click();
+    const startScreen = env.elements["start"];
+    const canvas = env.elements["scene"];
+    assert(!startScreen.classList.contains("hidden"), "start screen was hidden without a world");
+    assert(!canvas._ctx, "the canvas was painted without a world");
   }],
 ];
 
