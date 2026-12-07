@@ -20,13 +20,14 @@ const entry = path.join(root, "src", "ui", "main.ts");
 // --out <path> overrides the output file (absolute or relative to the cwd).
 const argv = process.argv.slice(2);
 const outFlagIndex = argv.indexOf("--out");
-if (outFlagIndex !== -1 && (outFlagIndex + 1 >= argv.length || !argv[outFlagIndex + 1])) {
+const outValue = outFlagIndex === -1 ? undefined : argv[outFlagIndex + 1];
+if (outFlagIndex !== -1 && (outValue === undefined || outValue === "" || outValue.startsWith("--"))) {
   console.error("build-2048: --out requires a path");
   process.exit(2);
 }
 const outFile = outFlagIndex === -1
   ? path.join(root, "2048.html")
-  : path.resolve(argv[outFlagIndex + 1]);
+  : path.resolve(outValue);
 
 const CSS = `
   :root {
@@ -99,12 +100,12 @@ if (argv.includes("--check")) {
   const built = await build();
   const current = existsSync(outFile) ? readFileSync(outFile, "utf8") : null;
   if (current !== built) {
-    console.error("build-2048: 2048.html is stale — run `node scripts/build-2048.mjs` and commit the result");
+    console.error(`build-2048: ${outFile} is stale — run \`node scripts/build-2048.mjs\` and commit the result`);
     process.exit(1);
   }
-  console.log("build-2048: 2048.html is in sync");
+  console.log(`build-2048: ${outFile} is in sync`);
 } else {
   const html = await build();
   writeFileSync(outFile, html);
-  console.log("build-2048: wrote 2048.html");
+  console.log(`build-2048: wrote ${outFile}`);
 }
