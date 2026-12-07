@@ -6,8 +6,11 @@
 // Tests drive the loop by stepping it with an injected clock — never the DOM.
 //
 // Contract (locked by tests/asteroids-loop.test.mjs):
-//   - reset() — a fresh run: wave 1, the ship respawned at the centre spawn
-//     point, clock/lasers/particles/launcher cleared, active = true;
+//   - reset() — wave 1 spawned clear of the ship, the ship respawned at the
+//     centre spawn point, clock/lasers/particles/launcher cleared, active = true.
+//     reset() does NOT clear the run's over/hud state — it must be paired with
+//     restartRun() from damage.js for a fresh run (the shell's restartGame()
+//     always does this);
 //   - stop() — active = false: the loop freezes; the scene is not cleared;
 //   - resume() — active = true; the state is kept;
 //   - tick(dt, input) — advance one frame: the ship, lasers, hazards, drones,
@@ -47,6 +50,10 @@ export function createLoop({ run, bounds, rng = Math.random, audio = null, onGam
   // Reused combined hazard list — one allocation at creation, never per tick.
   const scratch = [];
 
+  // Respawns the ship, spawns wave 1 clear of it and clears the clock and the
+  // entities. This does NOT clear the run's over/hud state — the shell pairs it
+  // with restartRun() (the Game Over restart seam) for a fresh run, exactly as
+  // restartGame() does.
   function reset() {
     wave = createWave(1);
     const ship = run.ship;
