@@ -23,7 +23,6 @@ import { wrap } from "./ship.js";
 
 export const ROCK_RADII = Object.freeze({ large: 32, medium: 16, small: 8 });
 export const ROCK_POINTS = Object.freeze({ large: 20, medium: 10, small: 5 });
-export const ROCK_SIZES = Object.freeze(["large", "medium", "small"]);
 
 // Drift speed bounds (px/s) — every rock drifts at a speed inside this range.
 export const MIN_DRIFT_SPEED = 40;

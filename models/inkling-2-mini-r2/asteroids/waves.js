@@ -7,7 +7,7 @@
 //   - a wave is created with createWave() and filled by startWave() (large rocks at a
 //     count that grows with the wave number);
 //   - a wave completes only when every live hazard — including split children — is
-//     destroyed; destroying one hazard drops 0, 1 or 2 children into the same wave;
+//     destroyed; destroying one hazard drops 0 or 2 children into the same wave;
 //   - on completion the wave pauses ~3 s, shows a banner announcing the next wave, then
 //     starts the next wave (more large rocks);
 //   - kills report their points via destroyHazard() for the HUD to score.
