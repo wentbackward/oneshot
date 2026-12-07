@@ -57,7 +57,7 @@ const CSS = `
   }
 `;
 
-function renderHtml(scriptText) {
+export function renderHtml(scriptText) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -96,16 +96,25 @@ async function build() {
   return renderHtml(js);
 }
 
-if (argv.includes("--check")) {
-  const built = await build();
-  const current = existsSync(outFile) ? readFileSync(outFile, "utf8") : null;
-  if (current !== built) {
-    console.error(`build-2048: ${outFile} is stale — run \`node scripts/build-2048.mjs\` and commit the result`);
-    process.exit(1);
+async function main() {
+  if (argv.includes("--check")) {
+    const built = await build();
+    const current = existsSync(outFile) ? readFileSync(outFile, "utf8") : null;
+    if (current !== built) {
+      console.error(`build-2048: ${outFile} is stale — run \`node scripts/build-2048.mjs\` and commit the result`);
+      process.exit(1);
+    }
+    console.log(`build-2048: ${outFile} is in sync`);
+  } else {
+    const html = await build();
+    writeFileSync(outFile, html);
+    console.log(`build-2048: wrote ${outFile}`);
   }
-  console.log(`build-2048: ${outFile} is in sync`);
-} else {
-  const html = await build();
-  writeFileSync(outFile, html);
-  console.log(`build-2048: wrote ${outFile}`);
+}
+
+// Only run the CLI when invoked directly — tests import renderHtml for the
+// inlining-safety contract without triggering a build.
+const isDirectRun = !!process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isDirectRun) {
+  await main();
 }
