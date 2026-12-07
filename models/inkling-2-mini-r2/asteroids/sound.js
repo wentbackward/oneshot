@@ -65,16 +65,21 @@ export function sanitizeSoundSettings(raw) {
 // Never throws: every failure path — missing/partial/throwing context, unknown
 // event, disabled sound — returns false instead.
 export function playSound(ctx, event, settings) {
-  const s = sanitizeSoundSettings(settings);
-  if (!s.sound) return false;
-  if (s.volume <= 0) return false;
-  // Own-property lookup: an unknown event name that matches an Object.prototype
-  // key ("constructor", "toString", "__proto__", ...) must be rejected, never
-  // resolved as a truthy "clip" through the prototype chain.
-  const clip = Object.hasOwn(CLIPS, event) ? CLIPS[event] : undefined;
-  if (!clip) return false;
-  if (!ctx) return false;
+  // Everything above the context build — settings normalisation and the
+  // own-property clip lookup — lives inside the try so that any hostile
+  // value (a settings proxy whose get traps throw, an event whose toString
+  // throws during ToPropertyKey coercion) is swallowed, never propagated.
   try {
+    const s = sanitizeSoundSettings(settings);
+    if (!s.sound) return false;
+    if (s.volume <= 0) return false;
+    // Own-property lookup: an unknown event name that matches an Object.prototype
+    // key ("constructor", "toString", "__proto__", ...) must be rejected, never
+    // resolved as a truthy "clip" through the prototype chain.
+    const clip = Object.hasOwn(CLIPS, event) ? CLIPS[event] : undefined;
+    if (!clip) return false;
+    if (!ctx) return false;
+
     const t = typeof ctx.currentTime === "number" && Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
     const gain = ctx.createGain();
     if (!gain || !gain.gain) return false;
