@@ -88,6 +88,14 @@ function startGame() {
 
 if (startButton) startButton.addEventListener("click", startGame);
 
+// Keep the static shell following the window: a resize repaints the static frame
+// at the new size. Nothing moves, nothing loops, nothing schedules on resize.
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("resize", () => {
+    if (world && world.classList.contains("active")) paintShell();
+  });
+}
+
 document.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && startScreen && !startScreen.classList.contains("hidden")) {
     startGame();
