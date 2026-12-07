@@ -49,3 +49,74 @@ export function drawShip(ctx, ship, { time = 0, nose = 10, halfWidth = 6 } = {})
   ctx.stroke();
   ctx.restore();
 }
+
+// The hazards/lasers/HUD renderers draw from the palette (asteroids/palette.js) —
+// the same single source of truth every other visual reads.
+import { PALETTE } from "./palette.js";
+
+// Draw the laser as a fading trail: a sequence of short segments behind the tip,
+// each with decaying alpha and a tapering width, plus the bright tip circle.
+// The trail points back along the heading (the laser just came from here).
+// `segmentCount` is the number of trail segments (default 6); `trailLength` is the
+// full length of the trail in px (default 42). No images, no gradients.
+export function drawLaser(ctx, laser, { segmentCount = 6, trailLength = 42 } = {}) {
+  const dirX = Math.cos(laser.heading);
+  const dirY = Math.sin(laser.heading);
+  ctx.save();
+  ctx.strokeStyle = PALETTE.LASER;
+  for (let i = 0; i < segmentCount; i += 1) {
+    const t = i / segmentCount;                 // 0 at the tip, 1 at the tail
+    const alpha = 0.9 - 0.75 * t;                // decays from 0.9 toward 0.15
+    const p0x = laser.x - dirX * (trailLength * t);
+    const p0y = laser.y - dirY * (trailLength * t);
+    const p1x = laser.x - dirX * (trailLength * (t + 1 / segmentCount));
+    const p1y = laser.y - dirY * (trailLength * (t + 1 / segmentCount));
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = 3 - 2 * t;                   // taper 3px -> 1px
+    ctx.beginPath();
+    ctx.moveTo(p0x, p0y);
+    ctx.lineTo(p1x, p1y);
+    ctx.stroke();
+  }
+  // Bright tip.
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = PALETTE.LASER;
+  ctx.beginPath();
+  ctx.arc(laser.x, laser.y, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// Draw explosion particles as vector circles, fading out over their lifetime.
+// No images, no gradients: each particle is one `arc` + `fill` in the palette.
+export function drawParticles(ctx, particles, { palette = PALETTE } = {}) {
+  for (const p of particles) {
+    const fade = p.maxLife > 0 ? Math.max(0, p.life / p.maxLife) : 0;
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = palette.ASTEROID;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  return particles.length;
+}
+
+// Draw the HUD: score, wave and hull (as pips — live pips filled, lost pips dim).
+// Vector text and rects from the palette; the state comes from asteroids/hud.js.
+export function drawHud(ctx, hud, { x = 12, y = 18 } = {}) {
+  ctx.save();
+  ctx.textAlign = "left";
+  ctx.font = "600 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+  ctx.fillStyle = PALETTE.INK;
+  ctx.fillText(`SCORE ${hud.score}`, x, y);
+  ctx.fillText(`WAVE ${hud.wave}`, x, y + 18);
+  ctx.fillText("HULL", x, y + 36);
+  for (let i = 0; i < hud.maxHull; i += 1) {
+    ctx.fillStyle = i < hud.hull ? PALETTE.SHIP : PALETTE.DIM;
+    ctx.fillRect(x + 52 + i * 16, y + 36 - 12, 12, 10);
+  }
+  ctx.restore();
+}
+
