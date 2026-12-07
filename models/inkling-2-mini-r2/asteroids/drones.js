@@ -24,9 +24,10 @@ export const DRONE_RADIUS = 10;   // px — half-size of the spiky marker
 export const DRONE_POINTS = 25;   // points — more than any rock (rocks score 20/10/5)
 export const DRONE_SPEED = 90;    // px/s — chase speed toward the player
 
-// How many drones a wave spawns. Wave 1 and below spawn none; each later wave adds one.
+// How many drones a wave spawns. Integer waves only — the wave machine always increments
+// by 1 — so the count is exactly waveNumber - 1; wave 1 and below spawn none.
 export function droneCount(waveNumber) {
-  return waveNumber >= 2 ? Math.floor(waveNumber) - 1 : 0;
+  return waveNumber >= 2 ? waveNumber - 1 : 0;
 }
 
 // `phase` sets the visual pulse phase explicitly (tests and renderers); otherwise it
