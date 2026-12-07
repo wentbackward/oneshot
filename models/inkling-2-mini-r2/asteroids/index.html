@@ -101,8 +101,6 @@
   .world { position: fixed; inset: 0; display: none; }
   .world.active { display: block; }
   .world canvas { display: block; width: 100%; height: 100%; }
-  @media (prefers-reduced-motion: reduce) { .start .start-btn { transition: none; } }
-
   /* ============ Start screen actions (Help / Settings) ============ */
   .start-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; }
   .menu-btn {
@@ -143,7 +141,7 @@
   .help-list b { color: var(--ink); font-weight: 600; }
   .help-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; color: var(--dim); }
   .help-table th, .help-table td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--line); }
-  .help-table th { color: var(--dim); letter-spacing: 0.12em; text-transform: uppercase; font-size: 0.8rem; }
+  .help-table th { color: var(--dim); letter-spacing: 0.12em; text-transform: uppercase; font-size: 0.875rem; }
   .help-table td:last-child { text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; }
   .help-rule { margin: 0; font-size: 0.9rem; line-height: 1.6; color: var(--dim); }
   .dialog-btn {
@@ -197,7 +195,6 @@
     <p class="over-best" id="over-best">BEST 0</p>
     <p class="over-hint">Enter or R &mdash; fresh run</p>
   </div>
-
 
   <div class="dialog" id="help" role="dialog" aria-modal="true" aria-labelledby="help-heading" aria-hidden="true">
     <div class="dialog-card">
