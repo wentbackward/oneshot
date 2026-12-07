@@ -20,7 +20,7 @@
 //
 // State machine: idle -> active -> pause -> banner -> active(next wave).
 
-import { createRock, splitRock, stepHazards, ROCK_RADII } from "./hazards.js";
+import { createRock, splitRock, stepHazards, ROCK_RADII, ROCK_POINTS } from "./hazards.js";
 import { createDrone, droneCount, DRONE_RADIUS, DRONE_POINTS } from "./drones.js";
 
 // --- named-constant block (PRD §Tuning) ---
@@ -71,10 +71,10 @@ export function startWave(wave, bounds, rng = Math.random) {
 }
 
 // Destroy one live hazard: it leaves the wave, drops its split children into the
-// same wave, and reports the points to score. Drones drop nothing — they never
-// split — and report the points carried by the hazard itself (DRONE_POINTS from the
-// constructor); a caller-supplied bare drone without points falls back to DRONE_POINTS.
-// Returns null for a foreign hazard.
+// same wave, and reports the points carried by the hazard itself (ROCK_POINTS or
+// DRONE_POINTS from the constructors). Drones drop nothing — they never split — and
+// a caller-supplied bare hazard without points of its own falls back to the size
+// lookup (rocks) or DRONE_POINTS (drones). Returns null for a foreign hazard.
 export function destroyHazard(wave, hazard, rng = Math.random) {
   const droneIndex = wave.drones.indexOf(hazard);
   if (droneIndex !== -1) {
@@ -83,10 +83,10 @@ export function destroyHazard(wave, hazard, rng = Math.random) {
   }
   const index = wave.hazards.indexOf(hazard);
   if (index === -1) return null;
-  const { points, children } = splitRock(hazard, rng);
+  const { children } = splitRock(hazard, rng);
   wave.hazards.splice(index, 1);
   for (const child of children) wave.hazards.push(child);
-  return { points, hazard, children };
+  return { points: hazard.points ?? ROCK_POINTS[hazard.size], hazard, children };
 }
 
 // Advance the wave by one step: drift the live hazards, or run the
