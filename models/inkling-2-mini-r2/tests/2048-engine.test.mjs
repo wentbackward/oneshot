@@ -35,12 +35,10 @@ const sandbox = path.resolve(here, "..");
 const engine = await import(pathToFileURL(path.join(sandbox, "src", "engine", "index.ts")).href);
 const { createGame, slideAndMerge, mulberry32 } = engine;
 
-let passed = 0;
 let failed = 0;
 async function check(name, fn) {
   try {
     await fn();
-    passed += 1;
     console.log(`ok   - ${name}`);
   } catch (err) {
     failed += 1;
