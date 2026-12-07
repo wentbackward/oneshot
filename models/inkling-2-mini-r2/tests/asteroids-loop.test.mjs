@@ -843,5 +843,29 @@ await check("game over shows the end state, and Enter restarts the run cleanly",
     "the scene repainted for the fresh run");
 });
 
+await check("game over → Enter restart drops held keys: the fresh run starts clean, no stale thrust impulse", async () => {
+  // The review reproduced the stale-impulse case: start → hold W (3 frames) →
+  // gameOver() → Enter → 4 frames → the ship keeps the key's momentum instead of
+  // resuming from a clean state (the pause-menu path drops keys via openPauseMenu,
+  // but the Game Over path did not). Drive the exact reported scenario.
+  const env = installShellGlobals();
+  const module = await importShell();
+  startGame(env);
+  fireWindowKeydown(env, "KeyW");
+  driveFrames(3);
+  assert(Math.hypot(module.run.ship.vx, module.run.ship.vy) > 3,
+    "the ship thrusts while the key is held (so the stale-key case is observable)");
+
+  module.gameOver();
+  fireKeyDown(env, { key: "Enter", code: "Enter" });
+  assert(module.run.over === false, "the run restarted");
+  assert(env.elements["game-over"].classList.contains("hidden"), "the Game Over screen hid");
+
+  driveFrames(4);
+  const ship = module.run.ship;
+  assert(Math.hypot(ship.vx, ship.vy) < 3,
+    `the fresh run does not start with a stale thrust impulse (speed ${Math.hypot(ship.vx, ship.vy)} px/s)`);
+});
+
 console.log(`\n${failures === 0 ? "ALL PASSED" : "FAILURES"} — ${failures} failed`);
 process.exit(failures ? 1 : 0);
