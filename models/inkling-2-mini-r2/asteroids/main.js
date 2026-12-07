@@ -72,11 +72,12 @@ const bestStart = document.getElementById("best-start");
 // ---- Help / Settings dialogs (issue #204) ─────────────────────────────────
 // Two full-screen aria-modal dialogs opened from the start screen (the pause menu
 // wires the same seam — openScreen/closeScreen — in the pause-menu ticket). The
-// underlying screen is inert while a dialog is open; focus steps through the
-// dialog's focusable controls by hand (Tab/Shift+Tab, wrapping at the boundaries,
-// focus escaped by a click pulled back to the first control); Escape closes the
-// dialog and returns focus to the opener. Settings persist in localStorage and
-// apply live (in-memory settings + readout + storage, synchronously).
+// underlying screen is inert while a dialog is open; one document-level capture
+// listener owns the keyboard while a dialog is open (Escape closes it and returns
+// focus to the opener; Tab/Shift+Tab step through the dialog's controls, wrapping
+// at the boundaries, and pull focus back to the first control when focus escapes
+// the dialog). Settings persist in localStorage and apply live (in-memory settings
+// + readout + storage, synchronously).
 const helpEl = document.getElementById("help");
 const helpBody = document.getElementById("help-body");
 const helpDoneBtn = document.getElementById("help-done-btn");
@@ -119,27 +120,6 @@ function applySettingsFromUI() {
     volume: Number(volumeInput.value) / 100,
   });
   updateSettingsReadouts();
-}
-
-function onDialogKeyDown(el) {
-  return (event) => {
-    const isTab = event.key === "Tab" || event.code === "Tab";
-    if (!isTab) return;
-    const focusables = dialogFocusables(el);
-    if (focusables.length === 0) return;
-    const current = document.activeElement;
-    const idx = focusables.indexOf(current);
-    event.preventDefault();
-    if (idx === -1) {
-      focusables[0].focus();
-      return;
-    }
-    if (event.shiftKey) {
-      focusables[idx === 0 ? focusables.length - 1 : idx - 1].focus();
-    } else {
-      focusables[idx === focusables.length - 1 ? 0 : idx + 1].focus();
-    }
-  };
 }
 
 // The seam the pause menu (#205) will wire its Help/Settings buttons to: open a
@@ -192,8 +172,6 @@ export function closeScreen() {
   if (returnEl && typeof returnEl.focus === "function") returnEl.focus();
 }
 
-if (helpEl) helpEl.addEventListener("keydown", onDialogKeyDown(helpEl));
-if (settingsEl) settingsEl.addEventListener("keydown", onDialogKeyDown(settingsEl));
 if (helpBtn) helpBtn.addEventListener("click", () => openScreen("help", helpBtn, startScreen));
 if (settingsBtn) settingsBtn.addEventListener("click", () => openScreen("settings", settingsBtn, startScreen));
 if (helpDoneBtn) helpDoneBtn.addEventListener("click", closeScreen);
@@ -298,11 +276,38 @@ function restartGame() {
   hideGameOverScreen();
 }
 
+// One capture-phase document listener owns the keyboard. While a dialog is open
+// it takes over: Escape closes the dialog (never starts or restarts the run),
+// Tab/Shift+Tab traps focus inside it — stepping through the dialog's focusable
+// controls, wrapping at the boundaries, and pulling focus back to the first
+// control when focus escaped the dialog (a click landed outside it). When no
+// dialog is open the keyboard is left to the start screen / Game Over / the exit
+// link (handled below), exactly as before the dialogs existed.
 document.addEventListener("keydown", (event) => {
-  // The open dialog owns the keyboard — Escape closes it (never starts or restarts
-  // the run), every other key is left to the dialog.
   if (activeScreen) {
-    if (event.key === "Escape" || event.code === "Escape") closeScreen();
+    if (event.key === "Escape" || event.code === "Escape") {
+      closeScreen();
+      return;
+    }
+    const isTab = event.key === "Tab" || event.code === "Tab";
+    if (!isTab) return;
+    const el = activeScreen === "help" ? helpEl : settingsEl;
+    if (!el) return;
+    const focusables = dialogFocusables(el);
+    if (focusables.length === 0) return;
+    const current = document.activeElement;
+    const idx = focusables.indexOf(current);
+    event.preventDefault();
+    if (idx === -1) {
+      // Focus escaped the dialog — pull it back to the first control.
+      focusables[0].focus();
+      return;
+    }
+    if (event.shiftKey) {
+      focusables[idx === 0 ? focusables.length - 1 : idx - 1].focus();
+    } else {
+      focusables[idx === focusables.length - 1 ? 0 : idx + 1].focus();
+    }
     return;
   }
   if (run.over && (event.key === "Enter" || event.key === "r" || event.key === "R")) {
@@ -314,7 +319,7 @@ document.addEventListener("keydown", (event) => {
   // Enter on the exit link must not start the game: the link navigates to the picker.
   if (event.target === exitLink) return;
   startGame();
-});
+}, true);
 
 // The shell's Game Over entry point — the loop calls this when the ship is
 // destroyed. It marks the run over, records the best through the same
