@@ -13,7 +13,7 @@
 //  - the walk-and-import mechanism is not vacuous: a non-erasable fixture throws
 //
 // Hermetic: no network, no npm install, no timers.
-import { readFileSync, writeFileSync, rmSync, readdirSync } from "node:fs";
+import { writeFileSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
