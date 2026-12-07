@@ -6,7 +6,8 @@
 //   - Start (click or Enter) hides the start screen and shows the canvas world shell;
 //   - the world shell is painted once (a static frame) and nothing moves before Start
 //     (no animation loop, no timers, nothing painted, start visible, world hidden);
-//   - pressing Enter / clicking Start more than once is a harmless no-op.
+//   - pressing Enter / clicking Start more than once is a harmless no-op;
+//   - a window resize after Start repaints the static shell to the current size.
 //
 // Markup facts (title, description, controls summary, exit link) are review-only:
 // verified once at review, not pinned here and not by the sandbox gate (which only
@@ -101,6 +102,7 @@ let docHandlers = {};
 
 function installGlobals() {
   const elements = {};
+  const winHandlers = {};
   rafCalls = 0;
   timerCalls = 0;
   docHandlers = {};
@@ -111,7 +113,12 @@ function installGlobals() {
       setProperty(k, v) { this.props[k] = String(v); },
     },
   };
-  globalThis.window = { innerWidth: 800, innerHeight: 600 };
+  globalThis.window = {
+    innerWidth: 800,
+    innerHeight: 600,
+    addEventListener: (type, fn) => { (winHandlers[type] = winHandlers[type] || []).push(fn); },
+    removeEventListener: () => {},
+  };
   globalThis.requestAnimationFrame = () => { rafCalls += 1; return 1; };
   globalThis.setTimeout = () => { timerCalls += 1; return 1; };
   globalThis.document = {
@@ -127,7 +134,11 @@ function installGlobals() {
       (docHandlers[type] = docHandlers[type] || []).push(fn);
     },
   };
-  return { elements, documentElement };
+  return { elements, documentElement, winHandlers };
+}
+
+function fireResize(env) {
+  for (const fn of env.winHandlers.resize || []) fn();
 }
 
 function pressKey(key) {
@@ -194,6 +205,23 @@ const scenarios = [
     assert(env.elements["start"].getAttribute("aria-hidden") === "true", "start screen aria-hidden was not true");
     assert(env.elements["world"].classList.contains("active"), "world was not activated");
     assert(env.elements["world"].getAttribute("aria-hidden") === "false", "world aria-hidden was not false");
+  }],
+  ["a window resize after Start repaints the static shell to the current window size", async () => {
+    const env = installGlobals();
+    await importMain();
+    env.elements["start-btn"]._listeners.click();
+    const canvas = env.elements["scene"];
+    const before = canvas._ctx.calls.filter(([name]) => name === "fillRect");
+    assert(before.length === 1, `expected one static frame paint after Start, got ${before.length}`);
+    canvas.clientWidth = 1024;
+    canvas.clientHeight = 768;
+    fireResize(env);
+    const after = canvas._ctx.calls.filter(([name]) => name === "fillRect");
+    assert(after.length === 2, `expected a repaint of the static shell on resize, got ${after.length} fillRects`);
+    assert(canvas.width === 1024 && canvas.height === 768,
+      `canvas backing store did not follow the window (${canvas.width}x${canvas.height})`);
+    assert(rafCalls === 0, `expected no requestAnimationFrame calls on resize, got ${rafCalls}`);
+    assert(timerCalls === 0, `expected no timers on resize, got ${timerCalls}`);
   }],
   ["the palette is applied to the page's custom properties", async () => {
     const env = installGlobals();
