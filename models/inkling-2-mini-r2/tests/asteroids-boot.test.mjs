@@ -257,6 +257,8 @@ const scenarios = [
     assert(props["--drone"] === "#ff5e7a", `--drone was ${props["--drone"]}`);
     assert(props["--star"] === "#d8e2ee", `--star was ${props["--star"]}`);
     assert(props["--horizon"] === "#2a3650", `--horizon was ${props["--horizon"]}`);
+    assert(props["--alert"] === "#ffc857", `--alert was ${props["--alert"]}`);
+    assert(props["--danger"] === "#ff5e7a", `--danger was ${props["--danger"]}`);
   }],
   ["startGame moves focus into the world after hiding the start screen", async () => {
     const env = installGlobals();
