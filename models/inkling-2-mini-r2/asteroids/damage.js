@@ -70,7 +70,7 @@ export function writeBestScore(storage, score) {
   try {
     storage.setItem(BEST_SCORE_KEY, String(n));
   } catch {
-    return best;
+    return n;
   }
   return n;
 }
