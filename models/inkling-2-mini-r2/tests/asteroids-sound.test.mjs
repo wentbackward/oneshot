@@ -238,6 +238,33 @@ const scenarios = [
       assert(sourceCount(protoCtx) === 0 && protoCtx.state.gains.length === 0, `a prototype-chain name ("${protoName}") still built something`);
     }
   }],
+  ["hostile event/settings values never throw out of playSound", async () => {
+    // the event coerced via ToPropertyKey inside the own-property lookup must
+    // not throw out of the documented "never throws" contract.
+    const hostileEvent = { toString() { throw new Error("boom"); } };
+    const ctx = fakeAudioContext();
+    let threw = null;
+    let played = null;
+    try {
+      played = playSound(ctx, hostileEvent, { sound: true, volume: 1 });
+    } catch (err) {
+      threw = err;
+    }
+    assert(threw === null, `playSound threw for a hostile event: ${threw && threw.message}`);
+    assert(played === false, "a hostile event must not report as played");
+    assert(sourceCount(ctx) === 0 && ctx.state.gains.length === 0, "a hostile event still built something");
+    // the settings read (.volume/.sound) must not throw either.
+    const hostileSettings = new Proxy({}, { get() { throw new Error("proxy get explodes"); } });
+    let threw2 = null;
+    let played2 = null;
+    try {
+      played2 = playSound({}, "shoot", hostileSettings);
+    } catch (err) {
+      threw2 = err;
+    }
+    assert(threw2 === null, `playSound threw for a hostile settings object: ${threw2 && threw2.message}`);
+    assert(played2 === false, "a hostile settings object must not report as played");
+  }],
   ["an override settings object wins over the constructor settings", async () => {
     let built = [];
     const factory = () => { const c = fakeAudioContext(); built.push(c); return c; };
