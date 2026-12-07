@@ -125,6 +125,15 @@ await check("the stored best is updated only when the score exceeds the current 
   assert(storage.writes === 1, "no extra write");
 });
 
+// A failing write (quota/blocked storage) must not roll the in-memory best
+// back: storage is best-effort, so the improved best is still returned.
+await check("a failing setItem still returns the improved best", () => {
+  const storage = makeStorage({ [BEST_SCORE_KEY]: "42" });
+  storage.setItem = () => { throw new Error("quota exceeded"); };
+  assert(writeBestScore(storage, 100) === 100, "the improved best should be returned even when the write fails");
+  assert(writeBestScore(storage, 10) === 42, "a non-improving score leaves the existing best alone even when the write fails");
+});
+
 // --- the contact flow ---
 
 await check("a hazard contact costs exactly 1 HP and spawns a bounded particle burst", () => {
