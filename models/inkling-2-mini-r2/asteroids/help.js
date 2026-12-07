@@ -34,12 +34,9 @@ export const HELP_CONTENT = Object.freeze({
 // call on every boot. Returns `body`.
 export function renderHelp(body) {
   if (!body) return null;
+  // textContent assignment replaces every child with a single empty text node —
+  // the one clear the real DOM needs; the build below repopulates the body.
   body.textContent = "";
-  for (let i = body.children.length - 1; i >= 0; i -= 1) {
-    const child = body.children[i];
-    if (typeof child.remove === "function") child.remove();
-    else body.children.splice(i, 1); // minimal fake — the real DOM branch handles it
-  }
 
   const goal = document.createElement("p");
   goal.className = "help-goal";
