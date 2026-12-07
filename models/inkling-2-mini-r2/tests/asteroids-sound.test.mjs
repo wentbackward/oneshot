@@ -135,6 +135,50 @@ const scenarios = [
       assert(data.some((v) => v !== 0), `"${event}" noise buffer was never filled`);
     }
   }],
+  ["an honest sampleRate is used as-is", async () => {
+    // The noise buffer is floor(dur x sampleRate) frames at the caller-provided
+    // rate — the clamp must never truncate an honest rate.
+    for (const event of ["explosion", "hit"]) {
+      const ctx = fakeAudioContext(); // 8000 Hz
+      const played = playSound(ctx, event, { sound: true, volume: 1 });
+      assert(played === true, `"${event}" did not report as played`);
+      const buf = ctx.state.noiseBuffers[0];
+      assert(buf.length === Math.floor(CLIPS[event].dur * ctx.sampleRate), `"${event}" built ${buf.length} frames, expected ${Math.floor(CLIPS[event].dur * ctx.sampleRate)} at ${ctx.sampleRate} Hz`);
+      assert(buf.sampleRate === 8000, `"${event}" buffer rate was ${buf.sampleRate}, expected the honest 8000 Hz`);
+    }
+  }],
+  ["a garbage sampleRate never drives a multi-hundred-million-frame buffer", async () => {
+    // A hostile/garbage context can lie about its sampleRate (1e9, 1e6, ...);
+    // the buffer length and the rate handed to createBuffer must both stay
+    // sane, never multi-hundred-million-frame. The fake records the requested
+    // length without allocating it, so the pre-fix failure is cheap.
+    for (const hostile of [1e9, 1e6, Infinity, NaN, -1e6]) {
+      const ctx = fakeAudioContext();
+      ctx.sampleRate = hostile;
+      const requested = [];
+      ctx.createBuffer = (channels, length, rate) => {
+        requested.push({ channels, length, sampleRate: rate });
+        return {
+          channels,
+          length,
+          sampleRate: rate,
+          data: new Float32Array(4), // tiny: the fill loop stays bounded
+          getChannelData() { return this.data; },
+        };
+      };
+      const played = playSound(ctx, "explosion", { sound: true, volume: 1 });
+      assert(played === true, `a garbage sampleRate (${hostile}) must still report as played`);
+      assert(requested.length === 1, `a garbage sampleRate (${hostile}) built no buffer`);
+      assert(
+        Number.isFinite(requested[0].length) && requested[0].length >= 1 && requested[0].length <= 200000,
+        `a garbage sampleRate (${hostile}) drove a ${requested[0].length}-frame buffer`,
+      );
+      assert(
+        Number.isFinite(requested[0].sampleRate) && requested[0].sampleRate >= 1 && requested[0].sampleRate <= 200000,
+        `a garbage sampleRate (${hostile}) was passed to createBuffer as rate ${requested[0].sampleRate}`,
+      );
+    }
+  }],
   ["sound on/off swallows every event silently", async () => {
     for (const event of SOUND_EVENTS) {
       const ctx = fakeAudioContext();
