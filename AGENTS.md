@@ -24,7 +24,10 @@ so the results can be compared side by side (see `README.md`).
   step where a human selects and approves graphics, and **§4: every product
   is a finished MVP** (start screen, pause menu, help, settings, exit link,
   a complete experience, a shell ticket and a final human playtest). The
-  PRD's acceptance criteria are the minimum, not the finish line.
+  PRD's acceptance criteria are the minimum, not the finish line. The
+  product must work end to end before the playtest, functional tests
+  must prove it from the user's side, and work moves out of scope only
+  to a named, open ticket.
 - Per-sandbox paths: the decision log is `models/<slug>/docs/DECISIONS.md`,
   tests are `models/<slug>/tests/*.test.mjs`, the gate is
   `models/<slug>/checks.json`. Any build tooling (`package.json`, `src/`,

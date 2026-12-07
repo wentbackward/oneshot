@@ -973,7 +973,7 @@ colorblind-safe ✓/✗ plus color.
   show a brief local sprite/total; the rules screen exposes exact formulas.
 - Every action produces visible feedback within 100 ms; animations never
   delay the next accepted turn.
-- Web Audio supplies hit, crit, gold, portal, death, and biome cues with
+- Sound cues for hit, crit, gold, portal, death and biome changes, with
   master mute/volume.
 - All actions have keyboard and mouse paths. No gameplay input is time
   limited. Reduced-motion mode disables shake/typewriter effects.
@@ -1125,6 +1125,7 @@ skill (asset-forge toolchain) defines and documents the overall look and feel:
 This product must be a **finished product**, not only a working feature set: it meets `STANDARDS.md` §4 (start screen, pause menu, help, settings, exit link, complete experience, input quality, and a final human playtest). Where this PRD excludes a feature, §4 still applies.
 
 - **Kind:** a game. Sections 3, 14 and 16 already describe most of the shell; §4 fills any gap.
+- **Playable:** from the title screen, a player can create a character, leave the Hub on an expedition, descend, fight, collect loot, die or return to the surface, come back to the Hub and set out again, with no page reload.
 - The title screen and the pause overlay link back to the hub (§4.1 item 5).
 - The pause overlay opens Help (the rules screen) and Settings, as well as Resume and Exit.
 - The last delivery increment (section 18) is the §4.4 playtest.

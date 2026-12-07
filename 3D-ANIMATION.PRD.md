@@ -54,5 +54,6 @@ This product must be a **finished product**, not only a working feature set: it 
 
 - **Kind:** a showcase (no win state). The start screen says what the user is looking at and what to try (orbit, explode, airflow).
 - **Pause menu (`Esc`):** Resume, Reset view, Help, Settings, Exit. Pausing stops the fans, the airflow and the camera motion.
+- **Playable:** from the start screen, a user can orbit the model, use each mode and each preset, and reset the view, with no page reload.
 - **Help:** every camera control (mouse, touch, keys), each mode and each preset.
 - **Settings:** render quality (shadows, bloom, particle count), reduced motion, sound if there is any.
