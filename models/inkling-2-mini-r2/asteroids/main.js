@@ -5,6 +5,9 @@
 // geometric start screen, and — on Start (click or Enter) — hides the start screen
 // and shows the canvas world shell. Nothing moves before Start and nothing animates
 // after it yet: there is no animation loop, no timer and no physics in this module.
+// Start moves focus into the world so focus never drops silently to BODY; the
+// document keydown handler deliberately leaves Enter on the exit link alone so
+// the link still navigates to the picker.
 import { PALETTE } from "./palette.js";
 
 // Named hex block -> page custom property. The start screen and the canvas shell
@@ -39,6 +42,7 @@ const startScreen = document.getElementById("start");
 const world = document.getElementById("world");
 const canvas = document.getElementById("scene");
 const startButton = document.getElementById("start-btn");
+const exitLink = document.getElementById("exit-link");
 
 // Deterministic static stars in the shell — [x fraction, y fraction, radius].
 const SHELL_STARS = [
@@ -52,6 +56,8 @@ function paintShell() {
   if (!canvas || typeof canvas.getContext !== "function") return;
   const w = canvas.clientWidth || 800;
   const h = canvas.clientHeight || 600;
+  // A redundant resize (same size) must not reallocate the backing store.
+  if (canvas.width === w && canvas.height === h) return;
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d");
@@ -84,6 +90,9 @@ function startGame() {
     world.setAttribute("aria-hidden", "false");
     paintShell();
   }
+  // The start screen and its button are display:none now — move focus into the
+  // world so it never drops silently to BODY.
+  if (typeof world.focus === "function") world.focus();
 }
 
 if (startButton) startButton.addEventListener("click", startGame);
@@ -97,7 +106,9 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
 }
 
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && startScreen && !startScreen.classList.contains("hidden")) {
-    startGame();
-  }
+  if (event.key !== "Enter") return;
+  if (!startScreen || startScreen.classList.contains("hidden")) return;
+  // Enter on the exit link must not start the game: the link navigates to the picker.
+  if (event.target === exitLink) return;
+  startGame();
 });
