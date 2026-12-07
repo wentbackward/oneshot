@@ -70,8 +70,8 @@ const overBest = document.getElementById("over-best");
 const bestStart = document.getElementById("best-start");
 
 // ---- Help / Settings dialogs (issue #204) ─────────────────────────────────
-// Two full-screen aria-modal dialogs opened from the start screen (the pause menu
-// wires the same seam — openScreen/closeScreen — in the pause-menu ticket). The
+// Two full-screen aria-modal dialogs opened from the start screen and from the
+// pause menu (the pause menu wires the same seam — openScreen/closeScreen). The
 // underlying screen is inert while a dialog is open; one document-level capture
 // listener owns the keyboard while a dialog is open (Escape closes it and returns
 // focus to the opener; Tab/Shift+Tab step through the dialog's controls, wrapping
@@ -122,7 +122,7 @@ function applySettingsFromUI() {
   updateSettingsReadouts();
 }
 
-// The seam the pause menu (#205) will wire its Help/Settings buttons to: open a
+// The seam the pause menu (#205) wires its Help/Settings buttons to: open a
 // dialog over an opener, inert the underlying screen, focus the dialog's first
 // control. Keyboard-complete and inert-aware; called by tests as the contract.
 export function openScreen(name, opener, underlying) {
@@ -276,14 +276,136 @@ function restartGame() {
   hideGameOverScreen();
 }
 
-// One capture-phase document listener owns the keyboard. While a dialog is open
-// it takes over: Escape closes the dialog (never starts or restarts the run),
-// Tab/Shift+Tab traps focus inside it — stepping through the dialog's focusable
-// controls, wrapping at the boundaries, and pulling focus back to the first
-// control when focus escaped the dialog (a click landed outside it). When no
-// dialog is open the keyboard is left to the start screen / Game Over / the exit
-// link (handled below), exactly as before the dialogs existed.
+// ---- Pause menu (issue #205) ----------------------------------------------
+// The pause menu is the product's "stop": Esc or P (and window blur — focus
+// loss) freezes the game and opens the menu. The shell stays static (no game
+// loop): "frozen" means no game key works while the menu is open — Enter/R
+// cannot start or restart — the painted scene stays visible behind the overlay
+// and nothing repaints. Resume closes the menu and focuses the world; Restart
+// resets the run in-page (the same restart seam as the Game Over screen) and
+// closes the menu; Help and Settings open the shared dialogs over the menu and
+// close back to it; Exit is a static link to the site picker. F toggles
+// fullscreen from anywhere and never disturbs the menu.
+const pauseEl = document.getElementById("pause");
+const pauseBtn = document.getElementById("pause-btn");
+const resumeBtn = document.getElementById("resume-btn");
+const restartBtn = document.getElementById("restart-btn");
+const pauseHelpBtn = document.getElementById("pause-help-btn");
+const pauseSettingsBtn = document.getElementById("pause-settings-btn");
+
+let paused = false;   // the pause menu is open — the game is frozen
+
+// Exported as the shell's pause seam, the same way `run` is the game's seam.
+export function isPaused() {
+  return paused;
+}
+
+// The menu only opens while the game is live: the world is active and the run
+// is not over. Before Start, after Game Over, or while no game area exists,
+// the causes above are no-ops (the menu must never re-show the start screen).
+function isGameLive() {
+  return !!(world && world.classList.contains("active") && !run.over);
+}
+
+function pauseFocusables() {
+  if (!pauseEl || typeof pauseEl.querySelectorAll !== "function") return [];
+  return Array.from(pauseEl.querySelectorAll(".menu-btn"));
+}
+
+function openPauseMenu() {
+  if (paused || !isGameLive() || !pauseEl) return;
+  paused = true;
+  pauseEl.classList.add("active");
+  pauseEl.setAttribute("aria-hidden", "false");
+  // Focus the first control, so the keyboard user never hunts for it — the Exit
+  // link is last in the order, not the first.
+  const focusTarget = resumeBtn ?? pauseFocusables()[0];
+  if (focusTarget && typeof focusTarget.focus === "function") focusTarget.focus();
+}
+
+function closePauseMenu() {
+  if (!paused || !pauseEl) return;
+  paused = false;
+  pauseEl.classList.remove("active");
+  pauseEl.setAttribute("aria-hidden", "true");
+  // Focus returns to the world so the game keeps its focused shell after the menu.
+  if (world && typeof world.focus === "function") world.focus();
+}
+
+// Tab/Shift+Tab stay inside the menu: the trap steps through the menu's items,
+// wraps at the boundaries, and pulls focus back to the first item when it
+// escaped the menu (the escaped-focus case is real: a click lands outside the
+// overlay, focus rests on the body or the world).
+function onPauseKeyDown(event) {
+  const isTab = event.key === "Tab" || event.code === "Tab";
+  if (!isTab) return;
+  const focusables = pauseFocusables();
+  if (focusables.length === 0) return;
+  const current = document.activeElement;
+  const idx = focusables.indexOf(current);
+  event.preventDefault();
+  if (idx === -1) {
+    focusables[0].focus();
+    return;
+  }
+  if (event.shiftKey) {
+    focusables[idx === 0 ? focusables.length - 1 : idx - 1].focus();
+  } else {
+    focusables[idx === focusables.length - 1 ? 0 : idx + 1].focus();
+  }
+}
+
+if (pauseEl) pauseEl.addEventListener("keydown", onPauseKeyDown);
+
+// F toggles fullscreen from anywhere (start screen, world, pause menu, dialog).
+// It never disturbs the pause menu or any dialog.
+function toggleFullscreen() {
+  const doc = document;
+  if (!doc || !doc.documentElement) return;
+  try {
+    if (doc.fullscreenElement) {
+      const r = doc.exitFullscreen?.();
+      if (r && typeof r.catch === "function") r.catch(() => {});
+    } else {
+      const r = doc.documentElement.requestFullscreen?.();
+      if (r && typeof r.catch === "function") r.catch(() => {});
+    }
+  } catch { /* fullscreen unavailable — the game still runs */ }
+}
+
+// The same three causes funnel into openPauseMenu: Esc/P (when the shell is live),
+// the browser losing focus (window blur), and the HUD pause button on coarse
+// pointers. Resume closes and resumes; Restart resets in-page and closes;
+// Help and Settings open the shared dialogs over the menu (and close back to it).
+if (pauseBtn) pauseBtn.addEventListener("click", () => openPauseMenu());
+if (resumeBtn) resumeBtn.addEventListener("click", () => closePauseMenu());
+if (restartBtn) restartBtn.addEventListener("click", () => {
+  restartGame();   // reset the run in-page — no reload, no storage rewrite
+  closePauseMenu();
+});
+if (pauseHelpBtn) pauseHelpBtn.addEventListener("click", () => openScreen("help", pauseHelpBtn, pauseEl));
+if (pauseSettingsBtn) pauseSettingsBtn.addEventListener("click", () => openScreen("settings", pauseSettingsBtn, pauseEl));
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("blur", () => {
+    if (isGameLive() && !paused) openPauseMenu();
+  });
+}
+
+// One capture-phase document listener owns the keyboard, in priority order:
+// F toggles fullscreen from anywhere (the menu never moves); a dialog open takes
+// over (Escape closes it, Tab/Shift+Tab traps focus inside it — stepping,
+// wrapping, pulling escaped focus back to the first control); a pause menu open
+// takes over (Esc/P toggles it closed, everything else is ignored so the game
+// cannot advance); then the Game Over restart, the start-screen Enter and the
+// remaining keys, handled below.
 document.addEventListener("keydown", (event) => {
+  // F toggles fullscreen from anywhere — the world, the start screen, the pause
+  // menu or any dialog — and never disturbs the menu.
+  if (event.key === "F" || event.code === "KeyF") {
+    toggleFullscreen();
+    return;
+  }
   if (activeScreen) {
     if (event.key === "Escape" || event.code === "Escape") {
       closeScreen();
@@ -308,6 +430,20 @@ document.addEventListener("keydown", (event) => {
     } else {
       focusables[idx === focusables.length - 1 ? 0 : idx + 1].focus();
     }
+    return;
+  }
+  if (paused) {
+    // The pause menu owns the keyboard: Esc/P toggle it closed; everything else
+    // — Enter, R, letters — is ignored so the game cannot advance behind the menu.
+    if (event.key === "Escape" || event.code === "Escape"
+        || event.key === "p" || event.key === "P" || event.code === "KeyP") {
+      closePauseMenu();
+    }
+    return;
+  }
+  if (event.key === "Escape" || event.code === "Escape"
+      || event.key === "p" || event.key === "P" || event.code === "KeyP") {
+    openPauseMenu();   // no-op when the game is not live (before Start / after Game Over)
     return;
   }
   if (run.over && (event.key === "Enter" || event.key === "r" || event.key === "R")) {

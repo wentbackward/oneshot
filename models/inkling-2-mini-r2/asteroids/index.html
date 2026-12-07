@@ -101,6 +101,55 @@
   .world { position: fixed; inset: 0; display: none; }
   .world.active { display: block; }
   .world canvas { display: block; width: 100%; height: 100%; }
+  /* HUD pause button — the touch affordance: hidden by default, visible on coarse pointers */
+  .pause-btn {
+    position: absolute; top: 0.75rem; right: 0.75rem; z-index: 6;
+    display: none; align-items: center; justify-content: center;
+    width: 2.5rem; height: 2.5rem;
+    font: inherit; font-size: 0.85rem; letter-spacing: 0.1em; text-indent: 0.1em;
+    color: var(--ink); background: rgba(17, 26, 38, 0.85);
+    border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
+    transition: border-color 120ms ease, color 120ms ease;
+  }
+  .pause-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .pause-btn:focus-visible { outline: 3px solid #b6ffdd; outline-offset: 3px; }
+  @media (pointer: coarse) {
+    .pause-btn { display: flex; }
+  }
+
+  /* ============ Pause menu ============ */
+  .pause {
+    position: fixed; inset: 0; z-index: 20;
+    display: none; align-items: center; justify-content: center;
+    padding: 1.5rem;
+    background: rgba(6, 10, 15, 0.72);
+  }
+  .pause.active { display: flex; }
+  .pause-card {
+    display: flex; flex-direction: column; align-items: center; gap: 1rem;
+    padding: 2rem 1.9rem 1.8rem; border-radius: 14px;
+    border: 1px solid var(--line); background: var(--panel);
+    box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45);
+    width: min(22rem, 100%);
+  }
+  .pause-title {
+    margin: 0; font-size: 1.05rem; letter-spacing: 0.35em; text-indent: 0.35em;
+    text-transform: uppercase; color: var(--ink);
+  }
+  .pause-menu {
+    display: flex; flex-direction: column; gap: 0.55rem;
+    width: 100%; margin: 0; padding: 0; list-style: none;
+  }
+  .pause-menu li { width: 100%; }
+  .pause .menu-btn { display: block; width: 100%; text-align: center; }
+  .pause .menu-btn.primary {
+    background: var(--accent); border-color: var(--accent);
+    color: var(--accent-ink); font-weight: 600;
+  }
+  .pause .menu-btn.primary:hover { background: #63f2e2; border-color: #63f2e2; color: var(--accent-ink); }
+  .pause .menu-btn.exit-link { background: transparent; color: var(--dim); border-style: dashed; text-decoration: none; }
+  .pause .menu-btn.exit-link:hover { color: var(--ink); background: rgba(255, 255, 255, 0.04); }
+  @media (prefers-reduced-motion: reduce) { .pause .menu-btn { transition: none; } }
   /* ============ Start screen actions (Help / Settings) ============ */
   .start-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; }
   .menu-btn {
@@ -186,6 +235,20 @@
 
   <div class="world" id="world" aria-hidden="true" tabindex="-1">
     <canvas id="scene" role="img" aria-label="Asteroid Horizon world shell"></canvas>
+    <button class="pause-btn" id="pause-btn" type="button" aria-label="Pause" title="Pause (Esc or P)">&#10074;&#10074;</button>
+  </div>
+
+  <div class="pause" id="pause" role="dialog" aria-modal="true" aria-labelledby="pause-heading" aria-hidden="true">
+    <div class="pause-card">
+      <h2 class="pause-title" id="pause-heading">Paused</h2>
+      <ul class="pause-menu">
+        <li><button class="menu-btn primary" id="resume-btn" type="button">Resume</button></li>
+        <li><button class="menu-btn" id="restart-btn" type="button">Restart</button></li>
+        <li><button class="menu-btn" id="pause-help-btn" type="button">Help</button></li>
+        <li><button class="menu-btn" id="pause-settings-btn" type="button">Settings</button></li>
+        <li><a class="menu-btn exit-link" id="pause-exit-link" href="../../../index.html">&larr; Exit &mdash; back to the site</a></li>
+      </ul>
+    </div>
   </div>
 
   <div class="game-over hidden" id="game-over" role="main" aria-label="Game over" aria-hidden="true">
