@@ -43,20 +43,25 @@
 "use strict";
 (() => {
   // src/engine/index.ts
-  var ENGINE_STAGE = "stub";
+  var MIN_GRID_SIZE = 3;
+  var MAX_GRID_SIZE = 5;
+  var DEFAULT_GRID_SIZE = 4;
 
   // src/ai/index.ts
   var AI_STAGE = "stub";
 
   // src/ui/main.ts
   function boot() {
-    return { engine: ENGINE_STAGE, ai: AI_STAGE };
+    return {
+      engine: `engine ready \u2014 ${MIN_GRID_SIZE}x${MIN_GRID_SIZE}..${MAX_GRID_SIZE}x${MAX_GRID_SIZE} modes (default ${DEFAULT_GRID_SIZE}x${DEFAULT_GRID_SIZE})`,
+      ai: AI_STAGE
+    };
   }
   if (typeof document !== "undefined") {
     const status = document.getElementById("status");
     if (status) {
       const { engine, ai } = boot();
-      status.textContent = `pipeline boot (scaffold) \u2014 engine: ${engine} \xB7 ai: ${ai}`;
+      status.textContent = `pipeline boot \u2014 engine: ${engine} \xB7 ai: ${ai}`;
     }
   }
 })();
