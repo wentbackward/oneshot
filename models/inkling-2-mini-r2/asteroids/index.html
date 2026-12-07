@@ -101,6 +101,69 @@
   .world { position: fixed; inset: 0; display: none; }
   .world.active { display: block; }
   .world canvas { display: block; width: 100%; height: 100%; }
+  /* ============ Start screen actions (Help / Settings) ============ */
+  .start-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; }
+  .menu-btn {
+    appearance: none; cursor: pointer;
+    font: inherit; font-size: 0.875rem; letter-spacing: 0.14em; text-indent: 0.14em; text-transform: uppercase;
+    color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 8px;
+    padding: 0.5rem 1.15rem; transition: border-color 120ms ease, color 120ms ease;
+  }
+  .menu-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .menu-btn:focus-visible { outline: 3px solid #b6ffdd; outline-offset: 3px; }
+
+  /* ============ Help / Settings dialogs ============ */
+  .dialog {
+    position: fixed; inset: 0; z-index: 30;
+    display: none; align-items: center; justify-content: center;
+    padding: 1.5rem;
+    background: rgba(6, 10, 15, 0.94);
+  }
+  .dialog.active { display: flex; }
+  .dialog-card {
+    display: flex; flex-direction: column; gap: 0.7rem;
+    padding: 1.75rem 1.6rem 1.5rem; border-radius: 14px;
+    border: 1px solid var(--line); background: var(--panel);
+    box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45);
+    max-height: calc(100vh - 3rem); overflow-y: auto;
+    width: min(34rem, 100%);
+  }
+  .dialog-title {
+    margin: 0; font-size: 1.1rem; letter-spacing: 0.35em; text-indent: 0.35em;
+    text-transform: uppercase; color: var(--ink); text-align: center;
+  }
+  .help-goal { margin: 0; font-size: 0.9rem; line-height: 1.6; color: var(--dim); }
+  .help-sub {
+    margin: 0.4rem 0 0; font-size: 0.875rem; letter-spacing: 0.24em; text-indent: 0.24em;
+    text-transform: uppercase; color: var(--dim);
+  }
+  .help-list { display: flex; flex-direction: column; gap: 0.3rem; margin: 0; padding: 0; list-style: none; font-size: 0.9rem; line-height: 1.55; color: var(--dim); }
+  .help-list b { color: var(--ink); font-weight: 600; }
+  .help-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; color: var(--dim); }
+  .help-table th, .help-table td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--line); }
+  .help-table th { color: var(--dim); letter-spacing: 0.12em; text-transform: uppercase; font-size: 0.875rem; }
+  .help-table td:last-child { text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .help-rule { margin: 0; font-size: 0.9rem; line-height: 1.6; color: var(--dim); }
+  .dialog-btn {
+    appearance: none; cursor: pointer; align-self: center; margin-top: 0.35rem;
+    font: inherit; font-size: 0.875rem; letter-spacing: 0.18em; text-indent: 0.18em; text-transform: uppercase;
+    color: var(--accent-ink); background: var(--accent); border: 0; border-radius: 8px;
+    padding: 0.65rem 1.7rem; box-shadow: 0 0 20px rgba(69, 243, 232, 0.22);
+    transition: transform 120ms ease;
+  }
+  .dialog-btn:hover { transform: translateY(-1px); }
+  .dialog-btn:focus-visible { outline: 3px solid #b6ffdd; outline-offset: 3px; }
+  .setting-row {
+    display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0.3rem 0.9rem;
+    padding: 0.65rem 0.8rem; border: 1px solid var(--line); border-radius: 10px;
+    background: #1a2431; font-size: 0.9rem; color: var(--ink);
+  }
+  .setting-label { letter-spacing: 0.04em; }
+  .setting-value { justify-self: end; font-variant-numeric: tabular-nums; color: var(--accent); }
+  .setting-row input[type="range"] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); cursor: pointer; }
+  .setting-row input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--accent); justify-self: end; cursor: pointer; }
+  .setting-row input[type="range"]:focus-visible, .setting-row input[type="checkbox"]:focus-visible { outline: 3px solid #b6ffdd; outline-offset: 3px; border-radius: 4px; }
+  .settings-actions { display: flex; justify-content: center; margin-top: 0.35rem; }
 </style>
 </head>
 <body>
@@ -114,6 +177,10 @@
     </div>
     <p class="best-line" id="best-start">BEST 0</p>
     <button class="start-btn" id="start-btn" type="button">Start</button>
+    <div class="start-actions">
+      <button class="menu-btn" id="help-btn" type="button">Help</button>
+      <button class="menu-btn" id="settings-btn" type="button">Settings</button>
+    </div>
     <a class="exit-link" id="exit-link" href="../../../index.html">&larr; Exit &mdash; back to the site</a>
   </div>
 
@@ -127,6 +194,32 @@
     <p class="over-score" id="over-score">SCORE 0</p>
     <p class="over-best" id="over-best">BEST 0</p>
     <p class="over-hint">Enter or R &mdash; fresh run</p>
+  </div>
+
+  <div class="dialog" id="help" role="dialog" aria-modal="true" aria-labelledby="help-heading" aria-hidden="true">
+    <div class="dialog-card">
+      <h2 class="dialog-title" id="help-heading">Help</h2>
+      <div class="help-body" id="help-body"></div>
+      <button class="dialog-btn" id="help-done-btn" type="button">Back</button>
+    </div>
+  </div>
+
+  <div class="dialog" id="settings" role="dialog" aria-modal="true" aria-labelledby="settings-heading" aria-hidden="true">
+    <div class="dialog-card">
+      <h2 class="dialog-title" id="settings-heading">Settings</h2>
+      <label class="setting-row" for="sound-input">
+        <span class="setting-label">Sound</span>
+        <input id="sound-input" type="checkbox" checked>
+      </label>
+      <label class="setting-row" for="volume-input">
+        <span class="setting-label">Volume</span>
+        <output class="setting-value" id="volume-value" for="volume-input">70%</output>
+        <input id="volume-input" type="range" min="0" max="100" step="1" value="70">
+      </label>
+      <div class="settings-actions">
+        <button class="dialog-btn" id="settings-done-btn" type="button">Done</button>
+      </div>
+    </div>
   </div>
 
   <script type="module" src="main.js"></script>

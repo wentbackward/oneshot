@@ -358,6 +358,13 @@ class FakeEl {
     this.children.push(child);
     return child;
   }
+  remove() {
+    if (this._parent) {
+      const i = this._parent.children.indexOf(this);
+      if (i >= 0) this._parent.children.splice(i, 1);
+      this._parent = null;
+    }
+  }
   querySelectorAll(sel) {
     const m = /^\.([\w-]+)$/.exec(String(sel));
     if (!m) return [];
@@ -415,6 +422,11 @@ function installGlobals(seed = {}) {
   };
   const document = {
     documentElement,
+    createElement: (tag) => {
+      const el = new FakeEl(tag, null);
+      el.attachClassList?.();
+      return el;
+    },
     getElementById: (id) => {
       if (!elements[id]) {
         elements[id] = new FakeEl(id === "scene" ? "canvas" : "div", id);
