@@ -23,7 +23,9 @@
 //     (cached after the first successful play()) and never at import time;
 //     a missing, throwing or garbage factory is swallowed just like a missing
 //     context, and a throwing factory is re-tried on each play() after the
-//     failure.
+//     failure. Returns { play(event, overrideSettings?) }: play() runs the
+//     clip through the cached context with the per-play override settings when
+//     given, or the constructor settings when the override is null/omitted.
 
 // --- named-constant block (PRD §Tuning) ---
 
@@ -66,7 +68,10 @@ export function playSound(ctx, event, settings) {
   const s = sanitizeSoundSettings(settings);
   if (!s.sound) return false;
   if (s.volume <= 0) return false;
-  const clip = CLIPS[event];
+  // Own-property lookup: an unknown event name that matches an Object.prototype
+  // key ("constructor", "toString", "__proto__", ...) must be rejected, never
+  // resolved as a truthy "clip" through the prototype chain.
+  const clip = Object.hasOwn(CLIPS, event) ? CLIPS[event] : undefined;
   if (!clip) return false;
   if (!ctx) return false;
   try {
