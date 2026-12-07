@@ -317,6 +317,10 @@ function openPauseMenu() {
   paused = true;
   pauseEl.classList.add("active");
   pauseEl.setAttribute("aria-hidden", "false");
+  // The menu claims aria-modal="true": the underlying world must not be
+  // reachable behind it. Inert keeps the painted scene visible (aria-hidden
+  // stays "false"); inert only removes it from the tab order.
+  if (world) world.inert = true;
   // Focus the first control, so the keyboard user never hunts for it — the Exit
   // link is last in the order, not the first.
   const focusTarget = resumeBtn ?? pauseFocusables()[0];
@@ -328,34 +332,10 @@ function closePauseMenu() {
   paused = false;
   pauseEl.classList.remove("active");
   pauseEl.setAttribute("aria-hidden", "true");
+  if (world) world.inert = false;
   // Focus returns to the world so the game keeps its focused shell after the menu.
   if (world && typeof world.focus === "function") world.focus();
 }
-
-// Tab/Shift+Tab stay inside the menu: the trap steps through the menu's items,
-// wraps at the boundaries, and pulls focus back to the first item when it
-// escaped the menu (the escaped-focus case is real: a click lands outside the
-// overlay, focus rests on the body or the world).
-function onPauseKeyDown(event) {
-  const isTab = event.key === "Tab" || event.code === "Tab";
-  if (!isTab) return;
-  const focusables = pauseFocusables();
-  if (focusables.length === 0) return;
-  const current = document.activeElement;
-  const idx = focusables.indexOf(current);
-  event.preventDefault();
-  if (idx === -1) {
-    focusables[0].focus();
-    return;
-  }
-  if (event.shiftKey) {
-    focusables[idx === 0 ? focusables.length - 1 : idx - 1].focus();
-  } else {
-    focusables[idx === focusables.length - 1 ? 0 : idx + 1].focus();
-  }
-}
-
-if (pauseEl) pauseEl.addEventListener("keydown", onPauseKeyDown);
 
 // F toggles fullscreen from anywhere (start screen, world, pause menu, dialog).
 // It never disturbs the pause menu or any dialog.
@@ -396,10 +376,15 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
 // F toggles fullscreen from anywhere (the menu never moves); a dialog open takes
 // over (Escape closes it, Tab/Shift+Tab traps focus inside it — stepping,
 // wrapping, pulling escaped focus back to the first control); a pause menu open
-// takes over (Esc/P toggles it closed, everything else is ignored so the game
-// cannot advance); then the Game Over restart, the start-screen Enter and the
-// remaining keys, handled below.
+// takes over (Esc/P toggles it closed, Tab/Shift+Tab traps focus inside it —
+// stepping, wrapping, pulling escaped focus back to the first control — and
+// everything else is ignored so the game cannot advance); then the Game Over
+// restart, the start-screen Enter and the remaining keys, handled below.
 document.addEventListener("keydown", (event) => {
+  // Held keys auto-repeat: a repeat event must never toggle anything — the user
+  // still holds the key, so the menu must not close (or fullscreen/dialog)
+  // under their hand.
+  if (event.repeat) return;
   // F toggles fullscreen from anywhere — the world, the start screen, the pause
   // menu or any dialog — and never disturbs the menu.
   if (event.key === "F" || event.code === "KeyF") {
@@ -438,6 +423,26 @@ document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" || event.code === "Escape"
         || event.key === "p" || event.key === "P" || event.code === "KeyP") {
       closePauseMenu();
+      return;
+    }
+    // Tab/Shift+Tab stay inside the menu: step through the menu's items, wrap at
+    // the boundaries, and pull focus back to the first item when it escaped
+    // (a click lands outside the overlay — focus rests on the body or the world).
+    const isTab = event.key === "Tab" || event.code === "Tab";
+    if (!isTab) return;
+    const focusables = pauseFocusables();
+    if (focusables.length === 0) return;
+    const current = document.activeElement;
+    const idx = focusables.indexOf(current);
+    event.preventDefault();
+    if (idx === -1) {
+      focusables[0].focus();
+      return;
+    }
+    if (event.shiftKey) {
+      focusables[idx === 0 ? focusables.length - 1 : idx - 1].focus();
+    } else {
+      focusables[idx === focusables.length - 1 ? 0 : idx + 1].focus();
     }
     return;
   }
