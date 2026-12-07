@@ -14,6 +14,10 @@
 //   - sanitizeSoundSettings(raw) — normalise any value into a complete, in-range
 //     { sound, volume } object (unknown keys dropped, wrong types fall back,
 //     volume clamped to [0, 1]);
+//   - MAX_SAMPLE_RATE — the noise buffer's sampleRate is clamped to this
+//     (a garbage/hostile rate never drives a multi-hundred-million-frame
+//     buffer; a non-finite or non-positive rate falls back to 44100, default
+//     audio rate);
 //   - playSound(ctx, event, settings) — builds and starts the clip through the
 //     injected context; returns true when the clip was started, false when the
 //     sound is off or silent, the event is unknown, the context is missing or
@@ -29,6 +33,12 @@
 //     override is null/omitted.
 
 // --- named-constant block (PRD §Tuning) ---
+
+// Clamp for the noise buffer's sampleRate: a garbage/hostile context can lie
+// about its rate (e.g. 1e9), and an unguarded `rate` drives a multi-hundred-
+// million-frame buffer plus a fill loop. 192000 is the top rate any real
+// AudioContext reports.
+export const MAX_SAMPLE_RATE = 192000;
 
 export const SOUND_EVENTS = Object.freeze(["shoot", "explosion", "hit", "wave", "game-over"]);
 
@@ -102,7 +112,11 @@ export function playSound(ctx, event, settings) {
       osc.stop(t + clip.dur);
     } else {
       // noise burst: white noise into the gain envelope
-      const rate = typeof ctx.sampleRate === "number" && ctx.sampleRate > 0 ? ctx.sampleRate : 44100;
+      // A non-number/NaN/Infinity/non-positive rate falls back to the default;
+      // the rest is clamped to MAX_SAMPLE_RATE so a hostile rate never drives a
+      // multi-hundred-million-frame buffer (the review's garbage-context case).
+      const rawRate = typeof ctx.sampleRate === "number" && Number.isFinite(ctx.sampleRate) && ctx.sampleRate > 0 ? ctx.sampleRate : 44100;
+      const rate = Math.min(rawRate, MAX_SAMPLE_RATE);
       const length = Math.max(1, Math.floor(clip.dur * rate));
       const buffer = ctx.createBuffer(1, length, rate);
       if (!buffer || typeof buffer.getChannelData !== "function") return false;
