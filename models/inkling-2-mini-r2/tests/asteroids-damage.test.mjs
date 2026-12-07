@@ -321,9 +321,16 @@ function makeFakeCtx() {
   for (const name of [
     "fillRect", "strokeRect", "beginPath", "moveTo", "lineTo", "stroke",
     "arc", "fill", "closePath", "setTransform", "clearRect", "fillText",
+    "save", "restore", "translate", "rotate",
   ]) {
     ctx[name] = (...a) => ctx.calls.push([name, ...a]);
   }
+  ctx.fillStyle = "";
+  ctx.strokeStyle = "";
+  ctx.lineWidth = 1;
+  ctx.globalAlpha = 1;
+  ctx.font = "";
+  ctx.textAlign = "";
   return ctx;
 }
 class FakeEl {

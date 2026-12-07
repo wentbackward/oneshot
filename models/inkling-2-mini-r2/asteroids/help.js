@@ -8,7 +8,11 @@
 //     (large 20 / medium 10 / small 5 / drone 25) and the 3-HP rule;
 //   - renderHelp(body) — builds goal + controls + scoring table + hull rule into
 //     `body` (replacing its contents), so the rendered dialog always reflects
-//     the contract, never stale markup.
+//     the contract, never stale markup;
+//   - renderControlsSummary(el) — the start screen's "short summary of the controls":
+//     the "Enter or click Start" line plus one span per locked control row (keys +
+//     the action's lead-in), rendered at boot from the same frozen content — the
+//     summary can never drift from the Help dialog.
 
 export const HELP_CONTENT = Object.freeze({
   goal: "Asteroid Horizon is a fast-paced top-down arcade shooter: rotate, thrust and shoot your way through rising waves of asteroids and drones. There is no win state — survive and score.",
@@ -100,4 +104,47 @@ export function renderHelp(body) {
   body.appendChild(hull);
 
   return body;
+}
+
+// The start screen's summary row text: the leading verb of a locked action
+// ("Move / thrust — ..." -> "Move / thrust"). An action without a " — " separator
+// renders whole — a summary must always stay readable, never silent.
+function actionLead(action) {
+  const text = String(action ?? "");
+  const split = text.indexOf(" — ");
+  return split === -1 ? text : text.slice(0, split);
+}
+
+// Build the summary into `el`: replaces its contents with the start line and one
+// span per locked control row (a bold key chip plus the action's lead-in).
+// Idempotent — safe to call on every boot. Returns `el`.
+export function renderControlsSummary(el) {
+  if (!el) return null;
+  // textContent assignment replaces every child — the same stale-markup guard
+  // renderHelp uses, so the summary always reflects the contract.
+  el.textContent = "";
+
+  const start = document.createElement("span");
+  const enter = document.createElement("b");
+  enter.textContent = "Enter";
+  start.appendChild(enter);
+  const startText = document.createElement("span");
+  startText.textContent = " or click ";
+  start.appendChild(startText);
+  const startButton = document.createElement("b");
+  startButton.textContent = "Start";
+  start.appendChild(startButton);
+  el.appendChild(start);
+
+  for (const control of HELP_CONTENT.controls) {
+    const span = document.createElement("span");
+    const keys = document.createElement("b");
+    keys.textContent = control.keys;
+    span.appendChild(keys);
+    const action = document.createElement("span");
+    action.textContent = ` ${actionLead(control.action)}`;
+    span.appendChild(action);
+    el.appendChild(span);
+  }
+  return el;
 }

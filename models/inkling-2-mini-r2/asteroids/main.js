@@ -1,13 +1,16 @@
-// main.js — boots Asteroid Horizon into the geometric start screen.
+// main.js — boots Asteroid Horizon into the geometric start screen, and — on
+// Start (click or Enter) — hands the canvas to the game loop (asteroids/loop.js):
+// a requestAnimationFrame loop that steps the ship, lasers, hazards, drones,
+// particles and waves, plays the shoot/explosion/hit/wave/game-over cues and
+// repaints the scene every frame. Pause (Esc/P/blur/visibility loss) and Game Over
+// freeze the loop; the start/pause/game-over screens render the run's state.
+// Restart resets the run and the loop in-page — no reload.
 //
-// The game loop (waves, ships, lasers, particles, sound) belongs to later tickets.
-// This module owns the shell: it applies the palette to the page, shows the
-// geometric start screen with its best score, and — on Start (click or Enter) —
-// hides the start screen and shows the canvas world shell. When the loop's contact
-// flow ends the run, it shows the Game Over screen (the exported gameOver() is the
-// shell's game-over entry point); Enter or R on the Game Over screen restarts the
-// run in-page. Nothing moves before Start and nothing animates after it yet:
-// there is no animation loop, no timer and no physics in this module.
+// The module owns the shell: the palette, the screens, the rAF scheduler, the
+// keyboard input and the seams (run/gameOver/restartGame, plus the #204/#205
+// dialog and pause seams). The game-over entry point is the exported gameOver();
+// Enter or R on the Game Over screen restarts the run in-page.
+//
 // Start moves focus into the world so focus never drops silently to BODY; the
 // document keydown handler deliberately leaves Enter on the exit link alone so
 // the link still navigates to the picker.
@@ -15,7 +18,9 @@ import { PALETTE } from "./palette.js";
 import { createShip, DEFAULT_HEADING } from "./ship.js";
 import { createRun, restartRun, writeBestScore } from "./damage.js";
 import { loadSettings, saveSettings } from "./settings.js";
-import { renderHelp } from "./help.js";
+import { renderHelp, renderControlsSummary } from "./help.js";
+import { createAudio } from "./sound.js";
+import { createLoop } from "./loop.js";
 
 // Named hex block -> page custom property. The start screen and the canvas shell
 // both read these vars, so the palette stays the single source of truth.
@@ -60,6 +65,7 @@ function storage() {
 }
 
 const startScreen = document.getElementById("start");
+const controlsSummary = document.getElementById("controls-summary");
 const world = document.getElementById("world");
 const canvas = document.getElementById("scene");
 const startButton = document.getElementById("start-btn");
@@ -183,10 +189,44 @@ for (const el of [soundInput, volumeInput].filter(Boolean)) {
 // Render the Help content once at boot — the dialog always reflects the locked
 // content contract, never stale markup.
 if (helpBody) renderHelp(helpBody);
+// The start screen's summary is rebuilt from the locked help content, so the
+// advertised controls can never drift from the Help dialog.
+if (controlsSummary) renderControlsSummary(controlsSummary);
 
 // Exported as the shell's run seam: the loop (and the tests) drive a live
 // score/over state through it; the game-over seam below records the best.
 export const run = createRun({ storage: storage(), ship: createShip({ x: 400, y: 300, heading: DEFAULT_HEADING }) });
+
+// ---- The game loop (issue #215) ───────────────────────────────────────────
+// The loop owns the simulation and the frame draw; the shell owns the DOM, the
+// rAF scheduler, the keyboard input and the game-over seam. The bounds object is
+// live — resize() mutates it so the loop always sees the current size.
+// The audio seam is lazy (the factory runs on first play, never at import time)
+// and the settings are passed live on every play, so the #204 toggle and the
+// volume drag take effect mid-run.
+const bounds = { w: 800, h: 600 };
+
+function audioFactory() {
+  try {
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return null;
+    return new Ctor();
+  } catch {
+    return null;
+  }
+}
+
+const audio = createAudio({ factory: audioFactory, settings: null });
+const liveAudio = {
+  play: (event) => audio.play(event, { sound: settings.sound, volume: settings.volume }),
+};
+
+const loop = createLoop({
+  run,
+  bounds,
+  audio: liveAudio,
+  onGameOver: () => gameOver(),
+});
 
 const renderBestLines = () => {
   const text = `BEST ${run.best}`;
@@ -195,52 +235,92 @@ const renderBestLines = () => {
 };
 renderBestLines();
 
-// Deterministic static stars in the shell — [x fraction, y fraction, radius].
-const SHELL_STARS = [
-  [0.12, 0.18, 2.0], [0.30, 0.08, 1.4], [0.52, 0.24, 2.4],
-  [0.70, 0.12, 1.6], [0.86, 0.28, 2.2], [0.42, 0.40, 1.3],
-  [0.10, 0.40, 1.5], [0.80, 0.05, 1.2],
-];
+// ---- The frame scheduler ──────────────────────────────────────────────────
+// The loop owns the simulation and the drawing; the shell owns the DOM and the
+// frame cadence. Armed by Start/Resume/Restart, disarmed by pause and Game Over —
+// a redundant Start can never schedule a second loop. Held keys are tracked on
+// the window (WASD/arrows + Space); the frame reads them into the loop's input.
+const heldKeys = new Set();
+let running = false;
+let frameId = null;
+let lastFrameTime = 0;
 
-// Paint the canvas world shell once — a static frame, not an animation loop.
-function paintShell() {
+function syncBounds() {
+  if (!canvas) return false;
+  const w = typeof canvas.clientWidth === "number" ? canvas.clientWidth : 0;
+  const h = typeof canvas.clientHeight === "number" ? canvas.clientHeight : 0;
+  if (!w || !h) return false;
+  const changed = bounds.w !== w || bounds.h !== h;
+  bounds.w = w;
+  bounds.h = h;
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  return changed;
+}
+
+function paint() {
   if (!canvas || typeof canvas.getContext !== "function") return;
-  const w = canvas.clientWidth || 800;
-  const h = canvas.clientHeight || 600;
-  // A redundant resize (same size) must not reallocate the backing store.
-  if (canvas.width === w && canvas.height === h) return;
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  ctx.fillStyle = PALETTE.BACKGROUND;
-  ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = PALETTE.STAR;
-  for (const [fx, fy, r] of SHELL_STARS) {
-    ctx.beginPath();
-    ctx.arc(fx * w, fy * h, r, 0, Math.PI * 2);
-    ctx.fill();
+  loop.draw(canvas.getContext("2d"));
+}
+
+function readInput() {
+  let rotate = 0;
+  if (heldKeys.has("KeyA") || heldKeys.has("ArrowLeft")) rotate -= 1;
+  if (heldKeys.has("KeyD") || heldKeys.has("ArrowRight")) rotate += 1;
+  return {
+    thrust: heldKeys.has("KeyW") || heldKeys.has("ArrowUp"),
+    rotate,
+    fire: heldKeys.has("Space"),
+  };
+}
+
+function cancelPendingFrame() {
+  if (typeof cancelAnimationFrame === "function" && frameId !== null) {
+    cancelAnimationFrame(frameId);
   }
-  ctx.strokeStyle = PALETTE.HORIZON;
-  ctx.lineWidth = 2;
-  const horizonY = h * 0.7;
-  ctx.beginPath();
-  ctx.moveTo(0, horizonY);
-  ctx.lineTo(w, horizonY);
-  ctx.stroke();
+  frameId = null;
+}
+
+function armScheduler() {
+  cancelPendingFrame();
+  lastFrameTime = 0;
+  if (typeof requestAnimationFrame === "function") {
+    frameId = requestAnimationFrame(frame);
+  }
+}
+
+function frame(now) {
+  if (!running || !loop.active) return;   // frozen (paused) or over — no work, no chain
+  const dt = lastFrameTime ? (now - lastFrameTime) / 1000 : 0;
+  lastFrameTime = now;
+  loop.tick(dt, readInput());
+  // paint() before reading running again: the seam may have frozen the loop mid-tick
+  paint();
+  if (running && loop.active && typeof requestAnimationFrame === "function") {
+    frameId = requestAnimationFrame(frame);
+  } else {
+    frameId = null;
+  }
+}
+
+function resumeGame() {
+  loop.resume();
+  running = true;
+  armScheduler();
 }
 
 function startGame() {
   if (!startScreen || !world) return;
-  if (!startScreen.classList.contains("hidden")) {
-    startScreen.classList.add("hidden");
-    startScreen.setAttribute("aria-hidden", "true");
-  }
-  if (!world.classList.contains("active")) {
-    world.classList.add("active");
-    world.setAttribute("aria-hidden", "false");
-    paintShell();
-  }
+  if (startScreen.classList.contains("hidden")) return;   // already started — a no-op
+  startScreen.classList.add("hidden");
+  startScreen.setAttribute("aria-hidden", "true");
+  world.classList.add("active");
+  world.setAttribute("aria-hidden", "false");
+  syncBounds();
+  loop.reset();
+  paint();
+  running = true;
+  armScheduler();
   // The start screen and its button are display:none now — move focus into the
   // world so it never drops silently to BODY.
   if (typeof world.focus === "function") world.focus();
@@ -248,11 +328,13 @@ function startGame() {
 
 if (startButton) startButton.addEventListener("click", startGame);
 
-// Keep the static shell following the window: a resize repaints the static frame
-// at the new size. Nothing moves, nothing loops, nothing schedules on resize.
+// Keep the scene following the window: on resize the canvas backing store and
+// the loop bounds follow the window, and the scene repaints at the new size.
+// A redundant resize (same size) reallocates and repaints nothing.
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   window.addEventListener("resize", () => {
-    if (world && world.classList.contains("active")) paintShell();
+    if (!world || !world.classList.contains("active")) return;
+    if (syncBounds()) paint();
   });
 }
 
@@ -271,9 +353,17 @@ function hideGameOverScreen() {
 }
 
 function restartGame() {
+  // Drop held keys: the fresh run must start clean even when a key was held
+  // across the end of the run (the pause-menu path clears them via
+  // openPauseMenu — the Game Over path must not resume with a stale impulse).
+  heldKeys.clear();
   restartRun(run);
+  loop.reset();   // the loop re-spawns the ship, re-arms the wave and clears the entities
   renderBestLines();
   hideGameOverScreen();
+  running = true;
+  armScheduler();
+  paint();
 }
 
 // ---- Pause menu (issue #205) ----------------------------------------------
@@ -321,6 +411,12 @@ function openPauseMenu() {
   // reachable behind it. Inert keeps the painted scene visible (aria-hidden
   // stays "false"); inert only removes it from the tab order.
   if (world) world.inert = true;
+  // The loop freezes: no physics, no redraws, and a held key must never sneak
+  // a thrust in behind the menu — the keys drop here and are re-pressed after resume.
+  loop.stop();
+  running = false;
+  cancelPendingFrame();
+  heldKeys.clear();
   // Focus the first control, so the keyboard user never hunts for it — the Exit
   // link is last in the order, not the first.
   const focusTarget = resumeBtn ?? pauseFocusables()[0];
@@ -358,17 +454,32 @@ function toggleFullscreen() {
 // pointers. Resume closes and resumes; Restart resets in-page and closes;
 // Help and Settings open the shared dialogs over the menu (and close back to it).
 if (pauseBtn) pauseBtn.addEventListener("click", () => openPauseMenu());
-if (resumeBtn) resumeBtn.addEventListener("click", () => closePauseMenu());
+if (resumeBtn) resumeBtn.addEventListener("click", () => { closePauseMenu(); resumeGame(); });
 if (restartBtn) restartBtn.addEventListener("click", () => {
-  restartGame();   // reset the run in-page — no reload, no storage rewrite
+  restartGame();   // reset the run and the loop in-page — no reload, no storage rewrite
   closePauseMenu();
 });
 if (pauseHelpBtn) pauseHelpBtn.addEventListener("click", () => openScreen("help", pauseHelpBtn, pauseEl));
 if (pauseSettingsBtn) pauseSettingsBtn.addEventListener("click", () => openScreen("settings", pauseSettingsBtn, pauseEl));
 
+// The keyboard input: held keys drive the loop. Release is always tracked —
+// an untracked release would leave the ship firing after the menu opened — and
+// the blur path drops the set so no key can survive a tab switch.
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("keydown", (event) => {
+    if (paused || !isGameLive()) return;
+    heldKeys.add(event.code);
+  });
+  window.addEventListener("keyup", (event) => heldKeys.delete(event.code));
   window.addEventListener("blur", () => {
+    heldKeys.clear();
     if (isGameLive()) openPauseMenu();
+  });
+  window.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      heldKeys.clear();
+      if (isGameLive()) openPauseMenu();
+    }
   });
 }
 
@@ -423,6 +534,7 @@ document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" || event.code === "Escape"
         || event.key === "p" || event.key === "P" || event.code === "KeyP") {
       closePauseMenu();
+      resumeGame();
       return;
     }
     // Tab/Shift+Tab stay inside the menu: step through the menu's items, wrap at
@@ -469,6 +581,9 @@ document.addEventListener("keydown", (event) => {
 // shows the Game Over screen with the run's final score and the best score.
 // Kept explicit so the screens render the run's state, never stale markup.
 export function gameOver() {
+  loop.stop();        // the loop freezes behind the end state
+  running = false;
+  cancelPendingFrame();
   closePauseMenu();   // the menu must never sit over the end state — hand the screen back
   run.over = true;
   run.best = writeBestScore(run.storage, run.hud.score);

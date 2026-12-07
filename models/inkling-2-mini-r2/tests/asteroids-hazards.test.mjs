@@ -54,12 +54,14 @@ import {
 import {
   WAVE_PAUSE_SECONDS,
   WAVE_BANNER_SECONDS,
+  SHIP_SPAWN_MARGIN,
   largeRockCount,
   createWave,
   startWave,
   stepWave,
   destroyHazard,
 } from "../asteroids/waves.js";
+import { wrapDelta } from "../asteroids/drones.js";
 import { MAX_HULL, createHud, addScore, applyDamage, setWave } from "../asteroids/hud.js";
 import { drawLaser, drawParticles, drawHud } from "../asteroids/render.js";
 
@@ -340,6 +342,41 @@ check("destroyHazard reports a rock's own points, not the size lookup", () => {
   rock.points = 50;
   const { points } = destroyHazard(wave, rock, mulberry32(22));
   assert(points === 50, `destroyHazard must report the rock's own points (50), got ${points}`);
+});
+
+check("a wave spawned with an avoid point never places a hazard within its radius + the safety margin of the avoid point", () => {
+  const avoid = { x: BOUNDS.w / 2, y: BOUNDS.h / 2 };   // the ship's spawn point
+  for (const waveNumber of [1, 2]) {
+    for (const seed of [11, 22, 33]) {
+      const wave = createWave(waveNumber);
+      startWave(wave, BOUNDS, mulberry32(seed), avoid);
+      for (const hazard of [...wave.hazards, ...wave.drones]) {
+        const d = Math.hypot(wrapDelta(hazard.x - avoid.x, BOUNDS.w), wrapDelta(hazard.y - avoid.y, BOUNDS.h));
+        assert(d > hazard.radius + SHIP_SPAWN_MARGIN,
+          `wave ${waveNumber} (seed ${seed}) hazard spawned ${d.toFixed(1)}px of the avoid point — margin ${hazard.radius + SHIP_SPAWN_MARGIN}px`);
+      }
+    }
+  }
+});
+
+check("the next wave spawned through the banner transition is spawned clear of the ship's avoid point", () => {
+  const avoid = { x: BOUNDS.w / 2, y: BOUNDS.h / 2 };   // the ship's position at the transition
+  const wave = createWave(1);
+  startWave(wave, BOUNDS, mulberry32(4));
+  wave.hazards = [];       // drain — the wave completes on the next step
+  wave.drones = [];
+  stepWave(wave, 0.01, BOUNDS, mulberry32(7), avoid);
+  assert(wave.state === "pause", `paused, not ${wave.state}`);
+  stepWave(wave, WAVE_PAUSE_SECONDS + 0.05, BOUNDS, mulberry32(8), avoid);
+  assert(wave.state === "banner", `banner, not ${wave.state}`);
+  stepWave(wave, WAVE_BANNER_SECONDS + 0.05, BOUNDS, mulberry32(9), avoid);
+  assert(wave.state === "active" && wave.number === 2,
+    `wave 2 active, not ${wave.state} (wave ${wave.number})`);
+  for (const hazard of [...wave.hazards, ...wave.drones]) {
+    const d = Math.hypot(wrapDelta(hazard.x - avoid.x, BOUNDS.w), wrapDelta(hazard.y - avoid.y, BOUNDS.h));
+    assert(d > hazard.radius + SHIP_SPAWN_MARGIN,
+      `wave 2 hazard spawned ${d.toFixed(1)}px of the avoid point — margin ${hazard.radius + SHIP_SPAWN_MARGIN}px`);
+  }
 });
 
 check("a wave's large rocks are spawned inside the bounds at the reported count", () => {
