@@ -702,33 +702,44 @@ await check("pause freezes the loop while the scene stays visible", async () => 
 });
 
 await check("resume restarts the loop without a reload", async () => {
-  const env = installShellGlobals();
-  const module = await importShell();
-  startGame(env);
-  fireWindowKeydown(env, "KeyW");
-  driveFrames(2);
-  fireWindowKeyup(env, "KeyW");
-  driveFrames(300);  // the ship coasts and settles to rest
-  const ship = module.run.ship;
-  assert(Math.hypot(ship.vx, ship.vy) < 3, "the ship settles to rest before the pause");
-  const yRest = ship.y;
+  // Seed the shared RNG the loop draws from before the shell imports it — an
+  // unseeded Math.random lets wave 1's rocks spawn at random positions and drift
+  // into the ship during the coast, ending the run mid-scenario and failing the
+  // pause-menu assert below. Seeding keeps the scenario deterministic (restored
+  // in the finally so the other scenarios keep the unseeded global).
+  const prevMathRandom = Math.random;
+  Math.random = mulberry32(1);
+  try {
+    const env = installShellGlobals();
+    const module = await importShell();
+    startGame(env);
+    fireWindowKeydown(env, "KeyW");
+    driveFrames(2);
+    fireWindowKeyup(env, "KeyW");
+    driveFrames(75);  // the ship coasts and settles to rest (it rests by ~60 frames)
+    const ship = module.run.ship;
+    assert(Math.hypot(ship.vx, ship.vy) < 3, "the ship settles to rest before the pause");
+    assert(module.run.over === false, "the run is still live after the coast");
 
-  fireKeyDown(env, { key: "Escape", code: "Escape" });
-  assert(env.elements.pause.classList.contains("active"), "the pause menu opened");
-  const yPaused = ship.y;
+    fireKeyDown(env, { key: "Escape", code: "Escape" });
+    assert(env.elements.pause.classList.contains("active"), "the pause menu opened");
+    const yPaused = ship.y;
 
-  env.elements["resume-btn"]._listeners.click();
-  assert(env.elements.pause.classList.contains("active") === false, "the menu closed");
-  assert(pendingFrames() === 1, "the loop is scheduled again");
-  // held keys were dropped by the pause — the ship does not thrust on its own
-  driveFrames(2);
-  assert(Math.hypot(ship.vx, ship.vy) < 3, "the ship does not thrust after the resume");
-  assert(ship.y === yPaused, "the ship is still where it was");
+    env.elements["resume-btn"]._listeners.click();
+    assert(env.elements.pause.classList.contains("active") === false, "the menu closed");
+    assert(pendingFrames() === 1, "the loop is scheduled again");
+    // held keys were dropped by the pause — the ship does not thrust on its own
+    driveFrames(2);
+    assert(Math.hypot(ship.vx, ship.vy) < 3, "the ship does not thrust after the resume");
+    assert(ship.y === yPaused, "the ship is still where it was");
 
-  // and a re-pressed key thrusts the ship again
-  fireWindowKeydown(env, "KeyW");
-  driveFrames(2);
-  assert(Math.hypot(ship.vx, ship.vy) > 3, "the ship thrusts after the resume");
+    // and a re-pressed key thrusts the ship again
+    fireWindowKeydown(env, "KeyW");
+    driveFrames(2);
+    assert(Math.hypot(ship.vx, ship.vy) > 3, "the ship thrusts after the resume");
+  } finally {
+    Math.random = prevMathRandom;
+  }
 });
 
 await check("Esc, P, window blur and visibility loss pause the same way", async () => {
