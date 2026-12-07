@@ -107,7 +107,7 @@ class FakeEl {
   constructor(tag, id, text) {
     this.tagName = tag;
     this.id = id ?? null;
-    this.textContent = text ?? "";
+    this._text = text ?? "";
     this.attrs = {};
     this.children = [];
     this.classSet = new Set();
@@ -120,6 +120,16 @@ class FakeEl {
     this.clientHeight = 600;
     this.width = 300;
     this.height = 150;
+  }
+  // The real DOM: assigning textContent replaces every child with a single text
+  // node. The fake mirrors that — the setter clears the children (the only
+  // clear the real DOM needs in renderHelp) — and the getter returns the node's
+  // own text, not the concatenation of descendants (dialogText walks the tree).
+  get textContent() { return this._text ?? ""; }
+  set textContent(v) {
+    this._text = String(v);
+    for (const child of this.children) child._parent = null;
+    this.children = [];
   }
   set className(v) {
     this.classSet = new Set(String(v).split(/\s+/).filter(Boolean));
@@ -219,9 +229,20 @@ function nestDialogControl(elements, card, id) {
 
 function installGlobals(seed = {}) {
   const elements = {};
-  const docHandlers = [];
-  const winHandlers = [];
+  const docHandlers = {};
+  const winHandlers = {};
   const storage = fakeStorage(seed);
+
+  // The ids the shipped markup declares (see asteroids/index.html). An id outside
+  // this set returns null instead of a freshly-invented node, so a missing-id
+  // regression surfaces in the tests instead of silently auto-creating an orphan.
+  const DECLARED_IDS = new Set([
+    "start", "controls-summary", "best-start", "start-btn", "help-btn", "settings-btn", "exit-link",
+    "world", "scene",
+    "game-over", "over-score", "over-best",
+    "help", "help-heading", "help-body", "help-done-btn",
+    "settings", "settings-heading", "sound-input", "volume-input", "volume-value", "settings-done-btn",
+  ]);
 
   function flat(id) {
     if (elements[id]) return elements[id];
@@ -288,6 +309,8 @@ function installGlobals(seed = {}) {
         const el = nestDialogControl(elements, card, id);
         return el;
       }
+      if (id === "volume-value") return elements["volume-value"] ?? null;
+      if (!DECLARED_IDS.has(id)) return null;
       return flat(id);
     },
   };
@@ -302,19 +325,15 @@ async function importMain() {
   return await import(`../asteroids/main.js?scenario=${++importSeq}`);
 }
 
-function fireDocumentKeyDown(env, event) {
+// Fire a keydown through the real keyboard path: the handlers the product
+// registered on `document` (the single owner of the keyboard while a dialog is
+// open) receive it, and whether preventDefault was called is reported back.
+function fireKeyDown(env, event) {
   const fns = env.docHandlers.keydown || [];
   assert(fns.length > 0, "no document keydown handler registered");
-  fns.forEach((fn) => fn({ preventDefault() {}, ...event }));
-}
-function fireDialogKeyDown(env, name, key, extra = {}) {
-  const el = env.elements[name];
-  const fn = el && el._listeners.keydown;
-  assert(fn, `no keydown listener registered on the ${name} dialog`);
-  const ev = { key, code: key, shiftKey: false, preventDefault() {}, ...extra };
   let prevented = false;
-  ev.preventDefault = () => { prevented = true; };
-  fn(ev);
+  const ev = { preventDefault() { prevented = true; }, shiftKey: false, ...event };
+  fns.forEach((fn) => fn(ev));
   return { prevented };
 }
 function fireInput(env, id) {
@@ -396,6 +415,29 @@ await check("changing the volume and sound live-applies and persists in browser 
   env.elements["settings-done-btn"]._listeners.click();
   assert(env.storage.getItem(STORAGE_KEY) === JSON.stringify({ sound: false, volume: 0.3 }),
     `Done rewrote storage: ${env.storage.getItem(STORAGE_KEY)}`);
+});
+
+await check("volume boundaries 0% and 100% apply live and persist", async () => {
+  const env = installGlobals();
+  await importMain();
+  env.elements["settings-btn"]._listeners.click();
+  const volume = env.elements["volume-input"];
+
+  volume.value = "0";
+  fireInput(env, "volume-input");
+  assert(env.elements["volume-value"].textContent === "0%",
+    `the readout did not follow 0% (${env.elements["volume-value"].textContent})`);
+  assert(env.storage.getItem(STORAGE_KEY) !== null, "no settings were written to storage");
+  assert(JSON.parse(env.storage.getItem(STORAGE_KEY)).volume === 0,
+    `stored volume was ${JSON.parse(env.storage.getItem(STORAGE_KEY)).volume}`);
+
+  volume.value = "100";
+  fireInput(env, "volume-input");
+  assert(env.elements["volume-value"].textContent === "100%",
+    `the readout did not follow 100% (${env.elements["volume-value"].textContent})`);
+  assert(JSON.parse(env.storage.getItem(STORAGE_KEY)).volume === 1,
+    `stored volume was ${JSON.parse(env.storage.getItem(STORAGE_KEY)).volume}`);
+  env.elements["settings-done-btn"]._listeners.click();
 });
 
 await check("settings persist across a reload — a fresh boot reflects them", async () => {
@@ -493,7 +535,7 @@ await check("Help and Settings open from the pause menu via the shared seam and 
 
   // Escape with a dialog open closes the dialog (never the game/menu)
   module.openScreen("settings", pauseSettingsBtn, pauseEl);
-  fireDocumentKeyDown(env, { key: "Escape", code: "Escape" });
+  fireKeyDown(env, { key: "Escape", code: "Escape" });
   assert(!settings.classList.contains("active"), "Escape did not close Settings");
   assert(pauseEl.inert === false, "the pause menu was not restored after Escape");
   assert(env.document.activeElement === pauseSettingsBtn, "Escape did not return focus to the Settings opener");
@@ -510,24 +552,25 @@ await check("the Settings dialog traps Tab — steps, wraps, ignores non-Tab, pu
   const done = env.elements["settings-done-btn"];
   assert(env.document.activeElement === sound, "the first control was not focused when Settings opened");
 
-  const nonTab = fireDialogKeyDown(env, "settings", "Space");
+  const nonTab = fireKeyDown(env, { key: "Space", code: "Space" });
   assert(!nonTab.prevented, "a non-Tab key was intercepted by the trap");
   assert(env.document.activeElement === sound, "focus moved on a non-Tab key");
 
-  fireDialogKeyDown(env, "settings", "Tab");
+  fireKeyDown(env, { key: "Tab", code: "Tab" });
   assert(env.document.activeElement === volume, "Tab did not move focus to the volume slider");
-  fireDialogKeyDown(env, "settings", "Tab");
+  fireKeyDown(env, { key: "Tab", code: "Tab" });
   assert(env.document.activeElement === done, "Tab did not move focus to Done");
-  fireDialogKeyDown(env, "settings", "Tab");
+  fireKeyDown(env, { key: "Tab", code: "Tab" });
   assert(env.document.activeElement === sound, "Tab did not wrap from Done back to the sound toggle");
 
-  const shiftBack = fireDialogKeyDown(env, "settings", "Tab", { shiftKey: true });
+  const shiftBack = fireKeyDown(env, { key: "Tab", code: "Tab", shiftKey: true });
   assert(shiftBack.prevented, "Shift+Tab on the first control was not prevented");
   assert(env.document.activeElement === done, "Shift+Tab did not wrap from the sound toggle back to Done");
 
-  // focus escaped the dialog — Tab must pull it back in
+  // focus escaped the dialog (e.g. a click landed outside it) — the next Tab
+  // must pull focus back to the first control through the document handler
   env.elements["settings-btn"].focus();
-  const { prevented } = fireDialogKeyDown(env, "settings", "Tab");
+  const { prevented } = fireKeyDown(env, { key: "Tab", code: "Tab" });
   assert(prevented, "Tab with focus outside the dialog was not prevented");
   assert(env.document.activeElement === sound, "Tab did not pull focus back into the dialog");
 });
@@ -539,17 +582,17 @@ await check("the Help dialog traps Tab — wraps, ignores non-Tab keys, pulls es
   const back = env.elements["help-done-btn"];
   assert(env.document.activeElement === back, "the Back button (first focusable) was not focused when Help opened");
 
-  const nonTab = fireDialogKeyDown(env, "help", "ArrowRight");
+  const nonTab = fireKeyDown(env, { key: "ArrowRight", code: "ArrowRight" });
   assert(!nonTab.prevented, "a non-Tab key was intercepted by the trap");
   assert(env.document.activeElement === back, "focus moved on a non-Tab key");
 
-  const tab = fireDialogKeyDown(env, "help", "Tab");
+  const tab = fireKeyDown(env, { key: "Tab", code: "Tab" });
   assert(tab.prevented, "Tab was not prevented");
   assert(env.document.activeElement === back, "Tab did not keep focus inside the dialog");
 
-  // focus escaped the dialog — Tab must pull it back in
+  // focus escaped the dialog — the next Tab must pull it back in
   env.elements["help-btn"].focus();
-  const { prevented } = fireDialogKeyDown(env, "help", "Tab");
+  const { prevented } = fireKeyDown(env, { key: "Tab", code: "Tab" });
   assert(prevented, "Tab with focus outside the dialog was not prevented");
   assert(env.document.activeElement === back, "Tab did not pull focus back into the dialog");
 });
@@ -562,7 +605,7 @@ await check("the document handler never starts the game (or restarts a run) whil
   env.elements["help-btn"]._listeners.click();
   assert(env.elements.help.classList.contains("active"), "Help did not open");
   const start = env.elements.start;
-  fireDocumentKeyDown(env, { key: "Enter", code: "Enter", target: env.elements["help-done-btn"] });
+  fireKeyDown(env, { key: "Enter", code: "Enter", target: env.elements["help-done-btn"] });
   assert(!start.classList.contains("hidden"), "Enter started the game while the dialog was open");
   assert(env.elements.help.classList.contains("active"), "Help was closed by Enter");
 });
