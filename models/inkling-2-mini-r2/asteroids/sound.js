@@ -19,13 +19,14 @@
 //     sound is off or silent, the event is unknown, the context is missing or
 //     unusable. Never throws — a missing or throwing context is swallowed;
 //   - createAudio({ factory, settings }) — the lazy-creation seam the game loop
-//     will use: the factory is called at most once per successful creation
-//     (cached after the first successful play()) and never at import time;
-//     a missing, throwing or garbage factory is swallowed just like a missing
-//     context, and a throwing factory is re-tried on each play() after the
-//     failure. Returns { play(event, overrideSettings?) }: play() runs the
-//     clip through the cached context with the per-play override settings when
-//     given, or the constructor settings when the override is null/omitted.
+//     will use: the factory is called lazily on the first play() and never at
+//     import time; its non-null result is cached permanently — a successful or
+//     broken context alike. A throwing or null-returning factory is re-tried
+//     on each play() after the failure, and a missing factory is swallowed
+//     just like a missing context. Returns { play(event, overrideSettings?) }:
+//     play() runs the clip through the cached context with the per-play
+//     override settings when given, or the constructor settings when the
+//     override is null/omitted.
 
 // --- named-constant block (PRD §Tuning) ---
 
@@ -122,9 +123,11 @@ export function playSound(ctx, event, settings) {
   }
 }
 
-// The lazy-creation seam: build/cache the AudioContext on the first successful
-// play(), never at construction time. Failures are swallowed by playSound's
-// contract — a throwing factory is re-tried on each subsequent play().
+// The lazy-creation seam: build and cache the AudioContext on the first
+// play(), never at construction time. The factory's non-null result is cached
+// permanently (a successful or broken context alike); a throwing or
+// null-returning factory is re-tried on each subsequent play(). Failures are
+// swallowed by playSound's contract.
 export function createAudio({ factory, settings } = {}) {
   let ctx = null;
   function getContext() {
