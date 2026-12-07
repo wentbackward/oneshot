@@ -349,6 +349,10 @@ function hideGameOverScreen() {
 }
 
 function restartGame() {
+  // Drop held keys: the fresh run must start clean even when a key was held
+  // across the end of the run (the pause-menu path clears them via
+  // openPauseMenu — the Game Over path must not resume with a stale impulse).
+  heldKeys.clear();
   restartRun(run);
   loop.reset();   // the loop re-spawns the ship, re-arms the wave and clears the entities
   renderBestLines();
