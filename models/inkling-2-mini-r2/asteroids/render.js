@@ -8,6 +8,7 @@
 // is held, false otherwise. The canvas fills and follows the window through
 // resizeCanvas(), wired to the `resize` event by the product shell (index.html).
 import { FLAME_FLICKER_HZ } from "./ship.js";
+import { PALETTE } from "./palette.js";
 
 // Size the canvas to the window. `dims` is the { innerWidth, innerHeight } of the
 // window (or a stand-in); returns the size the canvas was set to.
@@ -52,7 +53,6 @@ export function drawShip(ctx, ship, { time = 0, nose = 10, halfWidth = 6 } = {})
 
 // The hazards/lasers/HUD renderers draw from the palette (asteroids/palette.js) —
 // the same single source of truth every other visual reads.
-import { PALETTE } from "./palette.js";
 
 // Draw the laser as a fading trail: a sequence of short segments behind the tip,
 // each with decaying alpha and a tapering width, plus the bright tip circle.
