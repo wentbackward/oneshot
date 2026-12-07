@@ -3,18 +3,25 @@
 // Pure ESM module with no browser APIs — the browser renderer (render.js) consumes it
 // and the tests drive it directly.
 //
-// Contract (locked by tests/asteroids-hazards.test.mjs):
+// Contract (locked by tests/asteroids-hazards.test.mjs and
+// tests/asteroids-drones.test.mjs):
 //   - a wave is created with createWave() and filled by startWave() (large rocks at a
-//     count that grows with the wave number);
-//   - a wave completes only when every live hazard — including split children — is
-//     destroyed; destroying one hazard drops 0 or 2 children into the same wave;
+//     count that grows with the wave number, plus drones from wave 2 onward);
+//   - a wave completes only when every live hazard — including split children — AND
+//     every live drone is destroyed; destroying a hazard drops 0 or 2 children into
+//     the same wave, destroying a drone drops nothing;
 //   - on completion the wave pauses ~3 s, shows a banner announcing the next wave, then
-//     starts the next wave (more large rocks);
+//     starts the next wave (more large rocks, and more drones);
 //   - kills report their points via destroyHazard() for the HUD to score.
+//
+// Drones live in `wave.drones` (not `wave.hazards`) so the rock-safety contract of
+// the #200 wave machine is untouched: rocks and drones are two hazard families, one
+// both tracked for completion.
 //
 // State machine: idle -> active -> pause -> banner -> active(next wave).
 
 import { createRock, splitRock, stepHazards, ROCK_RADII } from "./hazards.js";
+import { createDrone, droneCount, DRONE_RADIUS, DRONE_POINTS } from "./drones.js";
 
 // --- named-constant block (PRD §Tuning) ---
 
@@ -33,11 +40,14 @@ export function createWave(number = 1) {
     state: "idle",      // "idle" | "active" | "pause" | "banner"
     timer: 0,           // s remaining in the pause/banner state
     hazards: [],        // live rocks (incl. split children)
+    drones: [],         // live drones (none before wave 2)
     banner: null,       // { text, ttl } while state === "banner", else null
   };
 }
 
-// Spawn the wave's large rocks inside the bounds and start it.
+// Spawn the wave's large rocks inside the bounds and start it. From wave 2 onward,
+// the same wave also spawns drones (a count that grows with the wave number), born
+// inside the bounds at the same margin rule as the rocks.
 export function startWave(wave, bounds, rng = Math.random) {
   const count = largeRockCount(wave.number);
   wave.hazards = [];
@@ -47,6 +57,13 @@ export function startWave(wave, bounds, rng = Math.random) {
     const y = radius + rng() * Math.max(1, bounds.h - 2 * radius);
     wave.hazards.push(createRock({ size: "large", x, y, rng }));
   }
+  const droneCountFor = droneCount(wave.number);
+  wave.drones = [];
+  for (let i = 0; i < droneCountFor; i += 1) {
+    const x = DRONE_RADIUS + rng() * Math.max(1, bounds.w - 2 * DRONE_RADIUS);
+    const y = DRONE_RADIUS + rng() * Math.max(1, bounds.h - 2 * DRONE_RADIUS);
+    wave.drones.push(createDrone({ x, y, rng }));
+  }
   wave.state = "active";
   wave.timer = 0;
   wave.banner = null;
@@ -54,8 +71,14 @@ export function startWave(wave, bounds, rng = Math.random) {
 }
 
 // Destroy one live hazard: it leaves the wave, drops its split children into the
-// same wave, and reports the points to score. Returns null for a foreign hazard.
+// same wave, and reports the points to score. Drones drop nothing — they never
+// split, and report DRONE_POINTS. Returns null for a foreign hazard.
 export function destroyHazard(wave, hazard, rng = Math.random) {
+  const droneIndex = wave.drones.indexOf(hazard);
+  if (droneIndex !== -1) {
+    wave.drones.splice(droneIndex, 1);
+    return { points: DRONE_POINTS, hazard, children: [] };
+  }
   const index = wave.hazards.indexOf(hazard);
   if (index === -1) return null;
   const { points, children } = splitRock(hazard, rng);
@@ -69,7 +92,7 @@ export function destroyHazard(wave, hazard, rng = Math.random) {
 export function stepWave(wave, dt, bounds, rng = Math.random) {
   if (wave.state === "active") {
     stepHazards(wave.hazards, dt, bounds);
-    if (wave.hazards.length === 0) {
+    if (wave.hazards.length === 0 && wave.drones.length === 0) {
       wave.state = "pause";
       wave.timer = WAVE_PAUSE_SECONDS;
       wave.banner = null;

@@ -87,10 +87,14 @@ export function hitTest(laser, hazards) {
 }
 
 // The laser-hit flow: the laser hits a hazard -> explosion particles spawn at the
-// hit point and the points are reported. Returns null when the laser misses.
+// hit point and the points are reported. Works for both hazard families (rocks and
+// drones) — points come from the hazard itself (`hazard.points`); the rock-size lookup
+// is only a fallback for a caller-supplied hazard with no points of its own.
+// Returns null when the laser misses.
 export function impactOn(laser, hazards, rng = Math.random) {
   const hit = hitTest(laser, hazards);
   if (!hit) return null;
   const particles = spawnExplosion({ x: hit.hazard.x, y: hit.hazard.y }, { rng });
-  return { hit, particles, points: ROCK_POINTS[hit.hazard.size] };
+  const points = hit.hazard.points ?? ROCK_POINTS[hit.hazard.size];
+  return { hit, particles, points };
 }
