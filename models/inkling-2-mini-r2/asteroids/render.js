@@ -162,3 +162,74 @@ export function drawDrone(ctx, drone, { time = 0, spikeCount = DRONE_SPIKE_COUNT
   ctx.stroke();
   ctx.restore();
 }
+
+// ── Backdrop, rocks, banner (the game scene the loop draws each frame) ──────
+
+// Deterministic static stars in the scene — [x fraction, y fraction, radius].
+// The backdrop is painted once per frame, so the star field never churns.
+export const SHELL_STARS = Object.freeze([
+  [0.12, 0.18, 2.0], [0.30, 0.08, 1.4], [0.52, 0.24, 2.4],
+  [0.70, 0.12, 1.6], [0.86, 0.28, 2.2], [0.42, 0.40, 1.3],
+  [0.10, 0.40, 1.5], [0.80, 0.05, 1.2],
+]);
+
+// Fraction of the height at which the horizon line is drawn.
+export const HORIZON_FRACTION = 0.7;
+
+// Paint the scene backdrop: background fill, static stars, horizon line.
+// The caller sizes the canvas to the window first (the loop does this on resize).
+export function drawBackdrop(ctx, bounds) {
+  const w = bounds.w;
+  const h = bounds.h;
+  ctx.fillStyle = PALETTE.BACKGROUND;
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = PALETTE.STAR;
+  for (const [fx, fy, r] of SHELL_STARS) {
+    ctx.beginPath();
+    ctx.arc(fx * w, fy * h, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.strokeStyle = PALETTE.HORIZON;
+  ctx.lineWidth = 2;
+  const horizonY = h * HORIZON_FRACTION;
+  ctx.beginPath();
+  ctx.moveTo(0, horizonY);
+  ctx.lineTo(w, horizonY);
+  ctx.stroke();
+  return { w, h };
+}
+
+// Draw a rock as its irregular outline (the outline is stored relative to the
+// rock centre, so drifting never re-computes it). Vector shape only.
+export function drawRock(ctx, rock, { palette = PALETTE } = {}) {
+  ctx.save();
+  ctx.translate(rock.x, rock.y);
+  ctx.beginPath();
+  const outline = rock.outline;
+  for (let i = 0; i < outline.length; i += 1) {
+    const v = outline[i];
+    if (i === 0) ctx.moveTo(v.x, v.y);
+    else ctx.lineTo(v.x, v.y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = palette.ASTEROID;
+  ctx.fill();
+  ctx.strokeStyle = palette.ASTEROID;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.restore();
+  return rock;
+}
+
+// Draw the next-wave banner — a single centred line of text while the wave
+// machine is in the banner state. The banner carries its own ttl in the state;
+// the renderer only draws what it is given.
+export function drawBanner(ctx, banner, bounds) {
+  if (!banner || !banner.text) return;
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.font = "600 28px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+  ctx.fillStyle = PALETTE.ALERT;
+  ctx.fillText(banner.text, bounds.w / 2, bounds.h * 0.34);
+  ctx.restore();
+}
