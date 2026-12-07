@@ -9,8 +9,9 @@
 //     once the speed dips below `REST_EPSILON`);
 //   - rotation advances the heading at the steady `TURN_RATE`, in either direction;
 //   - positions wrap on both axes — past an edge reappears on the opposite edge;
-//   - the physics flames-displays through `state.flame`: true while thrust is held in
-//     the step, false otherwise — the renderer consumes this flag, never the raw input;
+//   - the physics state reports a flame-visible flag through `state.flame` (true
+//     while thrust is held in the step, false otherwise) — the renderer consumes
+//     this flag, never the raw input;
 //   - frame-rate independent — same simulated duration, different dt, same end state.
 //
 // World space: x right, y DOWN (matches the canvas), heading 0 = +x, +heading =

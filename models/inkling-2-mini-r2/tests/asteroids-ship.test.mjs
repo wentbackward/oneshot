@@ -10,16 +10,13 @@
 //       (dt 1/60 vs dt 1/120) end within an arbitrary small tolerance of each other;
 // plus the ship/renderer contract: the physics state reports a flame-visible flag while
 // thrust is held (and clears it on release), and the renderer draws the flame only while
-// the physics state reports the flag. Also: the canvas canvas-follows-the-window resize.
+// the physics state reports the flag. Also: the canvas follows the window (resize handling).
 //
 // Run: node tests/asteroids-ship.test.mjs
 import {
   THRUST_ACCEL,
   MAX_SPEED,
   TURN_RATE,
-  COAST_DRAG,
-  REST_EPSILON,
-  FLAME_FLICKER_HZ,
   NO_SHIP_INPUT,
   createShip,
   step,
