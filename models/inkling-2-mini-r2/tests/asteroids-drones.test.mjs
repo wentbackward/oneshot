@@ -22,7 +22,7 @@ import {
   stepDrone,
 } from "../asteroids/drones.js";
 import { createWave, startWave, stepWave, destroyHazard } from "../asteroids/waves.js";
-import { createLaser, impactOn } from "../asteroids/lasers.js";
+import { createLaser, impactOn, hitTest, stepLasers, LASER_LIFETIME } from "../asteroids/lasers.js";
 import { PARTICLE_COUNT } from "../asteroids/particles.js";
 import { drawDrone } from "../asteroids/render.js";
 
@@ -155,6 +155,60 @@ check("a drone exactly on the player holds still (zero distance is not divide-by
 });
 
 // --- kill flow: a laser destroying a drone scores 25 and bursts particles ---
+
+// --- kill flow: toroid consistency (review finding #202, MUST-FIX / SHOULD-FIX) ---
+
+check("a laser hits a drone across the world wrap edges (screen-edge case)", () => {
+  // The world is a toroid: a laser 6px from a drone across the right/left edge is
+  // 788px apart by raw Euclidean distance but 6px along the wrapped path.
+  const laser = createLaser({ x: 797, y: 300, heading: 0 });
+  const drone = createDrone({ x: 3, y: 300, rng: mulberry32(21) });
+  const hit = hitTest(laser, [drone]);
+  assert(hit, "a laser 6px from the drone across the wrap must hit (raw distance is ~794px)");
+  assert(hit.distance < 20, `the reported distance must be the wrapped one (got ${hit.distance})`);
+
+  // Same on the vertical edge: 8px across the bottom/top wrap.
+  const laserY = createLaser({ x: 300, y: 596, heading: 0 });
+  const droneY = createDrone({ x: 300, y: 4, rng: mulberry32(22) });
+  const hitY = hitTest(laserY, [droneY]);
+  assert(hitY, "a laser 8px from the drone across the bottom/top wrap must hit");
+});
+
+check("a laser firing from the right edge hits a chase drone across the wrap (reachable simulation)", () => {
+  // Ship at x=780 fires right (heading 0); a drone at x=2 chases the player along the
+  // short wrapped path. The two are within ~2px of each other at the wrap crossing.
+  const player = { x: 780, y: 300 };
+  const drone = createDrone({ x: 2, y: 300, rng: mulberry32(23) });
+  const lasers = [createLaser({ x: 780, y: 300, heading: 0 })];
+  let hit = false;
+  const dt = 1 / 60;
+  for (let t = 0; t < LASER_LIFETIME && lasers.length > 0; t += dt) {
+    stepDrone(drone, dt, player, BOUNDS);
+    stepLasers(lasers, dt, BOUNDS);
+    if (lasers.length > 0 && hitTest(lasers[0], [drone])) { hit = true; break; }
+  }
+  assert(hit, "the laser must hit the chase drone at the wrap crossing");
+});
+
+check("destroyHazard reports a drone's own points, not the DRONE_POINTS constant", () => {
+  const wave = createWave(2);
+  startWave(wave, BOUNDS, mulberry32(24));
+  const drone = wave.drones[0];
+  assert(drone, "wave 2 should spawn a drone");
+  drone.points = 50;
+  const { points } = destroyHazard(wave, drone, mulberry32(25));
+  assert(points === 50, `destroyHazard must report the drone's own points (50), got ${points}`);
+});
+
+check("a bare caller-supplied drone without points falls back to DRONE_POINTS", () => {
+  const wave = createWave(2);
+  startWave(wave, BOUNDS, mulberry32(26));
+  const bare = { kind: "drone", x: 100, y: 100, radius: DRONE_RADIUS, phase: 0 };
+  wave.drones.push(bare);
+  const { points } = destroyHazard(wave, bare, mulberry32(27));
+  assert(points === DRONE_POINTS, `a bare drone must fall back to DRONE_POINTS (${DRONE_POINTS}), got ${points}`);
+  assert(!wave.drones.includes(bare), "the destroyed bare drone should leave the wave");
+});
 
 check("a laser hitting a drone scores 25 and bursts explosion particles at the hit point", () => {
   const drone = createDrone({ x: 350, y: 250, rng: mulberry32(8) });
