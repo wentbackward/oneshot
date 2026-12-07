@@ -223,6 +223,14 @@ check("a laser hitting a drone scores 25 and bursts explosion particles at the h
   }
 });
 
+check("a laser hitting a bare caller-supplied drone without points falls back to DRONE_POINTS", () => {
+  const bare = { kind: "drone", x: 350, y: 250, radius: DRONE_RADIUS, phase: 0 };
+  const laser = createLaser({ x: bare.x, y: bare.y, heading: 0 });
+  const impact = impactOn(laser, [bare], BOUNDS, mulberry32(9));
+  assert(impact, "a laser on the bare drone must hit");
+  assert(impact.points === DRONE_POINTS, `a bare drone must fall back to DRONE_POINTS (${DRONE_POINTS}), got ${impact.points}`);
+});
+
 check("destroying a drone drops no children and reports 25 points", () => {
   const wave = createWave(2);
   startWave(wave, BOUNDS, mulberry32(10));
@@ -309,8 +317,7 @@ check("drones render as a distinct vector shape, not a rock — a spiky marker",
   const fills = ctx.calls.filter((c) => c[0] === "fill");
   assert(fills.length >= 1, "the drone should be filled");
   for (const [, style] of fills) {
-    assert(style === PALETTE.DRONE || style === PALETTE.BACKGROUND || style === PALETTE.INK,
-      `fill style ${style} is not a palette colour the drone should use`);
+    assert(style === PALETTE.DRONE, `fill style ${style} should be PALETTE.DRONE — a drone filled with any other palette colour would read as something else`);
   }
   assert(!ops.includes("arc"), "the drone should not be drawn as a plain circle (that is how a rock reads)");
   assert(ctx.calls.every((c) => c[0] !== "drawImage"), "the drone must be vector-only, never an image");
