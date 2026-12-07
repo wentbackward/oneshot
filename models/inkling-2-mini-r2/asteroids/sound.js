@@ -16,16 +16,16 @@
 //     volume clamped to [0, 1]);
 //   - MAX_SAMPLE_RATE — the noise buffer's sampleRate is clamped to this
 //     (a garbage/hostile rate never drives a multi-hundred-million-frame
-//     buffer; a non-finite or non-positive rate falls back to 44100, default
-//     audio rate);
+//     buffer; a non-finite or non-positive rate falls back to FALLBACK_SAMPLE_RATE
+//     (44100, the default audio rate));
 //   - playSound(ctx, event, settings) — builds and starts the clip through the
 //     injected context; returns true when the clip was started, false when the
 //     sound is off or silent, the event is unknown, the context is missing or
 //     unusable. Never throws — a missing or throwing context is swallowed;
 //   - createAudio({ factory, settings }) — the lazy-creation seam the game loop
 //     will use: the factory is called lazily on the first play() and never at
-//     import time; its non-null result is cached permanently — a successful or
-//     broken context alike. A throwing or null-returning factory is re-tried
+//     import time; its truthy result is cached permanently — a successful or
+//     broken context alike. A throwing or falsy-returning factory is re-tried
 //     on each play() after the failure, and a missing factory is swallowed
 //     just like a missing context. Returns { play(event, overrideSettings?) }:
 //     play() runs the clip through the cached context with the per-play
@@ -39,6 +39,17 @@
 // million-frame buffer plus a fill loop. 192000 is the top rate any real
 // AudioContext reports.
 export const MAX_SAMPLE_RATE = 192000;
+
+// Envelope shape: the floor the two exponential ramps never cross — exponential
+// ramps require a positive value, so the clip fades to this silent-but-valid
+// floor instead of zero — and the attack ramp time (short enough to read as
+// instant at clip start).
+export const ENVELOPE_FLOOR = 0.0001;
+export const ATTACK_SECONDS = 0.02;
+
+// The sampleRate used when a context reports a missing/garbage rate: the
+// default audio rate honest browsers report.
+export const FALLBACK_SAMPLE_RATE = 44100;
 
 export const SOUND_EVENTS = Object.freeze(["shoot", "explosion", "hit", "wave", "game-over"]);
 
@@ -96,9 +107,13 @@ export function playSound(ctx, event, settings) {
     if (!gain || !gain.gain) return false;
     const g = gain.gain;
     if (typeof g.setValueAtTime !== "function" || typeof g.exponentialRampToValueAtTime !== "function") return false;
-    g.setValueAtTime(0.0001, t);
-    g.exponentialRampToValueAtTime(clip.peak * s.volume, t + 0.02);
-    g.exponentialRampToValueAtTime(0.0001, t + clip.dur);
+    // Wire the destination BEFORE anything is built/started: a hostile gain
+    // whose connect() throws must yield false with no source ever started,
+    // matching the documented "returns true when the clip was started".
+    if (ctx.destination !== undefined) gain.connect(ctx.destination);
+    g.setValueAtTime(ENVELOPE_FLOOR, t);
+    g.exponentialRampToValueAtTime(clip.peak * s.volume, t + ATTACK_SECONDS);
+    g.exponentialRampToValueAtTime(ENVELOPE_FLOOR, t + clip.dur);
     if (clip.type === "osc") {
       const osc = ctx.createOscillator();
       if (!osc) return false;
@@ -115,7 +130,7 @@ export function playSound(ctx, event, settings) {
       // A non-number/NaN/Infinity/non-positive rate falls back to the default;
       // the rest is clamped to MAX_SAMPLE_RATE so a hostile rate never drives a
       // multi-hundred-million-frame buffer (the review's garbage-context case).
-      const rawRate = typeof ctx.sampleRate === "number" && Number.isFinite(ctx.sampleRate) && ctx.sampleRate > 0 ? ctx.sampleRate : 44100;
+      const rawRate = typeof ctx.sampleRate === "number" && Number.isFinite(ctx.sampleRate) && ctx.sampleRate > 0 ? ctx.sampleRate : FALLBACK_SAMPLE_RATE;
       const rate = Math.min(rawRate, MAX_SAMPLE_RATE);
       const length = Math.max(1, Math.floor(clip.dur * rate));
       const buffer = ctx.createBuffer(1, length, rate);
@@ -130,7 +145,6 @@ export function playSound(ctx, event, settings) {
       src.start(t);
       src.stop(t + clip.dur);
     }
-    if (ctx.destination !== undefined) gain.connect(ctx.destination);
     return true;
   } catch {
     return false;
@@ -138,9 +152,9 @@ export function playSound(ctx, event, settings) {
 }
 
 // The lazy-creation seam: build and cache the AudioContext on the first
-// play(), never at construction time. The factory's non-null result is cached
+// play(), never at construction time. The factory's truthy result is cached
 // permanently (a successful or broken context alike); a throwing or
-// null-returning factory is re-tried on each subsequent play(). Failures are
+// falsy-returning factory is re-tried on each subsequent play(). Failures are
 // swallowed by playSound's contract.
 export function createAudio({ factory, settings } = {}) {
   let ctx = null;
