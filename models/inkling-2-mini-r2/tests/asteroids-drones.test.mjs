@@ -20,6 +20,7 @@ import {
   droneCount,
   createDrone,
   stepDrone,
+  wrapDelta,
 } from "../asteroids/drones.js";
 import { createWave, startWave, stepWave, destroyHazard } from "../asteroids/waves.js";
 import { createLaser, impactOn, hitTest, stepLasers, LASER_LIFETIME } from "../asteroids/lasers.js";
@@ -61,9 +62,6 @@ function wrappedDistance(a, b, bounds) {
   const dx = wrapDelta(b.x - a.x, bounds.w);
   const dy = wrapDelta(b.y - a.y, bounds.h);
   return Math.hypot(dx, dy);
-}
-function wrapDelta(d, size) {
-  return ((((d + size / 2) % size) + size) % size) - size / 2;
 }
 
 // --- spawning: waves 2+ spawn drones, count grows with the wave number ---
@@ -365,7 +363,7 @@ check("the drone render pulses within a bounded, non-zero range (visible at a gl
     drawDrone(ctx, drone, { time: t });
     const radii = recordedOuterRadii(ctx);
     const maxR = Math.max(...radii);
-    assert(maxR > 0 && maxR <= DRONE_RADIUS * 1.5, `max radius ${maxR.toFixed(2)} outside a sane pulse range`);
+    assert(maxR > 0 && maxR <= DRONE_RADIUS * 1.2 + 1e-6, `max radius ${maxR.toFixed(2)} outside the documented 0.9R..1.2R pulse range`);
     const alpha = ctx.calls.find((c) => c[0] === "globalAlpha");
     assert(alpha && alpha[1] > 0 && alpha[1] <= 1, `alpha ${alpha && alpha[1]} out of range`);
   }
