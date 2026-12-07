@@ -25,9 +25,11 @@ export const COAST_DRAG = 1.05;       // 1/s — exponential drag applied while 
 export const REST_EPSILON = 2;        // px/s — below this the ship rests exactly (v = 0)
 export const FLAME_FLICKER_HZ = 12;   // Hz — flame oscillation rate while thrust is held
 
+export const DEFAULT_HEADING = -Math.PI / 2;         // rad — the ship starts facing up (PRD §Gameplay detail)
+
 export const NO_SHIP_INPUT = Object.freeze({ thrust: false, rotate: 0 });
 
-export function createShip({ x = 0, y = 0, heading = -Math.PI / 2, vx = 0, vy = 0 } = {}) {
+export function createShip({ x = 0, y = 0, heading = DEFAULT_HEADING, vx = 0, vy = 0 } = {}) {
   return { x, y, vx, vy, heading, flame: false };
 }
 

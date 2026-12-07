@@ -27,6 +27,7 @@
 // hurtable entity, the run is the score/wave/game-over/best-score layer.
 
 import { spawnExplosion } from "./particles.js";
+import { DEFAULT_HEADING } from "./ship.js";
 import { MAX_HULL, createHud, addScore as hudAddScore, applyDamage } from "./hud.js";
 
 // --- named-constant block (PRD §Tuning) ---
@@ -142,10 +143,19 @@ export function addScore(run, points) {
 
 // A fresh run after Game Over — the HUD restarts (3 HP, wave 1, score 0), the
 // ship is re-armed and the run is not over. The best score persists across the
-// restart; nothing about the storage is rewritten. Mutates and returns `run`.
+// restart; nothing about the storage is rewritten. The ship is also reset to a
+// clean slate: no momentum and the default heading (straight up). Its position
+// is intentionally left untouched — the world geometry and the spawn point
+// belong to the loop that drives the ship, not to the damage layer. Mutates and
+// returns `run`.
 export function restartRun(run) {
   run.hud = createHud();
-  if (run.ship) armShip(run.ship);
+  if (run.ship) {
+    run.ship.vx = 0;
+    run.ship.vy = 0;
+    run.ship.heading = DEFAULT_HEADING;
+    armShip(run.ship);
+  }
   run.over = false;
   return run;
 }

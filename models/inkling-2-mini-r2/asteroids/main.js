@@ -12,8 +12,8 @@
 // document keydown handler deliberately leaves Enter on the exit link alone so
 // the link still navigates to the picker.
 import { PALETTE } from "./palette.js";
-import { createShip } from "./ship.js";
-import { createRun, restartRun } from "./damage.js";
+import { createShip, DEFAULT_HEADING } from "./ship.js";
+import { createRun, restartRun, writeBestScore } from "./damage.js";
 
 // Named hex block -> page custom property. The start screen and the canvas shell
 // both read these vars, so the palette stays the single source of truth.
@@ -46,6 +46,8 @@ applyPalette();
 // The run is the damage/game-over/best-score layer (asteroids/damage.js);
 // the shell renders its state on the screens and restarts it in-page. The ship
 // is carried by the run and is armed at boot — the loop will drive it later.
+// Exported as the shell's run seam: the loop (and the tests) drive a live
+// score/over state through it; the game-over seam below records the best.
 function storage() {
   try {
     if (typeof localStorage !== "undefined" && localStorage && typeof localStorage.getItem === "function") {
@@ -67,7 +69,7 @@ const overScore = document.getElementById("over-score");
 const overBest = document.getElementById("over-best");
 const bestStart = document.getElementById("best-start");
 
-const run = createRun({ storage: storage(), ship: createShip({ x: 400, y: 300, heading: -Math.PI / 2 }) });
+export const run = createRun({ storage: storage(), ship: createShip({ x: 400, y: 300, heading: DEFAULT_HEADING }) });
 
 const renderBestLines = () => {
   const text = `BEST ${run.best}`;
@@ -170,10 +172,13 @@ document.addEventListener("keydown", (event) => {
 });
 
 // The shell's Game Over entry point — the loop calls this when the ship is
-// destroyed. It shows the Game Over screen with the run's final score and the
-// best score. Kept explicit so the screens render the run's state, never stale
-// markup.
+// destroyed. It marks the run over, records the best through the same
+// idempotent writeBestScore path (so any caller of the seam — not only the
+// contactShip flow — records the best, even one that never went live), and
+// shows the Game Over screen with the run's final score and the best score.
+// Kept explicit so the screens render the run's state, never stale markup.
 export function gameOver() {
   run.over = true;
+  run.best = writeBestScore(run.storage, run.hud.score);
   showGameOverScreen();
 }
