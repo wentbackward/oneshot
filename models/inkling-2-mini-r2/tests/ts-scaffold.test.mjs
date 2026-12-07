@@ -35,6 +35,12 @@ async function check(name, fn) {
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
 }
+
+// One tmp fixture per test, named by pid + an in-process counter (no wall clock).
+let fixtureCounter = 0;
+function tmpFixture(prefix, ext) {
+  return path.join(tmpdir(), `${prefix}-${process.pid}-${fixtureCounter++}.${ext}`);
+}
 function walkTs(dir) {
   const out = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -72,6 +78,25 @@ await check("build --check is cwd-independent (committed 2048.html in sync from 
   }
 });
 
+await check("build --check compares the output: in-sync temp file exits 0, stale fixture exits 1", () => {
+  // Regression: a bare "--check exits 0 on the committed file" cannot tell a
+  // healthy check from one that always exits 0 and never compares content.
+  // Point the build at a temp output: it must exit 0 while in sync, then exit 1
+  // once the temp file is corrupted.
+  const tmp = tmpFixture("build-2048-out", "html");
+  try {
+    const built = runBuild(sandbox, ["--out", tmp]);
+    assert(built.status === 0, `build --out exited ${built.status}: ${(built.stderr || built.stdout || "").trim()}`);
+    const sync = runBuild(sandbox, ["--check", "--out", tmp]);
+    assert(sync.status === 0, `build --check exited ${sync.status} on an in-sync temp file: ${(sync.stderr || sync.stdout || "").trim()}`);
+    writeFileSync(tmp, "<!doctype html><p>not the build</p>\n");
+    const stale = runBuild(sandbox, ["--check", "--out", tmp]);
+    assert(stale.status === 1, `build --check exited ${stale.status} on a stale fixture — expected exit 1: ${(stale.stderr || stale.stdout || "").trim()}`);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+});
+
 // ---- committed HTML contract --------------------------------------------------
 await check("2048.html passes the repo's check-external-refs (zero remote src=/href=)", () => {
   const r = spawnSync(process.execPath,
@@ -91,7 +116,7 @@ await check("every src/**/*.ts imports under stock node without flags", async ()
 });
 
 await check("walk-and-import is not vacuous: a non-erasable fixture throws", async () => {
-  const bad = path.join(tmpdir(), `ts-scaffold-nonerasable-${process.pid}-${Date.now()}.ts`);
+  const bad = tmpFixture("ts-scaffold-nonerasable", "ts");
   writeFileSync(bad, "export enum Bad { A = 1 }\n");
   let threw = false;
   try {

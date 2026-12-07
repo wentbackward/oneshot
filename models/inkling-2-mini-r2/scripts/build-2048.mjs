@@ -4,8 +4,11 @@
 // remote references). Node stdlib + the pinned esbuild.
 //
 // Usage (from the sandbox folder):
-//   node scripts/build-2048.mjs           — build + write 2048.html
-//   node scripts/build-2048.mjs --check   — exit 0 only if the committed 2048.html is in sync
+//   node scripts/build-2048.mjs                      — build + write 2048.html
+//   node scripts/build-2048.mjs --check              — exit 0 only if the committed 2048.html is in sync
+//   node scripts/build-2048.mjs [--check] --out <path>  — target a different output
+//                                                        file (tests use this for
+//                                                        staleness fixtures)
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,7 +16,17 @@ import * as esbuild from "esbuild";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const entry = path.join(root, "src", "ui", "main.ts");
-const outFile = path.join(root, "2048.html");
+
+// --out <path> overrides the output file (absolute or relative to the cwd).
+const argv = process.argv.slice(2);
+const outFlagIndex = argv.indexOf("--out");
+if (outFlagIndex !== -1 && (outFlagIndex + 1 >= argv.length || !argv[outFlagIndex + 1])) {
+  console.error("build-2048: --out requires a path");
+  process.exit(2);
+}
+const outFile = outFlagIndex === -1
+  ? path.join(root, "2048.html")
+  : path.resolve(argv[outFlagIndex + 1]);
 
 const CSS = `
   :root {
@@ -82,8 +95,7 @@ async function build() {
   return renderHtml(js);
 }
 
-const args = process.argv.slice(2);
-if (args.includes("--check")) {
+if (argv.includes("--check")) {
   const built = await build();
   const current = existsSync(outFile) ? readFileSync(outFile, "utf8") : null;
   if (current !== built) {
