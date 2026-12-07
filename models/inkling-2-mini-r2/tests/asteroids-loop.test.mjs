@@ -67,6 +67,7 @@ function makeStorage(seed = {}) {
 const BOUNDS = { w: 800, h: 600 };
 
 // ---- Part A: the loop module ──────────────────────────────────────────────
+import { wrapDelta } from "../asteroids/drones.js";
 import { createLoop } from "../asteroids/loop.js";
 import { createRun } from "../asteroids/damage.js";
 import { createShip, DEFAULT_HEADING } from "../asteroids/ship.js";
@@ -117,6 +118,7 @@ await check("reset() starts a fresh run — wave 1 spawned, the ship respawned a
   assert(loop.launcher.cooldown === 0, "the launcher cooldown is cleared");
   assert(run.ship.x === BOUNDS.w / 2 && run.ship.y === BOUNDS.h / 2,
     `the ship is respawned at the centre (${run.ship.x}, ${run.ship.y})`);
+  assert(run.hud.wave === 1, `the HUD wave is reset to 1 (got ${run.hud.wave})`);
 });
 
 await check("one tick advances the ship along its heading and wraps the position", () => {
@@ -215,6 +217,7 @@ await check("waves spawn and complete: pause -> banner (wave sound) -> next wave
   assert(loop.wave.number === 2, `the next wave starts (wave ${loop.wave.number})`);
   assert(loop.wave.hazards.length === 5, `wave 2 spawns 5 large rocks (got ${loop.wave.hazards.length})`);
   assert(loop.wave.drones.length === 1, `wave 2 spawns 1 drone (got ${loop.wave.drones.length})`);
+  assert(loop.run.hud.wave === 2, `the HUD follows the wave (got ${loop.run.hud.wave})`);
 });
 
 await check("the banner is drawn by the loop", () => {
@@ -315,6 +318,47 @@ await check("a stopped loop does not advance (paused) and a stop/resume cycle ke
   const yResumed = run.ship.y;
   loop.tick(0.05, { thrust: true });
   assert(run.ship.y < yResumed, "the ship moves again after resume");
+});
+
+await check("a full run: the ship drives toward the nearest hazard, fires and the run ends at 0 hull", () => {
+  const { loop, run, played, gameOverCalls } = freshLoop(7);
+  loop.reset();
+  const ship = run.ship;
+  let frames = 0;
+  while (!run.over && frames < 5000) {
+    const hazards = [...loop.wave.hazards, ...loop.wave.drones];
+    if (hazards.length === 0) {
+      // the banner/pause — the wave is advancing; let the wave machine do its bit
+      loop.tick(0.05, {});
+      frames += 1;
+      continue;
+    }
+    // aim at the nearest hazard (wrapped delta), thrust toward it and fire
+    let nearest = null;
+    let nearestDist = Infinity;
+    for (const hazard of hazards) {
+      const dx = wrapDelta(hazard.x - ship.x, BOUNDS.w);
+      const dy = wrapDelta(hazard.y - ship.y, BOUNDS.h);
+      const d = Math.hypot(dx, dy);
+      if (d < nearestDist) { nearestDist = d; nearest = { dx, dy }; }
+    }
+    const heading = Math.atan2(nearest.dy, nearest.dx);
+    let delta = heading - ship.heading;
+    while (delta > Math.PI) delta -= Math.PI * 2;
+    while (delta < -Math.PI) delta += Math.PI * 2;
+    const rotate = delta > 0.05 ? 1 : delta < -0.05 ? -1 : 0;
+    loop.tick(0.05, { thrust: true, rotate, fire: true });
+    frames += 1;
+  }
+  assert(run.over === true, `the run ends at 0 hull (over=${run.over}, hull=${run.hud.hull}, frames=${frames})`);
+  assert(run.hud.hull === 0, `the hull reached 0 (got ${run.hud.hull})`);
+  assert(countEvent(played, "shoot") >= 1, "the lasers fired during the run");
+  assert(gameOverCalls.length === 1, `the game-over seam fired once (got ${gameOverCalls.length})`);
+  assert(countEvent(played, "game-over") === 1, "the game-over sound fired once");
+  // after the run ends the tick is a no-op — the frozen run does not advance
+  const timeAtOver = loop.time;
+  loop.tick(0.05, { thrust: true, fire: true });
+  assert(loop.time === timeAtOver, "a frozen run does not advance (the game-over tick is a no-op)");
 });
 
 await check("draw renders the scene from state (backdrop, ship, HUD)", () => {
@@ -746,6 +790,7 @@ await check("Restart (via the menu) resets the run, the loop and the scene", asy
   assert(env.elements.pause.classList.contains("active") === false, "the menu closed on Restart");
   assert(module.run.hud.score === 0, `the score reset (got ${module.run.hud.score})`);
   assert(module.run.hud.hull === 3, `the hull reset (got ${module.run.hud.hull})`);
+  assert(module.run.hud.wave === 1, `the wave reset (got ${module.run.hud.wave})`);
   assert(module.run.over === false, "the run is live again");
   assert(module.run.ship.x === 400 && module.run.ship.y === 300,
     `the ship respawned at the centre (${module.run.ship.x}, ${module.run.ship.y})`);
@@ -778,6 +823,7 @@ await check("game over shows the end state, and Enter restarts the run cleanly",
   assert(env.elements["game-over"].getAttribute("aria-hidden") === "true", "the Game Over screen re-aria-hides");
   assert(module.run.hud.score === 0, `the score reset (got ${module.run.hud.score})`);
   assert(module.run.hud.hull === 3, `the hull reset (got ${module.run.hud.hull})`);
+  assert(module.run.hud.wave === 1, `the wave reset (got ${module.run.hud.wave})`);
   assert(module.run.over === false, "the run is live again");
   assert(module.run.ship.x === 400 && module.run.ship.y === 300,
     `the ship respawned at the centre (${module.run.ship.x}, ${module.run.ship.y})`);
