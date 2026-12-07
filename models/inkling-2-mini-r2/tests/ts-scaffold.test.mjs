@@ -125,6 +125,39 @@ await check("build logs name the actual output file, not a hardcoded name", () =
   }
 });
 
+// ---- inline-script safety ------------------------------------------------------
+// A future engine bundle containing a literal "</script" or "<!--" (inside a
+// string, template, comment or regex) must not terminate the <script> element:
+// the inlined bundle is escaped before it is written into the HTML. Verified
+// through renderHtml without a build — the import is side-effect-free.
+await check("build escapes dangerous </script>/<!-- sequences in the inlined bundle", async () => {
+  const mod = await import(pathToFileURL(path.join(sandbox, "scripts", "build-2048.mjs")).href);
+  const dangerous = `var a = "</script>"; var b = "<!--"; var c = "</SCRIPT>"; var d = "-->";\n`;
+  const html = mod.renderHtml(dangerous);
+  const closes = html.match(/<\/script/gi) || [];
+  assert(closes.length === 1,
+    `expected exactly one closing </script> tag (the real one), found ${closes.length}`);
+  const body = html.split("<script>")[1].split("</script>")[0];
+  new Function(body); // the inlined body must still parse as JavaScript
+  assert(!/<\/script/i.test(body), `the inlined body still holds a literal closing tag: ${body}`);
+  assert(!body.includes("<!--"), `the inlined body still holds a literal <!--: ${body}`);
+});
+
+await check("build --check stale message suggests the --out invocation that regenerates the actual target", () => {
+  const tmp = tmpFixture("build-2048-stale-suggest", "html");
+  try {
+    const built = runBuild(sandbox, ["--out", tmp]);
+    assert(built.status === 0, `build --out exited ${built.status}: ${(built.stderr || built.stdout || "").trim()}`);
+    writeFileSync(tmp, "<!doctype html><p>not the build</p>\n");
+    const r = runBuild(sandbox, ["--check", "--out", tmp]);
+    assert(r.status === 1, `stale --check exited ${r.status} — expected exit 1: ${(r.stderr || r.stdout || "").trim()}`);
+    assert(r.stderr.includes("--out") && r.stderr.includes(tmp),
+      `stale message should suggest regenerating the actual target (--out ${tmp}), got: ${r.stderr.trim()}`);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+});
+
 // ---- committed HTML contract --------------------------------------------------
 await check("2048.html passes the repo's check-external-refs (zero remote src=/href=)", () => {
   const r = spawnSync(process.execPath,
