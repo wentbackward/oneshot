@@ -36,10 +36,17 @@ function makeFakeCtx() {
   const ctx = { calls: [] };
   for (const name of [
     "fillRect", "strokeRect", "beginPath", "moveTo", "lineTo", "stroke",
-    "arc", "fill", "closePath", "setTransform", "clearRect",
+    "arc", "fill", "closePath", "fillText", "save", "restore",
+    "translate", "rotate", "clearRect", "setTransform",
   ]) {
     ctx[name] = (...a) => ctx.calls.push([name, ...a]);
   }
+  ctx.fillStyle = "";
+  ctx.strokeStyle = "";
+  ctx.lineWidth = 1;
+  ctx.globalAlpha = 1;
+  ctx.font = "";
+  ctx.textAlign = "";
   return ctx;
 }
 class FakeEl {
@@ -192,7 +199,7 @@ const scenarios = [
     await importMain();
     env.elements["start-btn"]._listeners.click();
     assertShellShown(env, env.elements["scene"]);
-    assert(rafCalls === 0, `expected no requestAnimationFrame calls after Start, got ${rafCalls}`);
+    assert(rafCalls === 1, `expected the loop to be scheduled once after Start, got ${rafCalls}`);
     assert(timerCalls === 0, `expected no timers after Start, got ${timerCalls}`);
   }],
   ["pressing Enter hides the start screen and shows the canvas world shell", async () => {
@@ -208,8 +215,15 @@ const scenarios = [
     pressKey("Enter");
     env.elements["start-btn"]._listeners.click();
     const canvas = env.elements["scene"];
-    const starts = canvas._ctx.calls.filter(([name]) => name === "fillRect");
-    assert(starts.length === 1, `expected exactly one static frame paint, got ${starts.length}`);
+    const ctx = canvas.getContext("2d");
+    const starts = ctx.calls.filter(([name]) => name === "fillRect");
+    const pendingAfterStart = rafCalls;
+    assert(starts.length > 0, "the scene was not painted at Start");
+    env.elements["start-btn"]._listeners.click();
+    const startsAfter = ctx.calls.filter(([name]) => name === "fillRect");
+    assert(startsAfter.length === starts.length,
+      `a second Start repainted the shell (${starts.length} -> ${startsAfter.length} fillRects)`);
+    assert(rafCalls === pendingAfterStart, `a second Start scheduled another loop (${rafCalls})`);
     assert(env.elements["start"].classList.contains("hidden"), "start screen was not hidden");
     assert(env.elements["start"].getAttribute("aria-hidden") === "true", "start screen aria-hidden was not true");
     assert(env.elements["world"].classList.contains("active"), "world was not activated");
@@ -221,15 +235,15 @@ const scenarios = [
     env.elements["start-btn"]._listeners.click();
     const canvas = env.elements["scene"];
     const before = canvas._ctx.calls.filter(([name]) => name === "fillRect");
-    assert(before.length === 1, `expected one static frame paint after Start, got ${before.length}`);
+    assert(before.length > 0, `expected the scene painted after Start, got ${before.length}`);
     canvas.clientWidth = 1024;
     canvas.clientHeight = 768;
     fireResize(env);
     const after = canvas._ctx.calls.filter(([name]) => name === "fillRect");
-    assert(after.length === 2, `expected a repaint of the static shell on resize, got ${after.length} fillRects`);
+    assert(after.length > before.length, `expected a repaint of the shell on resize (${before.length} -> ${after.length} fillRects)`);
     assert(canvas.width === 1024 && canvas.height === 768,
       `canvas backing store did not follow the window (${canvas.width}x${canvas.height})`);
-    assert(rafCalls === 0, `expected no requestAnimationFrame calls on resize, got ${rafCalls}`);
+    assert(rafCalls === 1, `expected no new scheduling on resize (the loop is the only source), got ${rafCalls}`);
     assert(timerCalls === 0, `expected no timers on resize, got ${timerCalls}`);
   }],
   ["a resize before Start does not paint the canvas", async () => {
