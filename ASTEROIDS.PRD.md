@@ -5,10 +5,10 @@ Create a complete, playable arcade action game as a serverless, browser-only app
 
 ## Requirements:
 1. Fully geometric: this product is fully geometric. Every visual is drawn in code — Canvas 2D shapes, vector paths and procedural particles. No image assets and no asset-forge (this overrides `STANDARDS.md` §2).
-2. Game Loop & Physics: Smooth requestAnimationFrame loop at 60 fps, frame-rate-independent movement, screen wrapping, and collision detection between lasers, player, and hazards.
+2. Game Loop & Physics: motion is smooth at 60 fps, and game speed does not change with the frame rate. Screen wrapping, screen wrapping, and collision detection between lasers, player, and hazards.
 3. UI & State: Start screen, live score, hull points (HP), wave counter, and a Game Over / Restart screen.
 4. Controls: Arrow keys or WASD to move/rotate, Spacebar to shoot. Enter starts; Enter or R restarts after Game Over. F toggles full screen.
-5. Polish: particle explosions on impact, sound effects using the browser Web Audio API (procedural beep/noise synthesis, no audio files), and clean retro/arcade vector styling.
+5. Polish: particle explosions on impact, sound effects, and clean retro/arcade vector styling.
 
 ## Gameplay detail
 - **Ship handling:** thrust accelerates the ship along its heading up to a top speed; releasing thrust coasts with inertia and gradually settles to rest. A flickering engine flame shows while thrusting. Rotation is at a steady turn rate.
@@ -31,5 +31,6 @@ This product must be a **finished product**, not only a working feature set: it 
 - **Pause menu (`Esc` or `P`):** Resume, Restart, Help, Settings, Exit. The game also pauses when the window loses focus.
 - **Help:** the controls (move, rotate, thrust, shoot, full screen, pause), the scoring table and the HP rule.
 - **Settings:** sound on/off and volume.
+- **Playable:** from the start screen, a player can fly, shoot, clear waves, lose all HP, see Game Over and play again, with no page reload.
 - **Best score:** kept in browser storage and shown on the start and Game Over screens.
 - The start screen and the pause menu link back to the hub (§4.1 item 5). Geometric styling applies to the menus too.

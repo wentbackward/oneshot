@@ -44,4 +44,7 @@ for all sandboxes; this file holds the rules for this sandbox only.
   complete experience and a final human playtest ticket. Plan the shell
   ticket with the feature tickets. The gate runs
   `../../scripts/check-back-links.mjs`.
+- The product works end to end before the playtest ticket, and
+  functional tests prove it from the user's side (§4.4). Work moves out
+  of scope only to a named, open ticket.
 - Keep the 60 fps target: no allocation churn in hot paths.

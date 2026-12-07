@@ -40,7 +40,7 @@ A generic flocking/swarm algorithm is **not** acceptable on its own. Steering fo
 - Slow overall tempo; no flashing, no sudden full-screen changes.
 - A soft palette and a quiet, low-contrast backdrop; living things are the focus.
 - The Day / Dusk / Bioluminescent Night lighting cycle changes slowly (minutes per phase) and smoothly.
-- Optional ambient sound (soft water and bubble textures, synthesized), off by default.
+- Optional ambient sound (soft water and bubble textures), off by default.
 
 ## 6. Environment & interactivity
 - **Toolbar tools:**
@@ -72,5 +72,6 @@ This product must be a **finished product**, not only a working feature set: it 
 - **Kind:** a toy that is meant to be watched (no win state). It keeps running when the window loses focus, safely (§4.3), and the pause menu still pauses it.
 - **Start screen:** "Enter the tank", one line about the scene, and the hint "Click to drop food, tap the glass to startle the fish". After Start, the same hint shows briefly in the scene.
 - **Pause menu (`Esc`):** Resume, Reset tank (a new seeded layout), Help, Settings, Exit.
+- **Playable:** from the start screen, a user can enter the tank, watch the fish move naturally, drop food and see the fish eat it, tap the glass and see them startle, and reset the tank.
 - **Help:** each tool (drop food, tap glass), each species and how it behaves, the lighting cycle and the HUD.
 - **Settings:** sound (ambient water, if there is any), show/hide the HUD, the lighting-cycle speed, reduced motion.

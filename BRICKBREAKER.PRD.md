@@ -24,7 +24,7 @@ The interface must fit cleanly on a single screen without scrolling, on short vi
 
 Section	Component	Functionality
 Top Bar	HUD (Heads-Up Display)	Displays Score, Current Level, High Score, and Remaining Lives (represented by small paddle icons or hearts), plus active timed power-ups.
-Center	Game Canvas	The active <canvas> playground where physics, collision detection, and gameplay happen.
+Center	Game Canvas	The playfield where physics, collision detection, and gameplay happen.
 Overlay	Screens (Start / Pause / Game Over)	Absolute-positioned HTML overlays for game states, featuring CTA buttons (e.g., "Start Game", "Try Again").
 
 The start screen holds every pre-run setting, each persisted in browser storage: play mode, difficulty, theme, ball speed, sound (mute + volume), fast-forward strength. It also shows a legend of every power-up capsule and the top-five leaderboard.
@@ -70,20 +70,20 @@ The start screen holds every pre-run setting, each persisted in browser storage:
 
 ⌨️ Control Schemes
 
-• Desktop: Left/Right Arrow keys or A/D keys. Smooth tracking via Mouse cursor movement across the canvas footprint. Space or Enter launches. Escape or P pauses and resumes. F toggles native full screen (a button too).
+• Desktop: Left/Right Arrow keys or A/D keys. Smooth tracking via Mouse cursor movement across the playfield. Space or Enter launches. Escape or P pauses and resumes. F toggles native full screen (a button too).
 • Mobile / Touch: Direct drag-and-drop touch tracking anywhere along the horizontal axis of the screen.
 • Testing aid: secret keys skip to the next level (Shift+L) or the previous one (Shift+K).
 
-💾 Audio & Data Persistence
+💾 Sound & Data Persistence
 
-• Synthesized Audio: All sound effects (ball hit, wall bounce, brick break, brick chip, power-up catch, game over) must use the native browser Web Audio API (generating square/sine waves) to avoid external audio file dependencies. Sound can be muted and its volume set.
-• Local Storage: High score and a local top-five leaderboard persist in the browser's localStorage so they remain intact upon refreshing the page. A button resets them. Corrupt stored values fall back to safe defaults.
+• Sound: sound effects for ball hit, wall bounce, brick break, brick chip, power-up catch and game over. Sound can be muted and its volume set.
+• Local Storage: High score and a local top-five leaderboard persist in the browser so they remain intact upon refreshing the page. A button resets them. Corrupt stored values fall back to safe defaults.
 
 5. Technical Constraints
 
 • Platform: a serverless, browser-only app (one file or several — see STANDARDS.md).
-• Performance: rendering on a 2D Canvas context, hitting a stable 60 FPS using requestAnimationFrame; no allocation churn in the game loop (pool balls, capsules and particles).
-• Responsive Scaling: The canvas element must scale dynamically to fit mobile viewports and desktop resolutions seamlessly.
+• Performance: a stable 60 FPS, with no stutter during play, even with many balls, capsules and particles on screen.
+• Responsive Scaling: The playfield must scale dynamically to fit mobile viewports and desktop resolutions seamlessly.
 
 6. Visual Direction & Media Design
 
@@ -100,5 +100,6 @@ This product must be a **finished product**, not only a working feature set: it 
 - **Kind:** a game. It already has start, pause and Game Over overlays and the settings on the start screen; add the rest of §4.1.
 - **Pause menu (`Esc` or `P`):** Resume, Restart run, Help, Settings, Exit. Settings changed during a run apply to the next run, as section 4 says.
 - **Help:** the controls per input (keyboard, mouse, touch), the three modes, every power-up with its icon, and the scoring rules.
+- **Playable:** from the start screen, a player can play each mode through its levels, catch power-ups, lose or win, see the leaderboard and play again, with no page reload.
 - **Win screen:** after the last level of an arena, with the final score and the leaderboard.
 - The start screen and the pause menu link back to the hub (§4.1 item 5).

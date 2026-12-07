@@ -169,6 +169,12 @@ for this section from the start, not as an afterthought.
 - **Mouse-look uses the Pointer Lock API** (a browser feature that captures
   the mouse, so looking never stops at the screen edge). Click to capture;
   `Esc` releases it and opens the pause menu.
+- **Immersive products should consider pointer lock** (games, ambient
+  scenes, experiences), so the cursor does not get in the way and the
+  mouse never stops at the screen edge. The design decides. If the product
+  needs pointing, it can draw its own cursor inside the scene. Menus show
+  the normal cursor. Touch screens have no pointer lock, so the product
+  must also work without it.
 - Losing focus (tab switch, window blur, pointer-lock exit) pauses the
   product. The product never runs on behind the user's back, unless its
   PRD says it is meant to be watched; then it keeps running safely.
@@ -190,3 +196,17 @@ for this section from the start, not as an afterthought.
    ticket labelled `hitl` and `model:<slug>`, and a human plays the
    product. The product is done only when the human says so. Their
    findings become new tickets.
+3. **The product works end to end before the playtest.** A set of parts
+   that pass their own tests is not a product. Before the loop opens the
+   playtest ticket, a user can start the product, use every feature the
+   PRD names, reach its end state or reset, and leave.
+4. **Functional tests prove it from the user's side.** The product has
+   functional tests that use it as a user does: they load the real
+   product, use its controls and check what the user sees. Together they
+   prove that the product works from start to end. They run in the gate,
+   so they also catch regressions (a feature that worked before but is now
+   broken). Tests of separate parts alone do not prove this.
+5. **Deferred work needs a real ticket.** A ticket, an implementer or a
+   reviewer can move work out of scope only by naming the number of an
+   open ticket that will do it. If no such ticket exists, the work is in
+   scope now.

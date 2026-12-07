@@ -15,6 +15,7 @@ Make me a small Minecraft-style sandbox as a serverless, browser-only app using 
 | Settings | Mouse sensitivity, invert-Y and sound persist across a reload |
 | HUD | A crosshair, the aimed block outlined, and a hotbar that shows the number keys and the selected block |
 | Exit | The start screen and the pause menu link back to the site |
+| Playable | From the start screen, a player can walk, jump, break and place blocks, switch blocks, open each menu, start a new world and exit, with no page reload |
 
 ## Finished product (`STANDARDS.md` §4)
 The brief above is the original one-shot prompt; keep its scope. It must
