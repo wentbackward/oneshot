@@ -3,6 +3,7 @@
   "slug": "inkling-2-mini-r2",
   "notes": "Second attempt, after STANDARDS \u00a74",
   "ship": [
+    "asteroids/",
     "mineworld/"
   ]
 }
