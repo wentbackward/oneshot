@@ -1,6 +1,9 @@
 {
   "_comment": "This model's own gate. scripts/check-models.sh runs each command with this folder as the working directory.",
   "checks": [
+    "npm ci",
+    "node scripts/build-2048.mjs --check",
+    "npm run typecheck",
     "for f in *.html; do [ -e \"$f\" ] || continue; head -c 15 \"$f\" | grep -qi '<!doctype html>' || { echo \"$f: no doctype\"; exit 1; }; done",
     "node ../../scripts/check-external-refs.mjs",
     "node ../../scripts/check-back-links.mjs",
