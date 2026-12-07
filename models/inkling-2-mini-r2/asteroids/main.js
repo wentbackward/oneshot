@@ -368,7 +368,7 @@ if (pauseSettingsBtn) pauseSettingsBtn.addEventListener("click", () => openScree
 
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   window.addEventListener("blur", () => {
-    if (isGameLive() && !paused) openPauseMenu();
+    if (isGameLive()) openPauseMenu();
   });
 }
 
@@ -469,6 +469,7 @@ document.addEventListener("keydown", (event) => {
 // shows the Game Over screen with the run's final score and the best score.
 // Kept explicit so the screens render the run's state, never stale markup.
 export function gameOver() {
+  closePauseMenu();   // the menu must never sit over the end state — hand the screen back
   run.over = true;
   run.best = writeBestScore(run.storage, run.hud.score);
   showGameOverScreen();
