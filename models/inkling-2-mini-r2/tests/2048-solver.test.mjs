@@ -118,10 +118,10 @@ const NEAR_COMPLETE_BOARD = [
   [16, 32, 128, 0],
 ];
 
-// Weighted heuristic dominance fixtures — the same multiset (same tiles,
-// same cells) with only the highest tile's position changed, so the anchor
-// component is the intended lever: the anchored board is identical to the
-// unanchored one except the 32 sits in a corner vs in an interior cell.
+// Weighted heuristic dominance fixtures — the same multiset of tiles,
+// differing in exactly two cells (the corner cell 32<->4 at (0,0) and the
+// interior cell 4<->32 at (2,1)), so the anchor component is the intended
+// lever: the corner-anchored highest tile vs the same board with it elsewhere.
 const ANCHORED_BOARD = [
   [32, 2, 16, 8],
   [4, 16, 2, 8],
