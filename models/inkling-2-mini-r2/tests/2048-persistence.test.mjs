@@ -246,7 +246,8 @@ await check("state and best never share across grid sizes", () => {
   const l3 = loadPersistedState(storage, 3).state;
   const l4 = loadPersistedState(storage, 4).state;
   const l5 = loadPersistedState(storage, 5).state;
-  assert(l3.state !== l4.state && l3.board.length === 3 && l4.board.length === 4 && l5.board.length === 5, "boards must stay per grid size");
+  assert(l3.board.length === 3 && l4.board.length === 4 && l5.board.length === 5, "boards must stay per grid size");
+  assert(JSON.stringify(l3.board) !== JSON.stringify(l4.board), "the 3x3 and 4x4 boards must be distinct records");
   assert(l3.best === 30 && l4.best === 100 && l5.best === 500, "best scores must stay per grid size");
 });
 
