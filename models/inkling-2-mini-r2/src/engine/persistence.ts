@@ -28,13 +28,16 @@
  *    state it was given. Garbage input never clobbers a stored record:
  *    save leaves storage untouched and returns the (best-effort stored)
  *    state.
- *  - `recordBestScore(storage, gridSize, score)` records a score as the
- *    per-grid-size best when it exceeds the stored best — the stored value
- *    is never lowered or rewritten with an equal one, so the best is
- *    monotonically non-decreasing and survives a reload. It only updates an
- *    existing, valid record (a game record is written by savePersistedState);
- *    on virgin storage it returns the computed best without manufacturing
- *    a record with an empty board. Never throws.
+ *  - `recordBestScore(storage, gridSize, score)` records a finite integer
+ *    score > 0 as the per-grid-size best when it exceeds the stored best —
+ *    the stored value is never lowered or rewritten with an equal one, so
+ *    the best is monotonically non-decreasing and survives a reload. Any
+ *    other input (non-number, non-integer, non-finite, non-positive) is
+ *    garbage and is rejected: the stored best is returned and nothing is
+ *    written. It only updates an existing, valid record (a game record is
+ *    written by savePersistedState); on virgin storage a valid score is
+ *    returned as the computed best without manufacturing a record with an
+ *    empty board. Never throws.
  */
 
 import { MIN_GRID_SIZE, MAX_GRID_SIZE, UNDO_LIMIT } from "./index.ts";
@@ -194,19 +197,25 @@ export function savePersistedState(storage: StorageLike | null | undefined, grid
 }
 
 /**
- * Record a score as the per-grid-size best when it exceeds the stored best.
- * A stored value is only ever replaced by a higher one — never lowered, and
- * an equal score triggers no write. Returns the effective best. Only updates
- * an existing, valid record (a game record is written by savePersistedState);
- * on virgin storage it returns the computed best without manufacturing a
- * record. Never throws.
+ * Record a finite integer score > 0 as the per-grid-size best when it
+ * exceeds the stored best. Any other input (non-number, non-integer,
+ * non-finite, non-positive) is garbage: the stored best is returned and
+ * nothing is written — never a silent floor or string coercion. A stored
+ * value is only ever replaced by a higher one — never lowered, and an
+ * equal score triggers no write. Returns the effective best: the input
+ * score when it wins on virgin storage (nothing to attach it to — no record
+ * is created), otherwise the stored or grown best. Only updates an existing,
+ * valid record (a game record is written by savePersistedState). Never
+ * throws.
  */
 export function recordBestScore(storage: StorageLike | null | undefined, gridSize: number, score: number): number {
   assertGridSize(gridSize);
   const read = readStateRecord(storage, gridSize);
   const storedBest = read.status === "ok" ? read.record.best : 0;
-  const n = Math.floor(Number(score));
-  if (!Number.isFinite(n) || n <= 0) return storedBest;
+  // A score is a finite integer > 0; anything else is garbage, never a
+  // request to floor-coerce or coerce a string.
+  const n = typeof score === "number" ? score : NaN;
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n <= 0) return storedBest;
   if (n <= storedBest) return storedBest;
   if (read.status !== "ok") return n; // virgin/unavailable storage — nothing to attach the best to
   const record: PersistedGameState = {

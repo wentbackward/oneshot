@@ -304,5 +304,23 @@ await check("an invalid gridSize is rejected up front by every entry point", () 
   assert(threwLoad && threwSave && threwRecord, "invalid gridSize must be rejected by all three entry points");
 });
 
+await check("recordBestScore rejects garbage scores (fractional, numeric-string, non-finite, non-positive) and writes nothing", () => {
+  // A score is a finite integer > 0; anything else is garbage, never a
+  // request to floor-coerce. The stored record must be left untouched.
+  const storage = makeStorage();
+  const game = playedGame(4, 52);
+  savePersistedState(storage, 4, stateFromGame(game, 100));
+  const before = storage.getItem(stateKey(4));
+  assert(before !== null, "sanity: the record must be stored");
+  for (const bad of [150.7, "150", "150.7", NaN, Infinity, -5, 0]) {
+    assert(recordBestScore(storage, 4, bad) === 100, `garbage score ${String(bad)} must not move the stored best`);
+  }
+  eq(storage.getItem(stateKey(4)), before, "a garbage score must never write the record");
+  // virgin storage: a garbage score computes no best and writes nothing either
+  const virgin = makeStorage();
+  assert(recordBestScore(virgin, 4, 150.7) === 0, "a garbage score on virgin storage must compute no best");
+  assert(virgin.getItem(stateKey(4)) === null, "a garbage score on virgin storage must not create a record");
+});
+
 console.log(failed ? `\n${failed} check(s) failed` : "\nall checks passed");
 process.exit(failed ? 1 : 0);

@@ -19,8 +19,10 @@
  *    pre-move {board, score} entries, max 10, oldest first, each entry
  *    validated against the size) are the resume seam the persistence
  *    ticket drives: they restore a saved run exactly (the board already
- *    seen, the score accumulated and the undo history). Both are validated
- *    and throw on anything else, exactly like `initialBoard`.
+ *    seen, the score accumulated and the undo history). Both require
+ *    `initialBoard` — without it the spawn would produce a half-restored/
+ *    half-fresh run — and both are validated and throw on anything else,
+ *    exactly like `initialBoard`.
  *  - `move(direction)`: slide+merge along the direction (each row/column
  *    independently; an identical adjacent pair is consumed at most once per
  *    move; no tile produced by the move re-merges in that same move). A move
@@ -266,13 +268,15 @@ function validateUndoStack(stack: UndoEntry[], size: number, source: string): vo
  *   it defines the size (and must match an explicit `gridSize`); no 2-tile
  *   initial spawn happens. Cells must be finite numbers >= 0.
  * - `initialScore` (optional): the score accumulated so far (finite >= 0).
- *   Defaults to 0. Together with `initialUndoStack` it is the resume seam
- *   the persistence layer drives: a saved run is re-created exactly.
+ *   Defaults to 0. Requires `initialBoard` — the resume seam restores the
+ *   board already seen (a fresh 2-tile spawn on an empty board would be a
+ *   half-restored run) — and together with `initialUndoStack` restores a
+ *   saved run exactly. Throws on anything else.
  * - `initialUndoStack` (optional): the pre-move {board, score} entries,
  *   oldest first, at most UNDO_LIMIT entries; each board must be fully
  *   shaped (size x size, finite numbers >= 0) and each score finite >= 0.
- *   Throws on anything else. Undo entries hold the pre-move {board, score}
- *   before the move is applied.
+ *   Also requires `initialBoard` (same reason). Undo entries hold the
+ *   pre-move {board, score} before the move is applied.
  *
  * Undo entries hold the pre-move {board, score} before the move is applied.
  */
@@ -287,10 +291,17 @@ export function createGame(options: GameOptions = {}): Game {
   }
   if (initialBoard) validateBoard(initialBoard, size, "initialBoard");
   const initialScore = options.initialScore;
+  const initialUndoStack = options.initialUndoStack;
+  // The resume seam restores a saved run exactly — the board that was saved,
+  // the score accumulated and the undo history. Given without the board, the
+  // engine would spawn 2 fresh tiles on an empty board and produce a
+  // half-restored/half-fresh run, so both options require initialBoard.
+  if ((initialScore !== undefined || initialUndoStack !== undefined) && !initialBoard) {
+    throw new Error("createGame: initialScore/initialUndoStack require initialBoard — the resume seam restores the board already seen; without it a saved run would be half-restored (score and stack over a freshly spawned board)");
+  }
   if (initialScore !== undefined && (typeof initialScore !== "number" || !Number.isFinite(initialScore) || initialScore < 0)) {
     throw new Error(`createGame: initialScore must be a finite number >= 0, got ${initialScore}`);
   }
-  const initialUndoStack = options.initialUndoStack;
   if (initialUndoStack !== undefined) validateUndoStack(initialUndoStack, size, "initialUndoStack");
 
   const prng = options.prng ?? Math.random;
@@ -315,7 +326,9 @@ export function createGame(options: GameOptions = {}): Game {
 
   let score = initialScore ?? 0;
   // `won` is sticky (a reached 2048 never un-wins); it is also derived from the
-  // board at init so a crafted/resumed board holding 2048 starts the run won.
+  // board at init, so a crafted/resumed board holding 2048 starts the run won.
+  // A won run that has since been undone — the board no longer holds a 2048 —
+  // resumes won: false (the sticky flag is not persisted; see DECISIONS.md).
   let won = boardHasWinTile(grid);
   let winDismissed = false;
   let over = isFull(grid) && !hasOrthogonalMerge(grid) && !won;
