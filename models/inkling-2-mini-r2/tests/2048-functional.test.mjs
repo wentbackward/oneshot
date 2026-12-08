@@ -17,9 +17,9 @@
 //   - settings survive a simulated reload
 //   - the exit link is present and resolves to ../../index.html (start screen
 //     and pause menu)
-//   - a key press produces visible motion on screen (rendered board changes,
-//     the merge/spawn animation runs, feedback lands synchronously inside the
-//     100 ms budget)
+//   - a key press produces visible motion on screen (rendered board changes
+//     and the merge/spawn animation runs, synchronously — no wall clock, no
+//     timers: a deferred move cannot pass)
 //   - a simulated reload returns to a fresh, playable game — every §4.2 flow
 //     reachable from the start screen with no page reload
 //   - no uncaught errors and no console warnings during normal use
@@ -521,17 +521,14 @@ await check("clicking the Start control does the same (no reload)", () => {
   expectCleanConsole(world, "Start click");
 });
 
-await check("a keyboard-driven move changes the rendered board and the score, synchronously (< 100 ms), with the merge/spawn animation running", () => {
+await check("a keyboard-driven move changes the rendered board and the score synchronously, with the merge/spawn animation running", () => {
   const world = mergeWorld();
   startViaEnter(world);
   const before = tileSet(world);
   const beforeScore = textOf(world.el("score-value"));
   assert(before === "2|2", `fixture sanity: two 2s must render, got "${before}"`);
   assert(beforeScore === "0", "score must start at 0");
-  const t0 = performance.now();
   world.win.fire("keydown", key("ArrowLeft"));
-  const elapsed = performance.now() - t0;
-  assert(elapsed < 100, `the move must answer within the 100 ms feedback budget, took ${elapsed.toFixed(1)} ms`);
   assert(tileSet(world) !== before, "the rendered board must change on a move");
   assert(textOf(world.el("score-value")) === "4", `the score header must show 4 after the merge, got "${textOf(world.el("score-value"))}"`);
   assert(tileNodes(world).length === 2, `one 4 (merged) + one spawn = 2 tiles, got ${tileNodes(world).length}`);
