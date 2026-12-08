@@ -709,6 +709,19 @@
     }
     return cells;
   }
+  function expectOverSpawn(merged, gained, depth, state, maxNodes) {
+    const empty = emptyCellPositions(merged);
+    const count = empty.length;
+    let expected = 0;
+    for (const [r, c] of empty) {
+      for (const [tile, p] of [[2, SPAWN_TWO_PROBABILITY], [4, 1 - SPAWN_TWO_PROBABILITY]]) {
+        const spawned = cloneGrid2(merged);
+        spawned[r][c] = tile;
+        expected += p / count * search(spawned, depth, state, maxNodes);
+      }
+    }
+    return expected + gained;
+  }
   function search(grid, depth, state, maxNodes) {
     if (state.nodes >= maxNodes) return heuristicScore(grid);
     state.nodes += 1;
@@ -718,19 +731,7 @@
     let best = -Infinity;
     for (const dir of legal) {
       const { grid: merged, gained } = slideAndMerge(grid, dir);
-      const empty = emptyCellPositions(merged);
-      const count = empty.length;
-      let expected = 0;
-      if (count > 0) {
-        for (const [r, c] of empty) {
-          for (const [tile, p] of [[2, SPAWN_TWO_PROBABILITY], [4, 1 - SPAWN_TWO_PROBABILITY]]) {
-            const spawned = cloneGrid2(merged);
-            spawned[r][c] = tile;
-            expected += p / count * search(spawned, depth - 1, state, maxNodes);
-          }
-        }
-      }
-      expected += gained;
+      const expected = expectOverSpawn(merged, gained, depth - 1, state, maxNodes);
       if (expected > best) best = expected;
       if (state.nodes >= maxNodes) break;
     }
@@ -754,19 +755,7 @@
     let bestMove = null;
     for (const dir of legal) {
       const { grid: merged, gained } = slideAndMerge(board, dir);
-      const empty = emptyCellPositions(merged);
-      const count = empty.length;
-      let expected = 0;
-      if (count > 0) {
-        for (const [r, c] of empty) {
-          for (const [tile, p] of [[2, SPAWN_TWO_PROBABILITY], [4, 1 - SPAWN_TWO_PROBABILITY]]) {
-            const spawned = cloneGrid2(merged);
-            spawned[r][c] = tile;
-            expected += p / count * search(spawned, depth - 1, state, maxNodes);
-          }
-        }
-      }
-      expected += gained;
+      const expected = expectOverSpawn(merged, gained, depth - 1, state, maxNodes);
       if (expected > best) {
         best = expected;
         bestMove = dir;
