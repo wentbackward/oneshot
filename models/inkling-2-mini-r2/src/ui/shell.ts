@@ -356,6 +356,10 @@ export function startShell(opts: {
         tiles.delete(src.id);
         src.node?.remove();
       }
+      // The pop fires synchronously on the merged tile's enter rather than once
+      // the slide lands, and slides move via left/top rather than transform:
+      // translate — both deliberate tradeoffs of the timer-free render path
+      // (DECISIONS.md); the settings ticket owns --anim-speed and may revisit.
       const tile: TileNode = { id: nextTileId(), r: m.newR, c: m.newC, value: m.value, node: createTileNode(m.value) };
       tiles.set(tile.id, tile);
       els.tiles.appendChild(tile.node as any);
@@ -402,6 +406,9 @@ export function startShell(opts: {
       if (showOver && els.goNewGameBtn) els.goNewGameBtn.focus();
       lastOver = showOver;
     }
+    // The board (and everything behind the dialog) stays inert while an end-state
+    // overlay is open — Tab must not reach the board behind the modal dialog.
+    if (els.boardScreen) els.boardScreen.inert = showWin || showOver || paused;
   }
 
   function refreshHeader(): void {
