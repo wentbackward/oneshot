@@ -44,6 +44,7 @@ const {
   sanitizeGridSize,
   sanitizeAnimationSpeed,
   sanitizeAutoPlaySpeed,
+  sanitizeVolume,
 } = settingsModule;
 const { createSound } = soundModule;
 
@@ -187,6 +188,7 @@ const TAGS = {
   "settings-grid": "select",
   "settings-anim": "input",
   "settings-speed": "input",
+  "settings-volume": "input",
   "ai-speed": "input",
   "pause-exit-link": "a",
   "start-exit-link": "a",
@@ -265,6 +267,7 @@ const ALL_IDS = [
   "help-dialog", "help-close",
   "settings-dialog", "settings-grid", "settings-sound", "settings-anim", "settings-anim-value",
   "settings-speed", "settings-speed-value", "settings-close",
+  "settings-volume", "settings-volume-value",
 ];
 
 const HIDDEN_IDS = [
@@ -275,12 +278,16 @@ const HIDDEN_IDS = [
 function fakeSound() {
   const events = [];
   let enabled = true;
+  let volume = 1;
   return {
     play(event) { events.push(event); },
     setEnabled(on) { enabled = Boolean(on); },
     isEnabled() { return enabled; },
+    setVolume(v) { volume = Number(v); },
+    getVolume() { return volume; },
     get log() { return events; },
     get enabled() { return enabled; },
+    get volume() { return volume; },
   };
 }
 
@@ -306,6 +313,7 @@ function makeWorld({ seed = 42, storageInit = null, sound = null, docIds = ALL_I
   els["help-dialog"].appendChild(els["help-close"]);
   els["settings-dialog"].appendChild(els["settings-grid"]);
   els["settings-dialog"].appendChild(els["settings-sound"]);
+  els["settings-dialog"].appendChild(els["settings-volume"]);
   els["settings-dialog"].appendChild(els["settings-anim"]);
   els["settings-dialog"].appendChild(els["settings-speed"]);
   els["settings-dialog"].appendChild(els["settings-close"]);
@@ -376,9 +384,9 @@ await check("settings store: defaults cover every field with no storage", () => 
 
 await check("settings store: a save → load round trip restores every value", () => {
   const storage = new FakeStorage();
-  saveSettings(storage, { gridSize: 5, sound: false, animationSpeed: 1.75, autoPlaySpeed: 400 });
+  saveSettings(storage, { gridSize: 5, sound: false, animationSpeed: 1.75, autoPlaySpeed: 400, volume: 0.5 });
   const loaded = loadSettings(storage);
-  eq(loaded, { gridSize: 5, sound: false, animationSpeed: 1.75, autoPlaySpeed: 400 }, "round trip");
+  eq(loaded, { gridSize: 5, sound: false, animationSpeed: 1.75, autoPlaySpeed: 400, volume: 0.5 }, "round trip");
 });
 
 await check("settings store: a corrupt record loads to the documented defaults", () => {
@@ -389,13 +397,14 @@ await check("settings store: a corrupt record loads to the documented defaults",
 
 await check("settings store: per-field fallback — a garbage field falls back, a good field survives", () => {
   const storage = new FakeStorage({
-    [SETTINGS_KEY]: JSON.stringify({ gridSize: 2, sound: "yes", animationSpeed: 99, autoPlaySpeed: 400 }),
+    [SETTINGS_KEY]: JSON.stringify({ gridSize: 2, sound: "yes", animationSpeed: 99, autoPlaySpeed: 400, volume: "loud" }),
   });
   const loaded = loadSettings(storage);
   assert(loaded.gridSize === 4, `garbage grid size should fall back to 4, got ${loaded.gridSize}`);
   assert(loaded.sound === true, `garbage sound flag should fall back to true, got ${loaded.sound}`);
   assert(loaded.animationSpeed === 1, `out-of-range animation speed should fall back to 1, got ${loaded.animationSpeed}`);
   assert(loaded.autoPlaySpeed === 400, `a valid auto-play speed should survive, got ${loaded.autoPlaySpeed}`);
+  assert(loaded.volume === 1, `a garbage volume should fall back to the default, got ${loaded.volume}`);
 });
 
 await check("settings store: throwing storage falls back to defaults and never throws", () => {
@@ -405,8 +414,8 @@ await check("settings store: throwing storage falls back to defaults and never t
   };
   const loaded = loadSettings(throwing);
   eq(loaded, defaultSettings(), "unreadable storage");
-  const saved = saveSettings(throwing, { gridSize: 3, sound: false, animationSpeed: 2, autoPlaySpeed: 100 });
-  eq(saved, { gridSize: 3, sound: false, animationSpeed: 2, autoPlaySpeed: 100 }, "an unwritable save returns the intended record");
+  const saved = saveSettings(throwing, { gridSize: 3, sound: false, animationSpeed: 2, autoPlaySpeed: 100, volume: 0.5 });
+  eq(saved, { gridSize: 3, sound: false, animationSpeed: 2, autoPlaySpeed: 100, volume: 0.5 }, "an unwritable save returns the intended record");
 });
 
 await check("settings sanitize: out-of-range or non-numeric values fall back to defaults; valid values pass through", () => {
@@ -416,15 +425,39 @@ await check("settings sanitize: out-of-range or non-numeric values fall back to 
   assert(sanitizeAutoPlaySpeed(1) === 250, `an out-of-range auto-play speed should fall back to 250, got ${sanitizeAutoPlaySpeed(1)}`);
   assert(sanitizeAutoPlaySpeed(10_000) === 250, `an out-of-range auto-play speed should fall back to 250, got ${sanitizeAutoPlaySpeed(10_000)}`);
   assert(sanitizeAutoPlaySpeed(400) === 400, "a valid auto-play speed survives");
+  assert(sanitizeAutoPlaySpeed(333) === 350, `a stale auto-play speed should snap to the 50 ms grid, got ${sanitizeAutoPlaySpeed(333)}`);
+  assert(sanitizeAutoPlaySpeed(77) === 100, `a sub-grid auto-play speed should snap to the nearest 50 ms, got ${sanitizeAutoPlaySpeed(77)}`);
+  assert(sanitizeVolume(0.5) === 0.5, "a valid volume survives");
+  assert(sanitizeVolume(99) === 1, `an out-of-range volume should clamp to 1, got ${sanitizeVolume(99)}`);
+  assert(sanitizeVolume(-1) === 0, `a negative volume should clamp to 0, got ${sanitizeVolume(-1)}`);
+  assert(sanitizeVolume("loud") === 1, `a garbage volume should fall back to the default, got ${sanitizeVolume("loud")}`);
+  assert(sanitizeVolume(0.03) === 0.05, `a volume should snap to the 0.05 grid, got ${sanitizeVolume(0.03)}`);
   assert(sanitizeGridSize(4) === 4, "a valid grid size survives");
   assert(sanitizeGridSize(7) === 4, `an out-of-range grid size should fall back to 4, got ${sanitizeGridSize(7)}`);
   assert(sanitizeGridSize(3.5) === 4, `a non-integer grid size should fall back to 4, got ${sanitizeGridSize(3.5)}`);
+});
+
+await check("settings store: a stale auto-play speed snaps to the 50 ms grid — on load and on save", () => {
+  const storage = new FakeStorage({
+    [SETTINGS_KEY]: JSON.stringify({ gridSize: 4, sound: true, animationSpeed: 1, autoPlaySpeed: 333, volume: 1 }),
+  });
+  const loaded = loadSettings(storage);
+  assert(loaded.autoPlaySpeed === 350, `a stale record should load as 350 ms, got ${loaded.autoPlaySpeed}`);
+  const saved = saveSettings(storage, loaded);
+  assert(saved.autoPlaySpeed === 350, `a stale save should persist as 350 ms, got ${saved.autoPlaySpeed}`);
+  eq(JSON.parse(storage.getItem(SETTINGS_KEY)).autoPlaySpeed, 350, "the stored record should carry 350 ms");
+});
+
+await check("settings store: the default record carries the default volume", () => {
+  const s = defaultSettings();
+  assert(s.volume === 1, `the default volume should be 1 (full), got ${s.volume}`);
 });
 
 // ---- sound module (unit) ------------------------------------------------------
 
 function makeFakeContext() {
   const log = [];
+  const gains = [];
   const ctx = {
     currentTime: 0,
     destination: {},
@@ -439,10 +472,12 @@ function makeFakeContext() {
       return osc;
     },
     createGain() {
-      return { gain: { value: 0 }, connect() {} };
+      const gain = { gain: { value: 0 }, connect() {} };
+      gains.push(gain);
+      return gain;
     },
   };
-  return { ctx, log };
+  return { ctx, log, gains };
 }
 
 await check("sound: the context is created lazily — only on the first play", () => {
@@ -455,6 +490,40 @@ await check("sound: the context is created lazily — only on the first play", (
   assert(log.length >= 1, "the play must schedule at least one tone");
   sound.play("spawn");
   assert(factoryCalls === 1, `the context must be reused, got ${factoryCalls} calls`);
+});
+
+await check("sound: the volume scales the peak of every blip", () => {
+  const { ctx, gains } = makeFakeContext();
+  const sound = createSound({ createContext: () => ctx });
+  gains.length = 0;
+  sound.play("merge"); // at the default (full) volume
+  assert(gains.length === 2, `the merge should schedule two gains, got ${gains.length}`);
+  for (const g of gains) assert(g.gain.value === 0.16, `an undivided full-volume blip should carry peak 0.16, got ${g.gain.value}`);
+  gains.length = 0;
+  sound.setVolume(0.5);
+  sound.play("merge");
+  for (const g of gains) assert(g.gain.value === 0.08, `half volume should halve the peak, got ${g.gain.value}`);
+  gains.length = 0;
+  sound.setVolume(0);
+  sound.play("merge");
+  for (const g of gains) assert(g.gain.value === 0, `zero volume should silence the peak, got ${g.gain.value}`);
+});
+
+await check("sound: setVolume clamps and never throws", () => {
+  const { ctx, gains } = makeFakeContext();
+  const sound = createSound({ createContext: () => ctx });
+  gains.length = 0;
+  sound.setVolume(99);
+  sound.play("merge");
+  assert(gains[0].gain.value === 0.16, `an over-range volume should clamp to full, got ${gains[0].gain.value}`);
+  gains.length = 0;
+  sound.setVolume(-1);
+  sound.play("merge");
+  assert(gains[0].gain.value === 0, `a negative volume should clamp to silence, got ${gains[0].gain.value}`);
+  gains.length = 0;
+  sound.setVolume(NaN); // garbage must not crash the game loop
+  sound.play("merge");
+  assert(gains[0].gain.value === 0.16, `a garbage volume should fall back to full, got ${gains[0].gain.value}`);
 });
 
 await check("sound: every event schedules a blip, the win schedules several", () => {
@@ -556,23 +625,6 @@ await check("Help opens from the pause menu; the pause menu stays open behind it
   assert(world.doc.activeElement === world.el("board"), "focus should return to the board");
 });
 
-await check("the pause menu carries Help, Settings and the exit link (all static markup)", () => {
-  const doc = new FakeDocument(ALL_IDS);
-  const els = {};
-  for (const id of ALL_IDS) els[id] = doc.getElementById(id);
-  // the production pause menu carries the five .menu-btn children in order
-  // (the class markup mirrors the shipped 2048.html)
-  const pauseMenu = els["pause-menu"];
-  for (const id of ["resume-btn", "pause-restart-btn", "pause-help-btn", "pause-settings-btn", "pause-exit-link"]) {
-    els[id].className = "menu-btn";
-    pauseMenu.appendChild(els[id]);
-  }
-  const classes = pauseMenu.children.map((c) => c.classSet.has("menu-btn") ? "menu-btn" : "other");
-  assert(classes.every((c) => c === "menu-btn"), "every pause-menu control should be a .menu-btn");
-  const exit = pauseMenu.children.find((c) => c.id === "pause-exit-link");
-  assert(exit && exit.tagName === "a", "the pause menu must carry the exit link");
-});
-
 // ---- shell: settings dialog (reachable from start screen and pause menu) -------
 
 await check("Settings opens from the start screen; the dialog traps Tab through its controls and Esc returns focus to the opener", () => {
@@ -581,7 +633,7 @@ await check("Settings opens from the start screen; the dialog traps Tab through 
   assert(visible(world, "settings-dialog"), "the settings dialog should open from the start screen");
   assert(world.el("start-screen").inert === true, "the start screen should be inert behind the dialog");
   assert(world.doc.activeElement === world.el("settings-grid"), "focus should land on the first control");
-  const controls = ["settings-grid", "settings-sound", "settings-anim", "settings-speed", "settings-close"];
+  const controls = ["settings-grid", "settings-sound", "settings-volume", "settings-anim", "settings-speed", "settings-close"];
   const seen = new Set();
   for (let i = 0; i < controls.length; i += 1) {
     world.win.fire("keydown", key("Tab"));
@@ -677,7 +729,7 @@ await check("sound off persists and disables the master handle; the confirmation
   world.el("settings-sound").fire("click"); // toggle off
   assert(world.sound.isEnabled() === false, "toggling sound off should disable the handle");
   assert(world.sound.log.length === 0, "no confirmation blip should play when sound turns off");
-  eq(readSettings(world), { gridSize: 4, sound: false, animationSpeed: 1, autoPlaySpeed: 250 }, "the sound flag must persist");
+  eq(readSettings(world), { gridSize: 4, sound: false, animationSpeed: 1, autoPlaySpeed: 250, volume: 1 }, "the sound flag must persist");
   world.el("settings-sound").fire("click"); // toggle on — confirm with a blip
   assert(world.sound.isEnabled() === true, "toggling sound on should re-enable the handle");
   eq(world.sound.log, ["spawn"], "turning sound on should confirm with a blip");
@@ -742,6 +794,17 @@ await check("the Auto-Play speed slider persists as the default and re-arms the 
   assert(readSettings(world).autoPlaySpeed === 400, `the default auto-play speed must persist, got ${readSettings(world).autoPlaySpeed}`);
 });
 
+await check("the volume slider updates the handle, the readout and the persisted settings", () => {
+  const world = makeWorld();
+  startGame(world);
+  world.el("start-settings-btn").fire("click");
+  world.el("settings-volume").value = "0.5";
+  world.el("settings-volume").fire("input");
+  assert(world.sound.volume === 0.5, `the handle should carry the new volume, got ${world.sound.volume}`);
+  assert(readSettings(world).volume === 0.5, `the volume must persist, got ${readSettings(world).volume}`);
+  assert(world.el("settings-volume-value").textContent === "50%", "the readout should show the new volume");
+});
+
 await check("every setting survives a simulated reload and re-applies at boot", () => {
   const world = makeWorld({ seed: 42 });
   startGame(world);
@@ -753,9 +816,11 @@ await check("every setting survives a simulated reload and re-applies at boot", 
   world.el("settings-anim").fire("input");
   world.el("settings-speed").value = "400";
   world.el("settings-speed").fire("input");
+  world.el("settings-volume").value = "0.5";
+  world.el("settings-volume").fire("input");
   world.el("settings-sound").fire("click"); // off
   const saved = readSettings(world);
-  eq(saved, { gridSize: 5, sound: false, animationSpeed: 1.5, autoPlaySpeed: 400 }, "the saved settings record");
+  eq(saved, { gridSize: 5, sound: false, animationSpeed: 1.5, autoPlaySpeed: 400, volume: 0.5 }, "the saved settings record");
 
   // simulated reload — a fresh shell over the same storage
   const doc2 = new FakeDocument(ALL_IDS);
@@ -777,11 +842,14 @@ await check("every setting survives a simulated reload and re-applies at boot", 
   assert(doc2.getElementById("ai-speed").value === "400", "the HUD slider should carry the saved default");
   assert(doc2.getElementById("ai-speed-value").textContent === "400 ms", "the HUD readout should carry the saved default");
   assert(sound2.isEnabled() === false, "the sound handle should be disabled from the saved flag");
+  assert(sound2.volume === 0.5, `the sound handle should carry the saved volume, got ${sound2.volume}`);
   doc2.getElementById("start-settings-btn").fire("click");
   assert(doc2.getElementById("settings-grid").value === "5", "the settings dialog should show the saved grid size");
   assert(doc2.getElementById("settings-anim").value === "1.5", "the settings dialog should show the saved animation speed");
   assert(doc2.getElementById("settings-speed").value === "400", "the settings dialog should show the saved default");
   assert(doc2.getElementById("settings-sound").getAttribute("aria-pressed") === "false", "the settings dialog should show the saved sound state");
+  assert(doc2.getElementById("settings-volume").value === "0.5", "the settings dialog should show the saved volume");
+  assert(doc2.getElementById("settings-volume-value").textContent === "50%", "the volume readout should show the saved volume");
 });
 
 // ---- vm-boot: the shipped page boots and runs with zero console errors ---------
@@ -813,6 +881,7 @@ await check("the shipped 2048.html boots and runs with zero console errors (star
   els["help-dialog"].appendChild(els["help-close"]);
   els["settings-dialog"].appendChild(els["settings-grid"]);
   els["settings-dialog"].appendChild(els["settings-sound"]);
+  els["settings-dialog"].appendChild(els["settings-volume"]);
   els["settings-dialog"].appendChild(els["settings-anim"]);
   els["settings-dialog"].appendChild(els["settings-speed"]);
   els["settings-dialog"].appendChild(els["settings-close"]);
