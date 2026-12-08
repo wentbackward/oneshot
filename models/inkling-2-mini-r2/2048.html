@@ -1038,9 +1038,11 @@
       refreshHeader();
     }
     refreshHeader();
-    win.addEventListener("keydown", onKeyDown, true);
-    win.addEventListener("blur", onWindowBlur);
-    win.addEventListener("resize", onResize);
+    if (win) {
+      win.addEventListener("keydown", onKeyDown, true);
+      win.addEventListener("blur", onWindowBlur);
+      win.addEventListener("resize", onResize);
+    }
     els.startBtn?.addEventListener("click", start);
     els.keepGoingBtn?.addEventListener("click", keepPlaying);
     els.winNewGameBtn?.addEventListener("click", restart);

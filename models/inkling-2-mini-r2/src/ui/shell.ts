@@ -12,7 +12,8 @@
  *  - `startShell({ document?, window?, storage?, prng?, onAutoPlayToggle? })`
  *    boots the shell, returns `{ game, start }`. `game` is the live engine
  *    instance (a read-only handle — the shell owns it), `start()` hides the
- *    start screen, shows the board and renders it.
+ *    start screen, shows the board and renders it. A missing window skips the
+ *    window-driven listeners (keyboard, blur, resize) but still boots.
  *  - The game survives a reload: boot loads the per-grid-size record through
  *    the #220 persistence module and resumes it (start screen still first).
  *    Every state change re-saves the record (board, score, undo stack, best).
@@ -630,9 +631,14 @@ export function startShell(opts: {
   // ---- wire up ------------------------------------------------------------
   refreshHeader();
 
-  win.addEventListener("keydown", onKeyDown, true);
-  win.addEventListener("blur", onWindowBlur);
-  win.addEventListener("resize", onResize);
+  // A caller may pass a document but no window (a node harness with a fake
+  // document only): the shell still boots — the start button, the board and
+  // the overlays wire up — just the window-driven listeners are skipped.
+  if (win) {
+    win.addEventListener("keydown", onKeyDown, true);
+    win.addEventListener("blur", onWindowBlur);
+    win.addEventListener("resize", onResize);
+  }
   els.startBtn?.addEventListener("click", start);
   els.keepGoingBtn?.addEventListener("click", keepPlaying);
   els.winNewGameBtn?.addEventListener("click", restart);
