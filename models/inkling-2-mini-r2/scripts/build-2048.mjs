@@ -218,6 +218,35 @@ const CSS = `
     background: var(--cell); color: var(--ink); cursor: pointer; text-align: center; text-decoration: none; display: block;
   }
   .menu-btn--primary { background: var(--accent); color: var(--ink-dark); }
+
+  /* ---- start-screen secondary links ---- */
+  .start-links { display: flex; gap: 0.6rem; flex-wrap: wrap; justify-content: center; }
+  .link-btn {
+    font-family: inherit; font-size: 0.95rem; font-weight: 700; letter-spacing: 0.06em;
+    color: var(--dim); background: transparent; padding: 0.45rem 1rem; border: 1px solid var(--cell);
+    border-radius: 8px; cursor: pointer; text-decoration: none;
+  }
+  .link-btn:hover { color: var(--accent); border-color: var(--accent); }
+
+  /* ---- help / settings dialogs ---- */
+  .dialog {
+    position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+    background: rgba(11, 18, 32, 0.82); padding: 1rem;
+  }
+  .dialog-card { max-height: 84vh; overflow-y: auto; width: min(92vw, 28rem); }
+  .help-body { text-align: left; display: flex; flex-direction: column; gap: 0.75rem; color: var(--dim); font-size: 0.95rem; line-height: 1.6; }
+  .help-body h3 { margin: 0 0 0.2rem; font-size: 0.8rem; letter-spacing: 0.22em; text-transform: uppercase; color: var(--ink); }
+  .help-body p { margin: 0; }
+  .help-body strong { color: var(--accent); font-weight: 700; }
+  .settings-grid { display: flex; flex-direction: column; gap: 0.8rem; width: 100%; text-align: left; }
+  .settings-row { display: flex; flex-direction: column; gap: 0.35rem; }
+  .settings-row .chip-label { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6rem; }
+  .settings-select {
+    font-family: inherit; font-size: 1rem; color: var(--ink); background: var(--cell);
+    border: 2px solid rgba(0, 0, 0, 0.32); border-radius: 6px; padding: 0.5rem 0.7rem; cursor: pointer;
+  }
+  .settings-range { accent-color: var(--accent); width: 100%; cursor: pointer; }
+  .settings-note { margin: 0; color: var(--dim); font-size: 0.85rem; letter-spacing: 0.03em; line-height: 1.5; text-align: center; }
 `;
 
 // Escape the bundle before it is inlined: a literal "</script" (any casing)
@@ -250,6 +279,10 @@ export function renderHtml(scriptText) {
       <p class="tagline">Slide, merge and climb to the golden 2048 tile — one calm move at a time.</p>
       <p class="controls-summary">Arrows / WASD — move · Z — undo · R — restart · Space — AI<br>Esc — pause · F — fullscreen · swipe on touch</p>
       <button id="start-btn" class="start-btn" type="button">Start</button>
+      <div class="start-links">
+        <button id="start-help-btn" class="link-btn" type="button">Help</button>
+        <button id="start-settings-btn" class="link-btn" type="button">Settings</button>
+      </div>
       <a id="start-exit-link" class="exit-link" href="../../index.html">← Back to the picker</a>
     </section>
     <section id="board-screen" class="board-screen hidden" aria-hidden="true">
@@ -299,7 +332,66 @@ export function renderHtml(scriptText) {
       <h2 id="pause-title" class="pause-title">Paused</h2>
       <button id="resume-btn" class="menu-btn menu-btn--primary" type="button">Resume</button>
       <button id="pause-restart-btn" class="menu-btn" type="button">Restart</button>
+      <button id="pause-help-btn" class="menu-btn" type="button">Help</button>
+      <button id="pause-settings-btn" class="menu-btn" type="button">Settings</button>
       <a id="pause-exit-link" class="menu-btn exit-link" href="../../index.html">Exit</a>
+    </div>
+  </div>
+  <div id="help-dialog" class="dialog hidden" role="dialog" aria-modal="true" aria-labelledby="help-title" aria-hidden="true">
+    <div class="pause-card dialog-card help-card">
+      <h2 id="help-title" class="pause-title">How to play</h2>
+      <div class="help-body">
+        <section class="help-section">
+          <h3>The goal</h3>
+          <p>Climb to the golden <strong>2048</strong> tile. Every move slides your tiles in one direction — when two identical tiles slide together they merge into a single tile with their sum (2 + 2 = 4, 4 + 4 = 8 …). A merged tile never re-merges in the same move. A game ends when the board is full and no merge is possible.</p>
+        </section>
+        <section class="help-section">
+          <h3>Controls</h3>
+          <p><strong>Arrows / WASD</strong> — move · <strong>Z</strong> — undo · <strong>R</strong> — restart · <strong>Space</strong> — toggle Auto-Play · <strong>Esc</strong> — pause · <strong>F</strong> — fullscreen · <strong>swipe</strong> on touch</p>
+        </section>
+        <section class="help-section">
+          <h3>Hint and Auto-Play</h3>
+          <p><strong>Hint</strong> highlights the AI's recommended next move as an arrow on the board. <strong>Auto-Play</strong> (Space or the Start AI button) steps the board for you at the speed set in Settings — it stops on any key or swipe, or when the board ends.</p>
+        </section>
+        <section class="help-section">
+          <h3>Settings</h3>
+          <p>Sound, volume, animation speed, grid size and the default Auto-Play speed live in Settings — from the start screen or the pause menu. Changing the grid size starts a fresh game.</p>
+        </section>
+      </div>
+      <button id="help-close" class="menu-btn menu-btn--primary" type="button">Close</button>
+    </div>
+  </div>
+  <div id="settings-dialog" class="dialog hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title" aria-hidden="true">
+    <div class="pause-card dialog-card settings-card">
+      <h2 id="settings-title" class="pause-title">Settings</h2>
+      <div class="settings-grid">
+        <label class="settings-row" for="settings-grid">
+          <span class="chip-label">Grid size</span>
+          <select id="settings-grid" class="settings-select">
+            <option value="3">3 × 3</option>
+            <option value="4" selected>4 × 4</option>
+            <option value="5">5 × 5</option>
+          </select>
+        </label>
+        <span class="settings-row">
+          <span class="chip-label">Sound</span>
+          <button id="settings-sound" class="menu-btn" type="button" aria-pressed="true">Sound on</button>
+        </span>
+        <label class="settings-row" for="settings-volume">
+          <span class="chip-label">Volume <span id="settings-volume-value">100%</span></span>
+          <input id="settings-volume" class="settings-range" type="range" min="0" max="1" step="0.05" value="1" aria-label="Master volume">
+        </label>
+        <label class="settings-row" for="settings-anim">
+          <span class="chip-label">Animation speed <span id="settings-anim-value">1.00×</span></span>
+          <input id="settings-anim" class="settings-range" type="range" min="0.5" max="3" step="0.25" value="1" aria-label="Animation speed, multiplier">
+        </label>
+        <label class="settings-row" for="settings-speed">
+          <span class="chip-label">Auto-play speed <span id="settings-speed-value">250 ms</span></span>
+          <input id="settings-speed" class="settings-range" type="range" min="50" max="1000" step="50" value="250" aria-label="Default auto-play speed, milliseconds per step">
+        </label>
+      </div>
+      <p class="settings-note">Changing the grid size starts a fresh game.</p>
+      <button id="settings-close" class="menu-btn menu-btn--primary" type="button">Close</button>
     </div>
   </div>
 <script>
