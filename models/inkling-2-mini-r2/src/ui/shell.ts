@@ -8,18 +8,30 @@
  * TypeScript only — the walk-and-import test imports every src/**\/*.ts file
  * under stock node without flags.
  *
- * Contract (tested in tests/2048-shell.test.mjs + tests/2048-ai-mode.test.mjs):
- *  - `startShell({ document?, window?, storage?, prng?, onAutoPlayToggle?, clock?, aiDepth?, aiSpeed? })`
+ * Contract (tested in tests/2048-shell.test.mjs + tests/2048-ai-mode.test.mjs + tests/2048-help-settings-sound.test.mjs):
+ *  - `startShell({ document?, window?, storage?, prng?, onAutoPlayToggle?, clock?, aiDepth?, aiSpeed?, sound? })`
  *    boots the shell, returns `{ game, start, toggleAutoPlay }`. `game` is the live
  *    engine instance (a read-only handle — the shell owns it), `start()` hides the
  *    start screen, shows the board and renders it, `toggleAutoPlay()` is the AI
  *    toggle the Space seam routes to. A missing window skips the window-driven
- *    listeners (keyboard, blur, resize) but still boots.
+ *    listeners (keyboard, blur, resize) but still boots. The `sound` seam (a
+ *    SoundHandle, default the lazy procedural handle) carries the game loop's
+ *    sound events; `aiSpeed` stays an explicit caller override — the settings
+ *    store owns the default.
+ *  - Settings (#224): the durable product settings live in the settings store
+ *    (`src/settings.ts`, key `2048.settings`) — grid size (3/4/5, default 4),
+ *    sound on/off (default on), animation speed (0.5–3 step 0.25, default 1)
+ *    and the default Auto-Play speed (50–1000 ms, default 250). Boot loads the
+ *    record, applies it to the board (`--size`, `--anim-speed`), the HUD
+ *    slider and the sound master switch, and the per-grid-size game record
+ *    resumes at the saved grid size. Every setter sanitizes and persists.
  *  - The game survives a reload: boot loads the per-grid-size record through
  *    the #220 persistence module and resumes it (start screen still first).
  *    Every state change re-saves the record (board, score, undo stack, best).
- *  - Start screen: title, one-line description, Start action, controls summary
- *    and a static exit link; nothing renders before Start (no motion).
+ *  - Start screen: title, one-line description, controls summary, Start, Help
+ *    and Settings links, and a static exit link; nothing renders before Start
+ *    (no motion). The start screen and the pause menu both carry Help and
+ *    Settings, plus the exit link.
  *  - Board: responsive (CSS custom properties + aspect-ratio), swipes (≥ 24 px)
  *    and arrows/WASD move, Z undoes, R restarts (no reload), Esc opens the pause
  *    menu, F toggles fullscreen, Space calls the AI Auto-Play seam (the AI ticket
@@ -39,28 +51,51 @@
  *    game-over overlay (final and best score, New game). New game/Restart reset
  *    the game without a reload and keep the recorded best.
  *  - Pause menu: Esc or window blur opens it (visible focus, Tab-trapped), with
- *    Resume / Restart / Exit. Resume and Restart both re-enter play; Restart
- *    resets the game (same action as R) and keeps the recorded best.
- *  - Animation speed: the shell's `--anim-speed` CSS variable (default 1) is
- *    applied to the board; all tile transitions/keyframes divide by it.
+ *    Resume / Restart / Help / Settings / Exit. Resume and Restart both re-enter
+ *    play; Restart resets the game (same action as R) and keeps the recorded best.
+ *    Blur is ignored while a Help/Settings dialog is open.
+ *  - Help/Settings dialogs (#224): reachable from the start screen and the pause
+ *    menu; reachable before the game is started. One open at a time, Tab-trapped,
+ *    visible focus, Esc/Close returns focus to the opener (the start-screen or
+ *    pause-menu button). The underlay stays visible but inert. The settings panel
+ *    edits the saved defaults: grid size (a change starts a fresh game, the
+ *    documented behaviour — the other sizes' records stay untouched), sound on/off
+ *    (the master switch over the procedural handle — never a render path),
+ *    animation speed and the default Auto-Play speed (the HUD slider edits the
+ *    same value). Every control is keyboard-native.
+ *  - Sound (#224): procedural Web Audio blips through the `sound` seam — merge
+ *    (a merge lands), spawn (a pure slide), undo (a successful undo), win and
+ *    game-over (the end-state overlays). The win/game-over overlay replaces the
+ *    merge blip. Sound failures are swallowed inside the handle — no exception
+ *    ever reaches the game loop. No audio files anywhere in the product.
+ *  - Animation speed: the board's `--anim-speed` CSS variable is the saved
+ *    animation speed (default 1); all tile transitions/keyframes divide by it.
  */
 import { createGame, slideAndMerge, DEFAULT_GRID_SIZE } from "../engine/index.ts";
 import type { Direction, Game } from "../engine/index.ts";
 import { loadPersistedState, savePersistedState } from "../engine/persistence.ts";
 import { chooseMove, DEPTHS } from "../ai/index.ts";
+import {
+  loadSettings,
+  saveSettings,
+  sanitizeGridSize,
+  sanitizeAnimationSpeed,
+  sanitizeAutoPlaySpeed,
+} from "../settings.ts";
+import type { Settings } from "../settings.ts";
+import { createSound } from "./sound.ts";
+import type { SoundHandle } from "./sound.ts";
 
-/** The default animation speed multiplier (the settings ticket wires a slider). */
-export const ANIMATION_SPEED = 1;
-/** The default auto-play step interval (ms) — the settings ticket wires the default from storage. */
+/** The first-run auto-play step interval (ms) — the settings store owns the saved value. */
 export const DEFAULT_AUTO_PLAY_SPEED = 250;
-/** The auto-play interval range (ms per step) — matches the HUD range input. */
+/** The auto-play interval range (ms per step) — matches the HUD and settings range inputs. */
 export const MIN_AUTO_PLAY_SPEED = 50;
 export const MAX_AUTO_PLAY_SPEED = 1000;
 /** The default search depth — Balanced (`DEPTHS.balanced`); the settings ticket owns deeper control. */
 export const DEFAULT_AI_DEPTH = DEPTHS.balanced;
 /** Minimum dominant-axis swipe distance (CSS px) that moves the board. */
 export const SWIPE_THRESHOLD_PX = 24;
-/** The default grid size — the settings ticket will make this selectable. */
+/** The default grid size — the settings store owns the saved value. */
 export const GRID_SIZE = DEFAULT_GRID_SIZE;
 /** Board padding and cell spacing (px) — the CSS custom properties own it. */
 export const GAP_PX = 8;
@@ -218,6 +253,7 @@ export function startShell(opts: {
   clock?: AiClock;
   aiDepth?: number;
   aiSpeed?: number;
+  sound?: SoundHandle;
 } = {}): ShellHandle {
   const doc = opts.document ?? (typeof document !== "undefined" ? document : null);
   const win = opts.window ?? (typeof window !== "undefined" ? window : null);
@@ -235,12 +271,19 @@ export function startShell(opts: {
   const prng = opts.prng ?? Math.random;
   const onAutoPlayToggle = opts.onAutoPlayToggle ?? (() => {});
   const clock = opts.clock ?? defaultClock();
-  // The depth/speed are clamped once, at the seam — the rest of the shell
-  // reads them as constants, never re-validates.
+  // The product settings are the durable source of truth for grid size,
+  // sound, animation speed and the default Auto-Play speed; the explicit
+  // `aiSpeed` seam (a test/advanced caller) wins when passed. The explicit
+  // `sound` seam carries the handle the tests record; the default is the
+  // lazy procedural handle.
+  const settings: Settings = loadSettings(storage);
+  const sound: SoundHandle = opts.sound ?? createSound({ enabled: settings.sound });
+  sound.setEnabled(settings.sound);
+  // The depth is clamped once, at the seam — the rest of the shell
+  // reads it as a constant, never re-validates.
   const aiDepth = Number.isInteger(opts.aiDepth) && (opts.aiDepth as number) >= 1 ? (opts.aiDepth as number) : DEFAULT_AI_DEPTH;
-  let aiSpeed = Number.isFinite(opts.aiSpeed) ? (opts.aiSpeed as number) : DEFAULT_AUTO_PLAY_SPEED;
-  aiSpeed = Math.min(MAX_AUTO_PLAY_SPEED, Math.max(MIN_AUTO_PLAY_SPEED, Math.round(aiSpeed)));
-  const size = GRID_SIZE;
+  let aiSpeed = opts.aiSpeed !== undefined ? sanitizeAutoPlaySpeed(opts.aiSpeed) : settings.autoPlaySpeed;
+  let size = settings.gridSize;
 
   if (!doc) return { game: null, start() {}, toggleAutoPlay() {} };
 
@@ -272,6 +315,21 @@ export function startShell(opts: {
     aiNodes: doc.getElementById("ai-nodes"),
     aiScore: doc.getElementById("ai-score"),
     aiHintArrow: doc.getElementById("ai-hint-arrow"),
+    // Help and Settings dialogs + the start-screen/pause-menu links that open them
+    helpDialog: doc.getElementById("help-dialog"),
+    helpClose: doc.getElementById("help-close"),
+    settingsDialog: doc.getElementById("settings-dialog"),
+    settingsGrid: doc.getElementById("settings-grid"),
+    settingsSound: doc.getElementById("settings-sound"),
+    settingsAnim: doc.getElementById("settings-anim"),
+    settingsAnimValue: doc.getElementById("settings-anim-value"),
+    settingsSpeed: doc.getElementById("settings-speed"),
+    settingsSpeedValue: doc.getElementById("settings-speed-value"),
+    settingsClose: doc.getElementById("settings-close"),
+    startHelpBtn: doc.getElementById("start-help-btn"),
+    startSettingsBtn: doc.getElementById("start-settings-btn"),
+    pauseHelpBtn: doc.getElementById("pause-help-btn"),
+    pauseSettingsBtn: doc.getElementById("pause-settings-btn"),
   };
 
   // ---- boot: load the saved record and create the live game ----------------
@@ -291,10 +349,12 @@ export function startShell(opts: {
     shellBest = 0;
   }
 
-  // Apply the animation speed to the board once it exists — the CSS transitions
-  // divide their durations by it (the settings ticket wires the slider).
+  // Apply the saved animation speed and grid size to the board once it exists —
+  // the CSS transitions divide their durations by the speed; the inline
+  // --size var drives the grid template (the :root default carries the same).
   if (els.board) {
-    els.board.style.setProperty("--anim-speed", String(ANIMATION_SPEED));
+    els.board.style.setProperty("--anim-speed", String(settings.animationSpeed));
+    els.board.style.setProperty("--size", String(size));
   }
 
   let started = false;
@@ -410,11 +470,7 @@ export function startShell(opts: {
   }
 
   function onAutoPlaySpeedInput(): void {
-    const raw = Number(els.aiSpeed?.value);
-    if (!Number.isFinite(raw)) return;
-    aiSpeed = Math.min(MAX_AUTO_PLAY_SPEED, Math.max(MIN_AUTO_PLAY_SPEED, Math.round(raw)));
-    syncAiSpeed();
-    if (autoPlay) scheduleAutoPlayTick(); // re-arm at the new interval
+    setAutoPlaySpeed(Number(els.aiSpeed?.value));
   }
 
   function nextTileId(): number {
@@ -604,28 +660,35 @@ export function startShell(opts: {
   }
 
   function applyMove(dir: Direction): void {
-    if (!started || paused || overlayOpen()) return;
+    if (!started || paused || overlayOpen() || dialog) return;
     const oldBoard = game.grid; // the engine's deep copy — the real pre-move board
     const r = game.move(dir);
     if (!r.changed) return;
     const newBoard = game.grid;
-    const merged = slideAndMerge(oldBoard, dir).grid;
-    const diff = buildDiff(oldBoard, merged, newBoard, dir);
+    const slide = slideAndMerge(oldBoard, dir);
+    const diff = buildDiff(oldBoard, slide.grid, newBoard, dir);
     renderIncremental(diff);
     syncAfterStateChange();
     hideHintHighlight(); // the move lands — the hint is stale
+    // Game-loop sounds — the win/game-over overlay replaces the merge blip;
+    // a pure slide (no merge) is the spawn blip.
+    const overlay = overlayOpen();
+    if (overlay === "win") sound.play("win");
+    else if (overlay === "over") sound.play("over");
+    else if (slide.gained > 0) sound.play("merge");
+    else sound.play("spawn");
   }
 
   function applyUndo(): void {
-    if (!started || paused || overlayOpen()) return;
+    if (!started || paused || overlayOpen() || dialog) return;
     if (!game.undo()) return;
+    sound.play("undo");
     renderFull();
     syncAfterStateChange();
     hideHintHighlight(); // the board changed — the hint is stale
   }
 
-  function restart(): void {
-    closePauseMenu(false);
+  function newGame(): void {
     disableAutoPlay(); // a fresh run owns the AI state
     hideHintHighlight();
     game = createGame({ gridSize: size, prng });
@@ -634,6 +697,11 @@ export function startShell(opts: {
     renderFull();
     refreshHeader();
     persist();
+  }
+
+  function restart(): void {
+    closePauseMenu(false);
+    newGame();
     if (els.board) els.board.focus();
   }
 
@@ -641,6 +709,167 @@ export function startShell(opts: {
     game.keepPlaying();
     if (els.board) els.board.focus();
     updateOverlays();
+  }
+
+  // ---- settings: the durable product settings (grid size, sound, animation
+  // speed, default Auto-Play speed) ─────────────────────────────────────────
+  // The settings record is the single source of truth for the four values;
+  // every setter sanitizes through the settings module, persists and re-applies
+  // to the board/HUD. Sound is an event stream, never a render path.
+  const FOCUSABLE_TAGS = new Set(["button", "select", "input", "textarea", "a"]);
+
+  function collectFocusables(root: any): any[] {
+    const out: any[] = [];
+    const walk = (el: any) => {
+      for (const child of el.children ?? []) {
+        const tag = String(child?.tagName ?? "").toLowerCase();
+        if (FOCUSABLE_TAGS.has(tag)) out.push(child);
+        walk(child);
+      }
+    };
+    walk(root);
+    return out;
+  }
+
+  function persistSettings(): void {
+    saveSettings(storage, settings);
+  }
+
+  function setAnimationSpeed(raw: unknown): void {
+    const next = sanitizeAnimationSpeed(raw);
+    if (next === settings.animationSpeed) return;
+    settings.animationSpeed = next;
+    persistSettings();
+    if (els.board) els.board.style.setProperty("--anim-speed", String(next));
+    syncSettingsPanel();
+  }
+
+  function setAutoPlaySpeed(raw: unknown): void {
+    const next = sanitizeAutoPlaySpeed(raw);
+    if (next === settings.autoPlaySpeed) return;
+    settings.autoPlaySpeed = next;
+    aiSpeed = next;
+    persistSettings();
+    syncAiSpeed();
+    if (autoPlay) scheduleAutoPlayTick(); // re-arm the driver at the new interval
+    syncSettingsPanel();
+  }
+
+  function setSoundEnabled(on: unknown): void {
+    const next = Boolean(on);
+    if (next === settings.sound) return;
+    settings.sound = next;
+    sound.setEnabled(next);
+    persistSettings();
+    syncSettingsPanel();
+    if (next) sound.play("spawn"); // a confirmation blip — every action answers
+  }
+
+  // Grid size: the documented behaviour is a fresh game — the current run is
+  // discarded, the board/cells re-render at the new size and the fresh record
+  // is written at the new key. The other grid sizes' records stay untouched,
+  // so switching back resumes them. A fresh run owns a fresh best.
+  function setGridSize(raw: unknown): void {
+    const next = sanitizeGridSize(raw);
+    if (next === size) return;
+    size = next;
+    settings.gridSize = next;
+    shellBest = 0;
+    persistSettings();
+    if (els.board) els.board.style.setProperty("--size", String(size));
+    newGame();
+    syncSettingsPanel();
+  }
+
+  function syncSettingsPanel(): void {
+    if (els.settingsGrid) els.settingsGrid.value = String(size);
+    if (els.settingsSound) {
+      const on = settings.sound;
+      els.settingsSound.setAttribute("aria-pressed", on ? "true" : "false");
+      els.settingsSound.textContent = on ? "Sound on" : "Sound off";
+    }
+    if (els.settingsAnim) els.settingsAnim.value = String(settings.animationSpeed);
+    if (els.settingsAnimValue) els.settingsAnimValue.textContent = `${settings.animationSpeed.toFixed(2)}×`;
+    if (els.settingsSpeed) els.settingsSpeed.value = String(settings.autoPlaySpeed);
+    if (els.settingsSpeedValue) els.settingsSpeedValue.textContent = `${settings.autoPlaySpeed} ms`;
+  }
+
+  // ---- Help / Settings dialogs ─────────────────────────────────────────────
+  // Reachable from the start screen and the pause menu (the two §4.1 surfaces).
+  // One dialog at a time; the dialog traps Tab and Esc/Close returns focus to
+  // the opener. The start screen and the pause menu stay visible underneath but
+  // inert; the board stays inert while the pause menu is open.
+  let dialog: "help" | "settings" | null = null;
+  let dialogOpener: any = null;
+
+  function dialogEl(): any {
+    return dialog === "help" ? els.helpDialog : dialog === "settings" ? els.settingsDialog : null;
+  }
+
+  function inertUnderlay(on: boolean = true): void {
+    if (els.startScreen) els.startScreen.inert = on;
+    if (els.pauseMenu) els.pauseMenu.inert = on && paused;
+  }
+
+  function openHelp(opener: any): void {
+    if (dialog) return;
+    dialog = "help";
+    dialogOpener = opener ?? null;
+    if (els.helpDialog) {
+      els.helpDialog.classList.remove("hidden");
+      els.helpDialog.setAttribute("aria-hidden", "false");
+    }
+    inertUnderlay(true);
+    const first = collectFocusables(els.helpDialog)[0];
+    if (first) first.focus();
+  }
+
+  function openSettings(opener: any): void {
+    if (dialog) return;
+    dialog = "settings";
+    dialogOpener = opener ?? null;
+    syncSettingsPanel();
+    if (els.settingsDialog) {
+      els.settingsDialog.classList.remove("hidden");
+      els.settingsDialog.setAttribute("aria-hidden", "false");
+    }
+    inertUnderlay(true);
+    const first = collectFocusables(els.settingsDialog)[0];
+    if (first) first.focus();
+  }
+
+  function closeDialog(): void {
+    if (!dialog) return;
+    const opener = dialogOpener;
+    const el = dialogEl();
+    if (el) {
+      el.classList.add("hidden");
+      el.setAttribute("aria-hidden", "true");
+    }
+    dialog = null;
+    dialogOpener = null;
+    inertUnderlay(false);
+    if (opener && typeof opener.focus === "function") opener.focus();
+  }
+
+  function trapDialogKey(event: any): void {
+    if (event.key !== "Tab" && event.code !== "Tab") return;
+    const el = dialogEl();
+    if (!el) return;
+    const focusables = collectFocusables(el);
+    if (focusables.length === 0) return;
+    event.preventDefault();
+    const current = doc.activeElement;
+    const idx = focusables.indexOf(current as any);
+    if (idx === -1) {
+      focusables[0].focus();
+      return;
+    }
+    if (event.shiftKey) {
+      focusables[idx === 0 ? focusables.length - 1 : idx - 1].focus();
+    } else {
+      focusables[idx === focusables.length - 1 ? 0 : idx + 1].focus();
+    }
   }
 
   function openPauseMenu(): void {
@@ -704,6 +933,18 @@ export function startShell(opts: {
     // Manual user input pauses AI auto-play — every key except Space (the
     // toggle), which the seam owns. The key is then handled exactly as before.
     if (event.code !== "Space") disableAutoPlay();
+    // While a Help/Settings dialog is open it owns the keyboard: Escape closes
+    // it (focus returns to the opener), Tab cycles only inside it, every other
+    // key is swallowed — nothing behind the dialog advances.
+    if (dialog) {
+      if (event.code === "Escape") {
+        event.preventDefault();
+        closeDialog();
+        return;
+      }
+      trapDialogKey(event);
+      return;
+    }
     if (event.code === "KeyF") {
       toggleFullscreen();
       return;
@@ -757,7 +998,7 @@ export function startShell(opts: {
   }
 
   function onWindowBlur(): void {
-    if (started && !paused && !overlayOpen()) openPauseMenu();
+    if (started && !paused && !overlayOpen() && !dialog) openPauseMenu();
   }
 
   function onResize(): void {
@@ -809,6 +1050,8 @@ export function startShell(opts: {
   syncAiSpeed();
   syncAiToggleButton();
   refreshHeader();
+  // The saved settings are applied at boot (the board's --anim-speed/--size,
+  // the HUD slider and the disabled-sound flag) and re-applied on every change.
 
   // A caller may pass a document but no window (a node harness with a fake
   // document only): the shell still boots — the start button, the board and
@@ -829,6 +1072,18 @@ export function startShell(opts: {
   els.aiHintBtn?.addEventListener("click", hint);
   els.aiToggleBtn?.addEventListener("click", toggleAutoPlay);
   els.aiSpeed?.addEventListener("input", onAutoPlaySpeedInput);
+  // Help / Settings — the start screen and the pause menu each open the two
+  // dialogs; the dialogs close via Esc/Close and hand focus back to the opener.
+  els.startHelpBtn?.addEventListener("click", () => openHelp(els.startHelpBtn));
+  els.pauseHelpBtn?.addEventListener("click", () => openHelp(els.pauseHelpBtn));
+  els.startSettingsBtn?.addEventListener("click", () => openSettings(els.startSettingsBtn));
+  els.pauseSettingsBtn?.addEventListener("click", () => openSettings(els.pauseSettingsBtn));
+  els.helpClose?.addEventListener("click", () => closeDialog());
+  els.settingsClose?.addEventListener("click", () => closeDialog());
+  els.settingsGrid?.addEventListener("change", () => setGridSize(Number(els.settingsGrid?.value)));
+  els.settingsAnim?.addEventListener("input", () => setAnimationSpeed(Number(els.settingsAnim?.value)));
+  els.settingsSpeed?.addEventListener("input", () => setAutoPlaySpeed(Number(els.settingsSpeed?.value)));
+  els.settingsSound?.addEventListener("click", () => setSoundEnabled(!settings.sound));
 
   // `game` is a live getter: restart() replaces the engine instance, and the
   // handle returned to the caller must see the fresh one, never a stale copy.

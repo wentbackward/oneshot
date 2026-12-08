@@ -190,6 +190,35 @@
     background: var(--cell); color: var(--ink); cursor: pointer; text-align: center; text-decoration: none; display: block;
   }
   .menu-btn--primary { background: var(--accent); color: var(--ink-dark); }
+
+  /* ---- start-screen secondary links ---- */
+  .start-links { display: flex; gap: 0.6rem; flex-wrap: wrap; justify-content: center; }
+  .link-btn {
+    font-family: inherit; font-size: 0.95rem; font-weight: 700; letter-spacing: 0.06em;
+    color: var(--dim); background: transparent; padding: 0.45rem 1rem; border: 1px solid var(--cell);
+    border-radius: 8px; cursor: pointer; text-decoration: none;
+  }
+  .link-btn:hover { color: var(--accent); border-color: var(--accent); }
+
+  /* ---- help / settings dialogs ---- */
+  .dialog {
+    position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+    background: rgba(11, 18, 32, 0.82); padding: 1rem;
+  }
+  .dialog-card { max-height: 84vh; overflow-y: auto; width: min(92vw, 28rem); }
+  .help-body { text-align: left; display: flex; flex-direction: column; gap: 0.75rem; color: var(--dim); font-size: 0.95rem; line-height: 1.6; }
+  .help-body h3 { margin: 0 0 0.2rem; font-size: 0.8rem; letter-spacing: 0.22em; text-transform: uppercase; color: var(--ink); }
+  .help-body p { margin: 0; }
+  .help-body strong { color: var(--accent); font-weight: 700; }
+  .settings-grid { display: flex; flex-direction: column; gap: 0.8rem; width: 100%; text-align: left; }
+  .settings-row { display: flex; flex-direction: column; gap: 0.35rem; }
+  .settings-row .chip-label { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6rem; }
+  .settings-select {
+    font-family: inherit; font-size: 1rem; color: var(--ink); background: var(--cell);
+    border: 2px solid rgba(0, 0, 0, 0.32); border-radius: 6px; padding: 0.5rem 0.7rem; cursor: pointer;
+  }
+  .settings-range { accent-color: var(--accent); width: 100%; cursor: pointer; }
+  .settings-note { margin: 0; color: var(--dim); font-size: 0.85rem; letter-spacing: 0.03em; line-height: 1.5; text-align: center; }
 </style>
 </head>
 <body>
@@ -200,6 +229,10 @@
       <p class="tagline">Slide, merge and climb to the golden 2048 tile — one calm move at a time.</p>
       <p class="controls-summary">Arrows / WASD — move · Z — undo · R — restart · Space — AI<br>Esc — pause · F — fullscreen · swipe on touch</p>
       <button id="start-btn" class="start-btn" type="button">Start</button>
+      <div class="start-links">
+        <button id="start-help-btn" class="link-btn" type="button">Help</button>
+        <button id="start-settings-btn" class="link-btn" type="button">Settings</button>
+      </div>
       <a id="start-exit-link" class="exit-link" href="../../index.html">← Back to the picker</a>
     </section>
     <section id="board-screen" class="board-screen hidden" aria-hidden="true">
@@ -249,7 +282,62 @@
       <h2 id="pause-title" class="pause-title">Paused</h2>
       <button id="resume-btn" class="menu-btn menu-btn--primary" type="button">Resume</button>
       <button id="pause-restart-btn" class="menu-btn" type="button">Restart</button>
+      <button id="pause-help-btn" class="menu-btn" type="button">Help</button>
+      <button id="pause-settings-btn" class="menu-btn" type="button">Settings</button>
       <a id="pause-exit-link" class="menu-btn exit-link" href="../../index.html">Exit</a>
+    </div>
+  </div>
+  <div id="help-dialog" class="dialog hidden" role="dialog" aria-modal="true" aria-labelledby="help-title" aria-hidden="true">
+    <div class="pause-card dialog-card help-card">
+      <h2 id="help-title" class="pause-title">How to play</h2>
+      <div class="help-body">
+        <section class="help-section">
+          <h3>The goal</h3>
+          <p>Climb to the golden <strong>2048</strong> tile. Every move slides your tiles in one direction — when two identical tiles slide together they merge into a single tile with their sum (2 + 2 = 4, 4 + 4 = 8 …). A merged tile never re-merges in the same move. A game ends when the board is full and no merge is possible.</p>
+        </section>
+        <section class="help-section">
+          <h3>Controls</h3>
+          <p><strong>Arrows / WASD</strong> — move · <strong>Z</strong> — undo · <strong>R</strong> — restart · <strong>Space</strong> — toggle Auto-Play · <strong>Esc</strong> — pause · <strong>F</strong> — fullscreen · <strong>swipe</strong> on touch</p>
+        </section>
+        <section class="help-section">
+          <h3>Hint and Auto-Play</h3>
+          <p><strong>Hint</strong> highlights the AI's recommended next move as an arrow on the board. <strong>Auto-Play</strong> (Space or the Start AI button) steps the board for you at the speed set in Settings — it stops on any key or swipe, or when the board ends.</p>
+        </section>
+        <section class="help-section">
+          <h3>Settings</h3>
+          <p>Sound, animation speed, grid size and the default Auto-Play speed live in Settings — from the start screen or the pause menu. Changing the grid size starts a fresh game.</p>
+        </section>
+      </div>
+      <button id="help-close" class="menu-btn menu-btn--primary" type="button">Close</button>
+    </div>
+  </div>
+  <div id="settings-dialog" class="dialog hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title" aria-hidden="true">
+    <div class="pause-card dialog-card settings-card">
+      <h2 id="settings-title" class="pause-title">Settings</h2>
+      <div class="settings-grid">
+        <label class="settings-row" for="settings-grid">
+          <span class="chip-label">Grid size</span>
+          <select id="settings-grid" class="settings-select">
+            <option value="3">3 × 3</option>
+            <option value="4" selected>4 × 4</option>
+            <option value="5">5 × 5</option>
+          </select>
+        </label>
+        <span class="settings-row">
+          <span class="chip-label">Sound</span>
+          <button id="settings-sound" class="menu-btn" type="button" aria-pressed="true">Sound on</button>
+        </span>
+        <label class="settings-row" for="settings-anim">
+          <span class="chip-label">Animation speed <span id="settings-anim-value">1.00×</span></span>
+          <input id="settings-anim" class="settings-range" type="range" min="0.5" max="3" step="0.25" value="1" aria-label="Animation speed, multiplier">
+        </label>
+        <label class="settings-row" for="settings-speed">
+          <span class="chip-label">Auto-play speed <span id="settings-speed-value">250 ms</span></span>
+          <input id="settings-speed" class="settings-range" type="range" min="50" max="1000" step="50" value="250" aria-label="Default auto-play speed, milliseconds per step">
+        </label>
+      </div>
+      <p class="settings-note">Changing the grid size starts a fresh game.</p>
+      <button id="settings-close" class="menu-btn menu-btn--primary" type="button">Close</button>
     </div>
   </div>
 <script>
@@ -765,14 +853,171 @@
     return { move: bestMove, nodes: state.nodes, value: best, boardScore: heuristicScore(board) };
   }
 
+  // src/settings.ts
+  var SETTINGS_KEY = "2048.settings";
+  var ANIMATION_SPEED_MIN = 0.5;
+  var ANIMATION_SPEED_MAX = 3;
+  var ANIMATION_SPEED_STEP = 0.25;
+  var AUTO_PLAY_SPEED_MIN = 50;
+  var AUTO_PLAY_SPEED_MAX = 1e3;
+  function defaultSettings() {
+    return {
+      gridSize: DEFAULT_GRID_SIZE,
+      sound: true,
+      animationSpeed: 1,
+      autoPlaySpeed: 250
+    };
+  }
+  function sanitizeGridSize(value) {
+    const n = typeof value === "number" ? value : NaN;
+    if (!Number.isInteger(n) || n < MIN_GRID_SIZE || n > MAX_GRID_SIZE) {
+      return DEFAULT_GRID_SIZE;
+    }
+    return n;
+  }
+  function sanitizeSound(value) {
+    return typeof value === "boolean" ? value : true;
+  }
+  function sanitizeAnimationSpeed(value) {
+    const n = typeof value === "number" ? value : NaN;
+    if (!Number.isFinite(n) || n < ANIMATION_SPEED_MIN || n > ANIMATION_SPEED_MAX) return 1;
+    return Math.round(n / ANIMATION_SPEED_STEP) * ANIMATION_SPEED_STEP;
+  }
+  function sanitizeAutoPlaySpeed(value) {
+    const n = typeof value === "number" ? value : NaN;
+    if (!Number.isFinite(n) || n < AUTO_PLAY_SPEED_MIN || n > AUTO_PLAY_SPEED_MAX) return 250;
+    return Math.round(n);
+  }
+  function loadSettings(storage) {
+    const defaults = defaultSettings();
+    if (!storage || typeof storage.getItem !== "function") return defaults;
+    let raw;
+    try {
+      raw = storage.getItem(SETTINGS_KEY);
+    } catch {
+      return defaults;
+    }
+    if (raw == null) return defaults;
+    const text = String(raw).trim();
+    if (!text) return defaults;
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return defaults;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return defaults;
+    const v = parsed;
+    return {
+      gridSize: sanitizeGridSize(v.gridSize),
+      sound: sanitizeSound(v.sound),
+      animationSpeed: sanitizeAnimationSpeed(v.animationSpeed),
+      autoPlaySpeed: sanitizeAutoPlaySpeed(v.autoPlaySpeed)
+    };
+  }
+  function saveSettings(storage, settings) {
+    const record = {
+      gridSize: sanitizeGridSize(settings.gridSize),
+      sound: sanitizeSound(settings.sound),
+      animationSpeed: sanitizeAnimationSpeed(settings.animationSpeed),
+      autoPlaySpeed: sanitizeAutoPlaySpeed(settings.autoPlaySpeed)
+    };
+    if (!storage || typeof storage.setItem !== "function") return record;
+    try {
+      storage.setItem(SETTINGS_KEY, JSON.stringify(record));
+    } catch {
+    }
+    return record;
+  }
+
+  // src/ui/sound.ts
+  var TONES = {
+    merge: [
+      { frequency: 440, duration: 0.07, type: "triangle", at: 0 },
+      { frequency: 660, duration: 0.09, type: "triangle", at: 0.06 }
+    ],
+    spawn: [{ frequency: 520, duration: 0.06, type: "triangle", at: 0 }],
+    undo: [{ frequency: 340, duration: 0.09, type: "sine", at: 0 }],
+    win: [
+      { frequency: 523.25, duration: 0.09, type: "triangle", at: 0 },
+      { frequency: 659.25, duration: 0.09, type: "triangle", at: 0.09 },
+      { frequency: 783.99, duration: 0.18, type: "triangle", at: 0.18 }
+    ],
+    over: [{ frequency: 220, duration: 0.35, type: "sawtooth", at: 0 }]
+  };
+  function defaultCreateContext() {
+    if (typeof window === "undefined" || !window) return null;
+    const w = window;
+    const Ctor = w.AudioContext ?? w.webkitAudioContext;
+    if (!Ctor) return null;
+    return new Ctor();
+  }
+  function createSound(options = {}) {
+    let enabled = options.enabled !== false;
+    let ctx = null;
+    function getContext() {
+      if (!enabled) return null;
+      if (ctx) return ctx;
+      const create = options.createContext ?? defaultCreateContext;
+      try {
+        const c = create();
+        if (c && typeof c.createOscillator === "function") {
+          ctx = c;
+          return c;
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    }
+    function scheduleTone(c, tone, t0) {
+      const osc = c.createOscillator();
+      if (!osc) return;
+      osc.type = tone.type;
+      if (osc.frequency && typeof osc.frequency === "object") {
+        osc.frequency.value = tone.frequency;
+      }
+      if (typeof c.createGain === "function") {
+        const gain = c.createGain();
+        if (gain && gain.gain && typeof gain.gain === "object") {
+          gain.gain.value = 0.16;
+          osc.connect(gain);
+          gain.connect(c.destination);
+        } else {
+          osc.connect(c.destination);
+        }
+      } else {
+        osc.connect(c.destination);
+      }
+      const start = t0 + tone.at;
+      const end = start + tone.duration + 0.02;
+      if (typeof osc.start === "function") osc.start(start);
+      if (typeof osc.stop === "function") osc.stop(end);
+    }
+    function play(event) {
+      if (!enabled) return;
+      const toneList = TONES[event];
+      if (!toneList) return;
+      const c = getContext();
+      if (!c) return;
+      try {
+        const t0 = typeof c.currentTime === "number" ? c.currentTime : 0;
+        for (const tone of toneList) scheduleTone(c, tone, t0);
+      } catch {
+      }
+    }
+    function setEnabled(on) {
+      enabled = Boolean(on);
+    }
+    function isEnabled() {
+      return enabled;
+    }
+    return { play, setEnabled, isEnabled };
+  }
+
   // src/ui/shell.ts
-  var ANIMATION_SPEED = 1;
-  var DEFAULT_AUTO_PLAY_SPEED = 250;
-  var MIN_AUTO_PLAY_SPEED = 50;
-  var MAX_AUTO_PLAY_SPEED = 1e3;
   var DEFAULT_AI_DEPTH = DEPTHS.balanced;
   var SWIPE_THRESHOLD_PX = 24;
-  var GRID_SIZE = DEFAULT_GRID_SIZE;
   var GAP_PX = 8;
   var MOVE_KEYS = {
     ArrowUp: "up",
@@ -883,10 +1128,12 @@
     const onAutoPlayToggle = opts.onAutoPlayToggle ?? (() => {
     });
     const clock = opts.clock ?? defaultClock();
+    const settings = loadSettings(storage);
+    const sound = opts.sound ?? createSound({ enabled: settings.sound });
+    sound.setEnabled(settings.sound);
     const aiDepth = Number.isInteger(opts.aiDepth) && opts.aiDepth >= 1 ? opts.aiDepth : DEFAULT_AI_DEPTH;
-    let aiSpeed = Number.isFinite(opts.aiSpeed) ? opts.aiSpeed : DEFAULT_AUTO_PLAY_SPEED;
-    aiSpeed = Math.min(MAX_AUTO_PLAY_SPEED, Math.max(MIN_AUTO_PLAY_SPEED, Math.round(aiSpeed)));
-    const size = GRID_SIZE;
+    let aiSpeed = opts.aiSpeed !== void 0 ? sanitizeAutoPlaySpeed(opts.aiSpeed) : settings.autoPlaySpeed;
+    let size = settings.gridSize;
     if (!doc) return { game: null, start() {
     }, toggleAutoPlay() {
     } };
@@ -917,7 +1164,22 @@
       aiDepth: doc.getElementById("ai-depth"),
       aiNodes: doc.getElementById("ai-nodes"),
       aiScore: doc.getElementById("ai-score"),
-      aiHintArrow: doc.getElementById("ai-hint-arrow")
+      aiHintArrow: doc.getElementById("ai-hint-arrow"),
+      // Help and Settings dialogs + the start-screen/pause-menu links that open them
+      helpDialog: doc.getElementById("help-dialog"),
+      helpClose: doc.getElementById("help-close"),
+      settingsDialog: doc.getElementById("settings-dialog"),
+      settingsGrid: doc.getElementById("settings-grid"),
+      settingsSound: doc.getElementById("settings-sound"),
+      settingsAnim: doc.getElementById("settings-anim"),
+      settingsAnimValue: doc.getElementById("settings-anim-value"),
+      settingsSpeed: doc.getElementById("settings-speed"),
+      settingsSpeedValue: doc.getElementById("settings-speed-value"),
+      settingsClose: doc.getElementById("settings-close"),
+      startHelpBtn: doc.getElementById("start-help-btn"),
+      startSettingsBtn: doc.getElementById("start-settings-btn"),
+      pauseHelpBtn: doc.getElementById("pause-help-btn"),
+      pauseSettingsBtn: doc.getElementById("pause-settings-btn")
     };
     const loaded = storage ? loadPersistedState(storage, size) : null;
     let game;
@@ -935,7 +1197,8 @@
       shellBest = 0;
     }
     if (els.board) {
-      els.board.style.setProperty("--anim-speed", String(ANIMATION_SPEED));
+      els.board.style.setProperty("--anim-speed", String(settings.animationSpeed));
+      els.board.style.setProperty("--size", String(size));
     }
     let started = false;
     let paused = false;
@@ -1050,11 +1313,7 @@
       else enableAutoPlay();
     }
     function onAutoPlaySpeedInput() {
-      const raw = Number(els.aiSpeed?.value);
-      if (!Number.isFinite(raw)) return;
-      aiSpeed = Math.min(MAX_AUTO_PLAY_SPEED, Math.max(MIN_AUTO_PLAY_SPEED, Math.round(raw)));
-      syncAiSpeed();
-      if (autoPlay) scheduleAutoPlayTick();
+      setAutoPlaySpeed(Number(els.aiSpeed?.value));
     }
     function nextTileId() {
       tileSeq += 1;
@@ -1220,26 +1479,31 @@
       persist();
     }
     function applyMove(dir) {
-      if (!started || paused || overlayOpen()) return;
+      if (!started || paused || overlayOpen() || dialog) return;
       const oldBoard = game.grid;
       const r = game.move(dir);
       if (!r.changed) return;
       const newBoard = game.grid;
-      const merged = slideAndMerge(oldBoard, dir).grid;
-      const diff = buildDiff(oldBoard, merged, newBoard, dir);
+      const slide = slideAndMerge(oldBoard, dir);
+      const diff = buildDiff(oldBoard, slide.grid, newBoard, dir);
       renderIncremental(diff);
       syncAfterStateChange();
       hideHintHighlight();
+      const overlay = overlayOpen();
+      if (overlay === "win") sound.play("win");
+      else if (overlay === "over") sound.play("over");
+      else if (slide.gained > 0) sound.play("merge");
+      else sound.play("spawn");
     }
     function applyUndo() {
-      if (!started || paused || overlayOpen()) return;
+      if (!started || paused || overlayOpen() || dialog) return;
       if (!game.undo()) return;
+      sound.play("undo");
       renderFull();
       syncAfterStateChange();
       hideHintHighlight();
     }
-    function restart() {
-      closePauseMenu(false);
+    function newGame() {
       disableAutoPlay();
       hideHintHighlight();
       game = createGame({ gridSize: size, prng });
@@ -1248,12 +1512,148 @@
       renderFull();
       refreshHeader();
       persist();
+    }
+    function restart() {
+      closePauseMenu(false);
+      newGame();
       if (els.board) els.board.focus();
     }
     function keepPlaying() {
       game.keepPlaying();
       if (els.board) els.board.focus();
       updateOverlays();
+    }
+    const FOCUSABLE_TAGS = /* @__PURE__ */ new Set(["button", "select", "input", "textarea", "a"]);
+    function collectFocusables(root) {
+      const out = [];
+      const walk = (el) => {
+        for (const child of el.children ?? []) {
+          const tag = String(child?.tagName ?? "").toLowerCase();
+          if (FOCUSABLE_TAGS.has(tag)) out.push(child);
+          walk(child);
+        }
+      };
+      walk(root);
+      return out;
+    }
+    function persistSettings() {
+      saveSettings(storage, settings);
+    }
+    function setAnimationSpeed(raw) {
+      const next = sanitizeAnimationSpeed(raw);
+      if (next === settings.animationSpeed) return;
+      settings.animationSpeed = next;
+      persistSettings();
+      if (els.board) els.board.style.setProperty("--anim-speed", String(next));
+      syncSettingsPanel();
+    }
+    function setAutoPlaySpeed(raw) {
+      const next = sanitizeAutoPlaySpeed(raw);
+      if (next === settings.autoPlaySpeed) return;
+      settings.autoPlaySpeed = next;
+      aiSpeed = next;
+      persistSettings();
+      syncAiSpeed();
+      if (autoPlay) scheduleAutoPlayTick();
+      syncSettingsPanel();
+    }
+    function setSoundEnabled(on) {
+      const next = Boolean(on);
+      if (next === settings.sound) return;
+      settings.sound = next;
+      sound.setEnabled(next);
+      persistSettings();
+      syncSettingsPanel();
+      if (next) sound.play("spawn");
+    }
+    function setGridSize(raw) {
+      const next = sanitizeGridSize(raw);
+      if (next === size) return;
+      size = next;
+      settings.gridSize = next;
+      shellBest = 0;
+      persistSettings();
+      if (els.board) els.board.style.setProperty("--size", String(size));
+      newGame();
+      syncSettingsPanel();
+    }
+    function syncSettingsPanel() {
+      if (els.settingsGrid) els.settingsGrid.value = String(size);
+      if (els.settingsSound) {
+        const on = settings.sound;
+        els.settingsSound.setAttribute("aria-pressed", on ? "true" : "false");
+        els.settingsSound.textContent = on ? "Sound on" : "Sound off";
+      }
+      if (els.settingsAnim) els.settingsAnim.value = String(settings.animationSpeed);
+      if (els.settingsAnimValue) els.settingsAnimValue.textContent = `${settings.animationSpeed.toFixed(2)}\xD7`;
+      if (els.settingsSpeed) els.settingsSpeed.value = String(settings.autoPlaySpeed);
+      if (els.settingsSpeedValue) els.settingsSpeedValue.textContent = `${settings.autoPlaySpeed} ms`;
+    }
+    let dialog = null;
+    let dialogOpener = null;
+    function dialogEl() {
+      return dialog === "help" ? els.helpDialog : dialog === "settings" ? els.settingsDialog : null;
+    }
+    function inertUnderlay(on = true) {
+      if (els.startScreen) els.startScreen.inert = on;
+      if (els.pauseMenu) els.pauseMenu.inert = on && paused;
+    }
+    function openHelp(opener) {
+      if (dialog) return;
+      dialog = "help";
+      dialogOpener = opener ?? null;
+      if (els.helpDialog) {
+        els.helpDialog.classList.remove("hidden");
+        els.helpDialog.setAttribute("aria-hidden", "false");
+      }
+      inertUnderlay(true);
+      const first = collectFocusables(els.helpDialog)[0];
+      if (first) first.focus();
+    }
+    function openSettings(opener) {
+      if (dialog) return;
+      dialog = "settings";
+      dialogOpener = opener ?? null;
+      syncSettingsPanel();
+      if (els.settingsDialog) {
+        els.settingsDialog.classList.remove("hidden");
+        els.settingsDialog.setAttribute("aria-hidden", "false");
+      }
+      inertUnderlay(true);
+      const first = collectFocusables(els.settingsDialog)[0];
+      if (first) first.focus();
+    }
+    function closeDialog() {
+      if (!dialog) return;
+      const opener = dialogOpener;
+      const el = dialogEl();
+      if (el) {
+        el.classList.add("hidden");
+        el.setAttribute("aria-hidden", "true");
+      }
+      dialog = null;
+      dialogOpener = null;
+      inertUnderlay(false);
+      if (opener && typeof opener.focus === "function") opener.focus();
+    }
+    function trapDialogKey(event) {
+      if (event.key !== "Tab" && event.code !== "Tab") return;
+      const el = dialogEl();
+      if (!el) return;
+      const focusables = collectFocusables(el);
+      if (focusables.length === 0) return;
+      event.preventDefault();
+      const current = doc.activeElement;
+      const idx = focusables.indexOf(current);
+      if (idx === -1) {
+        focusables[0].focus();
+        return;
+      }
+      if (event.shiftKey) {
+        focusables[idx === 0 ? focusables.length - 1 : idx - 1].focus();
+      } else {
+        focusables[idx === focusables.length - 1 ? 0 : idx + 1].focus();
+      }
     }
     function openPauseMenu() {
       if (paused || !started || overlayOpen()) return;
@@ -1311,6 +1711,15 @@
     function onKeyDown(event) {
       if (event.repeat) return;
       if (event.code !== "Space") disableAutoPlay();
+      if (dialog) {
+        if (event.code === "Escape") {
+          event.preventDefault();
+          closeDialog();
+          return;
+        }
+        trapDialogKey(event);
+        return;
+      }
       if (event.code === "KeyF") {
         toggleFullscreen();
         return;
@@ -1362,7 +1771,7 @@
       }
     }
     function onWindowBlur() {
-      if (started && !paused && !overlayOpen()) openPauseMenu();
+      if (started && !paused && !overlayOpen() && !dialog) openPauseMenu();
     }
     function onResize() {
       layoutTiles();
@@ -1424,6 +1833,16 @@
     els.aiHintBtn?.addEventListener("click", hint);
     els.aiToggleBtn?.addEventListener("click", toggleAutoPlay);
     els.aiSpeed?.addEventListener("input", onAutoPlaySpeedInput);
+    els.startHelpBtn?.addEventListener("click", () => openHelp(els.startHelpBtn));
+    els.pauseHelpBtn?.addEventListener("click", () => openHelp(els.pauseHelpBtn));
+    els.startSettingsBtn?.addEventListener("click", () => openSettings(els.startSettingsBtn));
+    els.pauseSettingsBtn?.addEventListener("click", () => openSettings(els.pauseSettingsBtn));
+    els.helpClose?.addEventListener("click", () => closeDialog());
+    els.settingsClose?.addEventListener("click", () => closeDialog());
+    els.settingsGrid?.addEventListener("change", () => setGridSize(Number(els.settingsGrid?.value)));
+    els.settingsAnim?.addEventListener("input", () => setAnimationSpeed(Number(els.settingsAnim?.value)));
+    els.settingsSpeed?.addEventListener("input", () => setAutoPlaySpeed(Number(els.settingsSpeed?.value)));
+    els.settingsSound?.addEventListener("click", () => setSoundEnabled(!settings.sound));
     return {
       get game() {
         return game;
