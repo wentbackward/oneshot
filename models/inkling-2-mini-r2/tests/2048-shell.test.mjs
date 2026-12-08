@@ -587,6 +587,45 @@ await check("a dead board shows the game-over overlay with the final and best sc
   assert(readRecord(world)?.best === 150, "the persisted record should keep best 150");
 });
 
+await check("the win overlay inerts the board behind it, and clears the inert on dismiss", () => {
+  const storageInit = {
+    [`${STATE_KEY_PREFIX}4`]: JSON.stringify({
+      gridSize: 4,
+      board: [[1024, 1024, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+      score: 0,
+      undoStack: [],
+      best: 0,
+    }),
+  };
+  const world = makeWorld({ storageInit });
+  startGame(world);
+  world.win.fire("keydown", key("ArrowLeft")); // merges the 1024s into 2048
+  assert(visible(world, "win-overlay"), "win overlay should show");
+  assert(world.el("board-screen").inert === true, "the board screen should be inert behind the win overlay");
+  world.el("keep-going-btn").fire("click");
+  assert(!visible(world, "win-overlay"), "Keep going should hide the overlay");
+  assert(world.el("board-screen").inert === false, "dismiss should clear the board screen inert");
+});
+
+await check("the game-over overlay inerts the board behind it, and clears the inert on dismiss", () => {
+  const storageInit = {
+    [`${STATE_KEY_PREFIX}4`]: JSON.stringify({
+      gridSize: 4,
+      board: [[2, 4, 2, 4], [4, 2, 4, 2], [2, 4, 2, 4], [4, 2, 4, 2]],
+      score: 100,
+      undoStack: [],
+      best: 150,
+    }),
+  };
+  const world = makeWorld({ storageInit });
+  startGame(world);
+  assert(visible(world, "game-over-overlay"), "game-over overlay should show a dead board");
+  assert(world.el("board-screen").inert === true, "the board screen should be inert behind the game-over overlay");
+  world.el("go-new-game-btn").fire("click");
+  assert(!visible(world, "game-over-overlay"), "overlay should hide on New game");
+  assert(world.el("board-screen").inert === false, "New game should clear the board screen inert");
+});
+
 await check("score and best are visible on the board header and follow the game", () => {
   const world = makeWorld({ seed: 42 });
   startGame(world);
@@ -633,6 +672,24 @@ await check("the board is responsive: animations carry the applied animation spe
   const world = makeWorld();
   startGame(world);
   assert(world.el("board").style.getPropertyValue("--anim-speed") === "1", "the board should carry the animation speed var");
+});
+
+await check("a window resize re-positions the tiles to the new board width", () => {
+  const world = makeWorld({ seed: 7 }); // 2s at (0, 0) and (3, 3)
+  startGame(world);
+  const tilesBefore = [...world.el("tiles").children].map((t) => ({ left: t.style.left, width: t.style.width, r: null, c: null }));
+  assert(tilesBefore.length === 2, "expected 2 tiles after Start");
+  const bottomRight = [...world.el("tiles").children].find((t) => t.style.left === "606px");
+  assert(bottomRight, `expected the bottom-right tile at left 606px at 800px wide (got ${tilesBefore.map((t) => t.left).join(", ")})`);
+  // the window shrinks — the tiles must re-position, not stay stale
+  world.el("tiles").clientWidth = 400;
+  world.win.fire("resize");
+  const bottomRightAfter = [...world.el("tiles").children].find((t) => t.style.left === "306px");
+  assert(bottomRightAfter, `expected the bottom-right tile at left 306px at 400px wide (got ${[...world.el("tiles").children].map((t) => t.style.left).join(", ")})`);
+  assert(bottomRightAfter.style.width === "94px", `expected width 94px at 400px wide, got ${bottomRightAfter.style.width}`);
+  // the top-left tile stays pinned to the corner (left 0) but still re-sizes
+  const topLeft = [...world.el("tiles").children].find((t) => t.style.left === "0px");
+  assert(topLeft && topLeft.style.width === "94px", "the top-left tile should re-size to the new cell");
 });
 
 await check("Enter after Start is a no-op (the start screen stays hidden)", () => {
