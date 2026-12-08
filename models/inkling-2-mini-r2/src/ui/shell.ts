@@ -4,16 +4,17 @@
  * and the persistence wiring for the current game.
  *
  * No DOM is touched at import time: `startShell` takes the injectable document,
- * window, storage and PRNG (falling back to the browser globals). Erasable
+ * window, storage, PRNG and clock (falling back to the browser globals). Erasable
  * TypeScript only — the walk-and-import test imports every src/**\/*.ts file
  * under stock node without flags.
  *
- * Contract (tested in tests/2048-shell.test.mjs):
- *  - `startShell({ document?, window?, storage?, prng?, onAutoPlayToggle? })`
- *    boots the shell, returns `{ game, start }`. `game` is the live engine
- *    instance (a read-only handle — the shell owns it), `start()` hides the
- *    start screen, shows the board and renders it. A missing window skips the
- *    window-driven listeners (keyboard, blur, resize) but still boots.
+ * Contract (tested in tests/2048-shell.test.mjs + tests/2048-ai-mode.test.mjs):
+ *  - `startShell({ document?, window?, storage?, prng?, onAutoPlayToggle?, clock?, aiDepth?, aiSpeed? })`
+ *    boots the shell, returns `{ game, start, toggleAutoPlay }`. `game` is the live
+ *    engine instance (a read-only handle — the shell owns it), `start()` hides the
+ *    start screen, shows the board and renders it, `toggleAutoPlay()` is the AI
+ *    toggle the Space seam routes to. A missing window skips the window-driven
+ *    listeners (keyboard, blur, resize) but still boots.
  *  - The game survives a reload: boot loads the per-grid-size record through
  *    the #220 persistence module and resumes it (start screen still first).
  *    Every state change re-saves the record (board, score, undo stack, best).
@@ -23,6 +24,16 @@
  *    and arrows/WASD move, Z undoes, R restarts (no reload), Esc opens the pause
  *    menu, F toggles fullscreen, Space calls the AI Auto-Play seam (the AI ticket
  *    wires it — the shell registers it, it is a no-op today).
+ *  - AI mode (#223): the Hint button shows the solver's recommended direction as
+ *    an arrow on the board (it clears when the move lands); the Auto-Play button
+ *    and Space toggle an auto-play driver that steps the board every configured
+ *    interval (50–1000 ms, adjustable in the HUD, default 250 ms) and pauses
+ *    cleanly on win, game-over, any manual input (key or swipe) and the pause
+ *    menu — the user re-toggles afterwards. Depth is the search depth the
+ *    solver is configured with (default Balanced = 4); the telemetry area shows
+ *    the current depth, nodes evaluated per move and the heuristic board score
+ *    while AI mode is active and hides when it is off. Every value shown is
+ *    finite and positive.
  *  - Score and per-grid-size best are on the header; the first reach of a 2048
  *    tile opens the win overlay (Keep going / New game); a dead board opens the
  *    game-over overlay (final and best score, New game). New game/Restart reset
@@ -36,9 +47,17 @@
 import { createGame, slideAndMerge, DEFAULT_GRID_SIZE } from "../engine/index.ts";
 import type { Direction, Game } from "../engine/index.ts";
 import { loadPersistedState, savePersistedState } from "../engine/persistence.ts";
+import { chooseMove, DEPTHS } from "../ai/index.ts";
 
 /** The default animation speed multiplier (the settings ticket wires a slider). */
 export const ANIMATION_SPEED = 1;
+/** The default auto-play step interval (ms) — the settings ticket wires the default from storage. */
+export const DEFAULT_AUTO_PLAY_SPEED = 250;
+/** The auto-play interval range (ms per step) — matches the HUD range input. */
+export const MIN_AUTO_PLAY_SPEED = 50;
+export const MAX_AUTO_PLAY_SPEED = 1000;
+/** The default search depth — Balanced (`DEPTHS.balanced`); the settings ticket owns deeper control. */
+export const DEFAULT_AI_DEPTH = DEPTHS.balanced;
 /** Minimum dominant-axis swipe distance (CSS px) that moves the board. */
 export const SWIPE_THRESHOLD_PX = 24;
 /** The default grid size — the settings ticket will make this selectable. */
@@ -171,13 +190,35 @@ function buildDiff(oldBoard: number[][], mergedBoard: number[][], newBoard: numb
  * Boot the playable shell. No DOM work happens until this is called — the
  * caller (the bundle) wires it once the page is ready.
  */
+export interface AiClock {
+  setTimeout: (fn: () => void, ms: number) => unknown;
+  clearTimeout: (id: unknown) => void;
+}
+
+/** The handle the caller wires into — the live game, the Start action and the AI toggle. */
+export interface ShellHandle {
+  game: Game | null;
+  start: () => void;
+  toggleAutoPlay: () => void;
+}
+
+function defaultClock(): AiClock {
+  return {
+    setTimeout: (fn, ms) => setTimeout(fn, ms),
+    clearTimeout: (id) => clearTimeout(id as any),
+  };
+}
+
 export function startShell(opts: {
   document?: any;
   window?: any;
   storage?: any;
   prng?: () => number;
   onAutoPlayToggle?: () => void;
-} = {}) {
+  clock?: AiClock;
+  aiDepth?: number;
+  aiSpeed?: number;
+} = {}): ShellHandle {
   const doc = opts.document ?? (typeof document !== "undefined" ? document : null);
   const win = opts.window ?? (typeof window !== "undefined" ? window : null);
   // Storage blocked (throws on access — blocked third-party storage, sandboxed
@@ -193,9 +234,15 @@ export function startShell(opts: {
   }
   const prng = opts.prng ?? Math.random;
   const onAutoPlayToggle = opts.onAutoPlayToggle ?? (() => {});
+  const clock = opts.clock ?? defaultClock();
+  // The depth/speed are clamped once, at the seam — the rest of the shell
+  // reads them as constants, never re-validates.
+  const aiDepth = Number.isInteger(opts.aiDepth) && (opts.aiDepth as number) >= 1 ? (opts.aiDepth as number) : DEFAULT_AI_DEPTH;
+  let aiSpeed = Number.isFinite(opts.aiSpeed) ? (opts.aiSpeed as number) : DEFAULT_AUTO_PLAY_SPEED;
+  aiSpeed = Math.min(MAX_AUTO_PLAY_SPEED, Math.max(MIN_AUTO_PLAY_SPEED, Math.round(aiSpeed)));
   const size = GRID_SIZE;
 
-  if (!doc) return { game: null, start() {} };
+  if (!doc) return { game: null, start() {}, toggleAutoPlay() {} };
 
   const els = {
     startScreen: doc.getElementById("start-screen"),
@@ -216,6 +263,15 @@ export function startShell(opts: {
     pauseMenu: doc.getElementById("pause-menu"),
     resumeBtn: doc.getElementById("resume-btn"),
     pauseRestartBtn: doc.getElementById("pause-restart-btn"),
+    aiHintBtn: doc.getElementById("ai-hint-btn"),
+    aiToggleBtn: doc.getElementById("ai-toggle-btn"),
+    aiSpeed: doc.getElementById("ai-speed"),
+    aiSpeedValue: doc.getElementById("ai-speed-value"),
+    aiTelemetry: doc.getElementById("ai-telemetry"),
+    aiDepth: doc.getElementById("ai-depth"),
+    aiNodes: doc.getElementById("ai-nodes"),
+    aiScore: doc.getElementById("ai-score"),
+    aiHintArrow: doc.getElementById("ai-hint-arrow"),
   };
 
   // ---- boot: load the saved record and create the live game ----------------
@@ -248,6 +304,118 @@ export function startShell(opts: {
   let lastWin = false;
   let lastOver = false;
   let touchStart: { x: number; y: number } | null = null;
+
+  // ---- AI mode: hint / auto-play / telemetry --------------------------------
+  // The board steps on a timer the caller can drive hermetically through the
+  // injected clock; the highlight and the telemetry are DOM state owned by the
+  // shell. Nothing here touches the engine except `chooseMove` (the solver's
+  // own recommendation) and `applyMove` (the same path a user move takes).
+  let autoPlay = false;
+  let autoPlayTimer: unknown = null;
+  let lastTelemetry: { depth: number; nodes: number; boardScore: number } | null = null;
+
+  function cancelAutoPlayTimer(): void {
+    if (autoPlayTimer === null) return;
+    try { clock.clearTimeout(autoPlayTimer); } catch { /* a stale handle is harmless */ }
+    autoPlayTimer = null;
+  }
+
+  function syncAiToggleButton(): void {
+    if (!els.aiToggleBtn) return;
+    els.aiToggleBtn.setAttribute("aria-pressed", autoPlay ? "true" : "false");
+    els.aiToggleBtn.textContent = autoPlay ? "Pause AI" : "Start AI";
+  }
+
+  function syncAiTelemetry(): void {
+    if (!els.aiTelemetry) return;
+    const show = autoPlay && lastTelemetry !== null;
+    els.aiTelemetry.classList.toggle("hidden", !show);
+    els.aiTelemetry.setAttribute("aria-hidden", show ? "false" : "true");
+    if (show && lastTelemetry) {
+      if (els.aiDepth) els.aiDepth.textContent = String(lastTelemetry.depth);
+      if (els.aiNodes) els.aiNodes.textContent = String(Math.round(lastTelemetry.nodes));
+      if (els.aiScore) els.aiScore.textContent = String(lastTelemetry.boardScore);
+    }
+  }
+
+  function syncAiSpeed(): void {
+    if (els.aiSpeed) els.aiSpeed.value = String(aiSpeed);
+    if (els.aiSpeedValue) els.aiSpeedValue.textContent = `${aiSpeed} ms`;
+  }
+
+  function showHintHighlight(dir: Direction): void {
+    if (!els.aiHintArrow) return;
+    const glyph = dir === "up" ? "↑" : dir === "down" ? "↓" : dir === "left" ? "←" : "→";
+    els.aiHintArrow.setAttribute("data-direction", dir);
+    els.aiHintArrow.classList.remove("hidden");
+    els.aiHintArrow.setAttribute("aria-hidden", "false");
+    els.aiHintArrow.textContent = `${glyph} ${dir}`;
+  }
+
+  function hideHintHighlight(): void {
+    if (!els.aiHintArrow) return;
+    els.aiHintArrow.classList.add("hidden");
+    els.aiHintArrow.setAttribute("aria-hidden", "true");
+    els.aiHintArrow.textContent = "";
+  }
+
+  function hint(): void {
+    if (!started || paused || overlayOpen()) return;
+    const result = chooseMove(game.grid, aiDepth);
+    if (result.move === null) { hideHintHighlight(); return; }
+    showHintHighlight(result.move);
+  }
+
+  function scheduleAutoPlayTick(): void {
+    cancelAutoPlayTimer();
+    if (!autoPlay) return;
+    if (!started || paused || overlayOpen()) { disableAutoPlay(); return; }
+    autoPlayTimer = clock.setTimeout(onAutoPlayTick, aiSpeed);
+  }
+
+  function onAutoPlayTick(): void {
+    if (!autoPlay) return;
+    if (!started || paused || overlayOpen()) { disableAutoPlay(); return; }
+    const result = chooseMove(game.grid, aiDepth);
+    if (result.move === null) { disableAutoPlay(); return; }
+    lastTelemetry = { depth: aiDepth, nodes: result.nodes, boardScore: result.boardScore };
+    syncAiTelemetry();
+    applyMove(result.move);
+    if (overlayOpen()) { disableAutoPlay(); return; } // the overlay takes over
+    scheduleAutoPlayTick();
+  }
+
+  function enableAutoPlay(): void {
+    if (autoPlay) return;
+    if (!started || paused || overlayOpen()) return;
+    const result = chooseMove(game.grid, aiDepth);
+    if (result.move === null) return; // a terminal board has no move to give the AI
+    autoPlay = true;
+    lastTelemetry = { depth: aiDepth, nodes: result.nodes, boardScore: result.boardScore };
+    syncAiToggleButton();
+    syncAiTelemetry();
+    scheduleAutoPlayTick();
+  }
+
+  function disableAutoPlay(): void {
+    if (!autoPlay) return;
+    autoPlay = false;
+    cancelAutoPlayTimer();
+    syncAiToggleButton();
+    syncAiTelemetry();
+  }
+
+  function toggleAutoPlay(): void {
+    if (autoPlay) disableAutoPlay(); else enableAutoPlay();
+  }
+
+  function onAutoPlaySpeedInput(): void {
+    const raw = Number(els.aiSpeed?.value);
+    if (!Number.isFinite(raw)) return;
+    aiSpeed = Math.min(MAX_AUTO_PLAY_SPEED, Math.max(MIN_AUTO_PLAY_SPEED, Math.round(raw)));
+    syncAiSpeed();
+    if (autoPlay) scheduleAutoPlayTick(); // re-arm at the new interval
+  }
 
   function nextTileId(): number {
     tileSeq += 1;
@@ -445,6 +613,7 @@ export function startShell(opts: {
     const diff = buildDiff(oldBoard, merged, newBoard, dir);
     renderIncremental(diff);
     syncAfterStateChange();
+    hideHintHighlight(); // the move lands — the hint is stale
   }
 
   function applyUndo(): void {
@@ -452,10 +621,13 @@ export function startShell(opts: {
     if (!game.undo()) return;
     renderFull();
     syncAfterStateChange();
+    hideHintHighlight(); // the board changed — the hint is stale
   }
 
   function restart(): void {
     closePauseMenu(false);
+    disableAutoPlay(); // a fresh run owns the AI state
+    hideHintHighlight();
     game = createGame({ gridSize: size, prng });
     clearTileNodes();
     renderCells();
@@ -473,6 +645,7 @@ export function startShell(opts: {
 
   function openPauseMenu(): void {
     if (paused || !started || overlayOpen()) return;
+    disableAutoPlay(); // the pause menu stops AI auto-play
     paused = true;
     if (els.pauseMenu) {
       els.pauseMenu.classList.remove("hidden");
@@ -528,6 +701,9 @@ export function startShell(opts: {
 
   function onKeyDown(event: any): void {
     if (event.repeat) return;
+    // Manual user input pauses AI auto-play — every key except Space (the
+    // toggle), which the seam owns. The key is then handled exactly as before.
+    if (event.code !== "Space") disableAutoPlay();
     if (event.code === "KeyF") {
       toggleFullscreen();
       return;
@@ -608,6 +784,7 @@ export function startShell(opts: {
     const absY = Math.abs(dy);
     if (absX < SWIPE_THRESHOLD_PX && absY < SWIPE_THRESHOLD_PX) return;
     const dir: Direction = absX >= absY ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up");
+    disableAutoPlay(); // a swipe is manual user input — pause AI auto-play
     applyMove(dir);
   }
 
@@ -629,6 +806,8 @@ export function startShell(opts: {
   }
 
   // ---- wire up ------------------------------------------------------------
+  syncAiSpeed();
+  syncAiToggleButton();
   refreshHeader();
 
   // A caller may pass a document but no window (a node harness with a fake
@@ -647,6 +826,9 @@ export function startShell(opts: {
   els.pauseRestartBtn?.addEventListener("click", restart);
   els.board?.addEventListener("touchstart", onTouchStart);
   els.board?.addEventListener("touchend", onTouchEnd);
+  els.aiHintBtn?.addEventListener("click", hint);
+  els.aiToggleBtn?.addEventListener("click", toggleAutoPlay);
+  els.aiSpeed?.addEventListener("input", onAutoPlaySpeedInput);
 
   // `game` is a live getter: restart() replaces the engine instance, and the
   // handle returned to the caller must see the fresh one, never a stale copy.
@@ -655,5 +837,9 @@ export function startShell(opts: {
       return game;
     },
     start,
+    // The AI toggle the Space seam (onAutoPlayToggle) is wired to — the
+    // documented entry for the AI ticket. Exposed so the caller can wire the
+    // seam to exactly the toggle the button calls.
+    toggleAutoPlay,
   };
 }
