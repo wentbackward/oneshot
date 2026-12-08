@@ -179,9 +179,17 @@ export function startShell(opts: {
 } = {}) {
   const doc = opts.document ?? (typeof document !== "undefined" ? document : null);
   const win = opts.window ?? (typeof window !== "undefined" ? window : null);
-  const storage = opts.storage !== undefined
-    ? opts.storage
-    : (typeof localStorage !== "undefined" ? localStorage : null);
+  // Storage blocked (throws on access — blocked third-party storage, sandboxed
+  // iframes, privacy modes) must not take down the whole product: fall back to
+  // a fresh game with no persistence, exactly as a null storage does.
+  let storage = opts.storage;
+  if (storage === undefined) {
+    try {
+      storage = typeof localStorage !== "undefined" ? localStorage : null;
+    } catch {
+      storage = null;
+    }
+  }
   const prng = opts.prng ?? Math.random;
   const onAutoPlayToggle = opts.onAutoPlayToggle ?? (() => {});
   const size = GRID_SIZE;
