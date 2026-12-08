@@ -18,6 +18,8 @@
 //     input board (`boardScore` — the "heuristic board score" the PRD asks
 //     for) are returned (finite, positive), with no DOM at import or call
 //     time.
+//   - the size contract's upper bound (5x5) and the depth floor (depth 1),
+//     and that the input board is never mutated by the call;
 //
 // Hermetic: no network, no timers, no DOM. Everything is driven through the
 // public src/ai/ API and the engine's pure primitives.
@@ -211,6 +213,21 @@ await check("3x3: chooseMove returns a legal direction with telemetry on a non-4
   }
 });
 
+// ---- 3c. 5x5 board: the upper bound of the size contract ───────────────────
+await check("5x5: chooseMove returns a legal direction with telemetry on the upper bound of the size contract", () => {
+  const board = seededBoard(27, 5);
+  assertBoardShape(board, 5);
+  assert(legalDirections(board).length > 0, "the 5x5 fixture must not be terminal");
+  for (const depth of [DEPTHS.fast, DEPTHS.balanced, DEPTHS.deep]) {
+    const r = chooseMove(board, depth);
+    assert(r.move !== null && slideAndMerge(board, r.move).changed,
+      `depth ${depth}: expected a legal move, got ${r.move}`);
+    assert(Number.isFinite(r.nodes) && r.nodes > 0, `depth ${depth}: nodes must be finite and positive, got ${r.nodes}`);
+    assert(Number.isFinite(r.boardScore) && r.boardScore > 0, `depth ${depth}: boardScore must be finite and positive, got ${r.boardScore}`);
+    assert(r.boardScore === heuristicScore(board), `depth ${depth}: boardScore must equal the weighted heuristic of the input board`);
+  }
+});
+
 // ---- 3. terminal board -------------------------------------------------------
 await check("terminal board: no move reported, never fabricates a direction", () => {
   assertBoardShape(TERMINAL_BOARD, 4);
@@ -317,6 +334,20 @@ await check("depth must be a positive integer (zero and non-integers throw)", ()
   }
 });
 
+// ---- 7c. the depth floor: depth 1 is the documented minimum ────────────────
+await check("depth 1 (the documented minimum): a legal move with finite telemetry", () => {
+  const board = seededBoard(37);
+  assertBoardShape(board, 4);
+  assert(legalDirections(board).length > 0, "the fixture must not be terminal");
+  const r = chooseMove(board, 1);
+  assert(r.move !== null && slideAndMerge(board, r.move).changed,
+    `depth 1: expected a legal move, got ${r.move}`);
+  assert(Number.isFinite(r.nodes) && r.nodes > 0, `depth 1: nodes must be finite and positive, got ${r.nodes}`);
+  assert(Number.isFinite(r.value) && r.value > 0, `depth 1: value must be finite and positive, got ${r.value}`);
+  assert(Number.isFinite(r.boardScore) && r.boardScore > 0, `depth 1: boardScore must be finite and positive, got ${r.boardScore}`);
+  assert(r.boardScore === heuristicScore(board), "depth 1: boardScore must equal the weighted heuristic of the input board");
+});
+
 // ---- 8. telemetry shape ------------------------------------------------------
 await check("telemetry: nodes, the expectimax value and the board score are returned, finite and positive", () => {
   const board = seededBoard(21);
@@ -331,6 +362,18 @@ await check("telemetry: nodes, the expectimax value and the board score are retu
   assert(r.boardScore === heuristicScore(board),
     `boardScore must equal the weighted heuristic of the input board (${r.boardScore} vs ${heuristicScore(board)})`);
   assert(slideAndMerge(board, r.move).changed, "the telemetry move must be legal");
+});
+
+
+// ---- 8b. the input board must never be mutated ───────────────────────────────
+await check("chooseMove never mutates the input board", () => {
+  const board = seededBoard(39);
+  assertBoardShape(board, 4);
+  const snapshot = JSON.parse(JSON.stringify(board));
+  const r = chooseMove(board, DEPTHS.balanced);
+  assert(r.move !== null, "the fixture must produce a move");
+  assert(JSON.stringify(board) === JSON.stringify(snapshot),
+    `chooseMove mutated the input board: ${JSON.stringify(board)} !== ${JSON.stringify(snapshot)}`);
 });
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall checks passed");
