@@ -347,6 +347,22 @@ await check("Hint shows the recommended direction and clears after the next move
   assert(arrow.classList.contains("hidden"), "the hint arrow must clear after the move lands");
 });
 
+await check("the hint clears after an AI-driven move lands", () => {
+  const world = makeWorld();
+  startGame(world);
+  const board = gridOf(world);
+  const expected = ai.chooseMove(board, ai.DEPTHS.balanced).move;
+  assert(expected, "a fresh seeded board must have a legal AI move");
+  world.el("ai-hint-btn").fire("click");
+  const arrow = world.el("ai-hint-arrow");
+  assert(!arrow.classList.contains("hidden"), "the hint arrow must be visible before the AI move");
+  assert(arrow.textContent.includes(expected), `the hint must name the solver's recommended direction — got "${arrow.textContent}"`);
+  world.win.fire("keydown", key("Space")); // the AI takes over — it steps the same board
+  world.fakeClock.advance(250);
+  assert(JSON.stringify(gridOf(world)) !== JSON.stringify(board), "the AI-driven move must have applied");
+  assert(arrow.classList.contains("hidden"), "the hint arrow must clear once the AI-driven move lands");
+});
+
 await check("Auto-Play toggles on with Space and steps the board on the fake clock", () => {
   const world = makeWorld();
   startGame(world);
@@ -367,6 +383,16 @@ await check("Auto-Play toggles on with Space and steps the board on the fake clo
   assert(Number(world.el("ai-nodes").textContent) > 0, "telemetry nodes refreshed after the step");
 });
 
+await check("the telemetry board score renders as a whole number", () => {
+  // this live board's heuristic is fractional (30.676…) — it must not render with decimals
+  const board = [[8, 16, 2, 128], [32, 2, 64, 8], [4, 128, 32, 16], [16, 0, 8, 4]];
+  const world = makeWorld({ storageInit: storageInit(board), seed: 42 });
+  startGame(world);
+  world.win.fire("keydown", key("Space")); // arm — the telemetry shows the fractional heuristic
+  assert(!world.el("ai-telemetry").classList.contains("hidden"), "telemetry must show once AI is on");
+  assert(/^\d+$/.test(world.el("ai-score").textContent), `the board score must render as a whole number of points, got "${world.el("ai-score").textContent}"`);
+});
+
 await check("Auto-Play stops on manual input — telemetry hides and the board does not move", () => {
   const world = makeWorld();
   startGame(world);
@@ -381,19 +407,48 @@ await check("Auto-Play stops on manual input — telemetry hides and the board d
   assert(!world.shell.game.won, "sanity: no overlay appeared");
 });
 
-await check("Auto-Play stops on win — the overlay takes over", () => {
-  // full board with a single mergeable pair of 1024s; the AI's left-merge creates the 2048
-  const board = [[1024, 1024, 2, 4], [4, 2, 4, 2], [2, 4, 2, 4], [4, 2, 4, 2]];
-  const world = makeWorld({ storageInit: storageInit(board), seed: 42 });
-  startGame(world);
-  world.win.fire("keydown", key("Space"));
-  assert(!world.el("ai-telemetry").classList.contains("hidden"), "telemetry must show once AI is on");
-  world.fakeClock.advance(250);
-  assert(visible(world, "win-overlay"), "the win overlay must appear when the AI merges into 2048");
-  assert(world.shell.game.score === 2048, `score should be 2048, got ${world.shell.game.score}`);
-  assert(world.el("ai-telemetry").classList.contains("hidden"), "telemetry must hide once auto-play stops");
-  assert(world.fakeClock.pendingCount() === 0, "the timer must be cancelled on the win");
-  assert(world.el("ai-toggle-btn").getAttribute("aria-pressed") === "false", "the toggle button must show the off state");
+await check("Auto-Play opens the end overlay from a step — win and game-over", () => {
+  // One shared path (auto-play arms → steps → the run ends → the overlay takes
+  // over), exercised in both end-state variants: a win (the AI merges into the
+  // 2048) and a game-over (the AI step leaves the board full and dead). The
+  // win fixture: a full board with a single mergeable pair of 1024s; the game-
+  // over fixture: one empty cell and no orthogonal merges, so the AI's left
+  // step fills it and leaves the board dead.
+  const variants = [
+    {
+      label: "win",
+      board: [[1024, 1024, 2, 4], [4, 2, 4, 2], [2, 4, 2, 4], [4, 2, 4, 2]],
+      overlay: "win-overlay",
+      score: { score: 0, best: 0 },
+      expectedScore: 2048,
+      inEndState: (world) => world.shell.game.won,
+    },
+    {
+      label: "game-over",
+      board: [[8, 16, 2, 128], [32, 2, 64, 8], [4, 128, 32, 16], [16, 0, 8, 4]],
+      overlay: "game-over-overlay",
+      score: { score: 100, best: 150 },
+      expectedScore: 100,
+      inEndState: (world) => world.shell.game.over,
+    },
+  ];
+  for (const v of variants) {
+    const world = makeWorld({ storageInit: storageInit(v.board, v.score), seed: 42 });
+    startGame(world);
+    assert(!world.shell.game.won && !world.shell.game.over, `${v.label}: the fixture board must be alive at arm time`);
+    assert(!visible(world, "win-overlay") && !visible(world, "game-over-overlay"), `${v.label}: no overlay may open before the step`);
+    world.win.fire("keydown", key("Space"));
+    assert(!world.el("ai-telemetry").classList.contains("hidden"), `${v.label}: telemetry must show once AI is on`);
+    world.fakeClock.advance(250);
+    assert(visible(world, v.overlay), `${v.label}: the ${v.overlay} must open when the AI step ends the run`);
+    const other = v.overlay === "win-overlay" ? "game-over-overlay" : "win-overlay";
+    assert(!visible(world, other), `${v.label}: the other overlay must stay hidden`);
+    assert(world.shell.game.score === v.expectedScore, `${v.label}: score should be ${v.expectedScore}, got ${world.shell.game.score}`);
+    assert(v.inEndState(world), `${v.label}: the engine must be in the end state after the step`);
+    assert(world.el("ai-telemetry").classList.contains("hidden"), `${v.label}: telemetry must hide once auto-play stops`);
+    assert(world.fakeClock.pendingCount() === 0, `${v.label}: the timer must be cancelled on the end state`);
+    assert(world.el("ai-toggle-btn").getAttribute("aria-pressed") === "false", `${v.label}: the toggle button must show the off state`);
+  }
 });
 
 await check("Auto-Play never arms on a dead board — the overlay takes over", () => {
