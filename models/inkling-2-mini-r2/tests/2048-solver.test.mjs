@@ -257,6 +257,28 @@ await check("a sparser, monotonic board outranks a noisy full one", () => {
     `sparse board must outrank the noisy full one (${heuristicScore(SPARSE_MONOTONE_BOARD)} vs ${heuristicScore(NOISY_FULL_BOARD)})`);
 });
 
+// ---- 7b. the node budget is honoured ─────────────────────────────────────────
+await check("a node budget bounds the search: nodes never exceed the cap and the move stays legal", () => {
+  const board = seededBoard(31);
+  assertBoardShape(board, 4);
+  for (const maxNodes of [50, 1000]) {
+    const r = chooseMove(board, DEPTHS.deep, { maxNodes });
+    assert(r.nodes <= maxNodes, `nodes must not exceed the cap (${r.nodes} > ${maxNodes})`);
+    assert(r.nodes > 0, "nodes must be positive");
+    assert(r.move !== null && slideAndMerge(board, r.move).changed,
+      `budgeted deep search must still return a legal move, got ${r.move}`);
+  }
+});
+
+await check("depth must be a positive integer (zero and non-integers throw)", () => {
+  const board = seededBoard(33);
+  for (const bad of [0, -1, 2.5, Number.NaN]) {
+    let threw = false;
+    try { chooseMove(board, bad); } catch { threw = true; }
+    assert(threw, `depth ${bad} should throw`);
+  }
+});
+
 // ---- 8. telemetry shape ------------------------------------------------------
 await check("telemetry: nodes and the score of the chosen move are returned, finite and positive", () => {
   const board = seededBoard(21);
