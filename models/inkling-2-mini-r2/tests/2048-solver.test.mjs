@@ -13,9 +13,11 @@
 //     monotonicity, smoothness and corner-anchoring of the highest tile — a
 //     corner-anchored highest tile outranks the same board with the tile
 //     elsewhere; a sparser, monotonic board outranks a noisy full one;
-//   - telemetry per move: nodes evaluated and the heuristic score of the
-//     chosen move are returned (finite, positive), with no DOM at import
-//     or call time.
+//   - telemetry per move: nodes evaluated, the expectimax value of the
+//     chosen move (`value`) and the weighted heuristic board score of the
+//     input board (`boardScore` — the "heuristic board score" the PRD asks
+//     for) are returned (finite, positive), with no DOM at import or call
+//     time.
 //
 // Hermetic: no network, no timers, no DOM. Everything is driven through the
 // public src/ai/ API and the engine's pure primitives.
@@ -62,9 +64,9 @@ function emptyScore(grid) {
   return emptyCellCount(grid);
 }
 
-// A seeded 4x4 fixture: two initial tiles from the engine's own seeded board.
-function seededBoard(seed) {
-  const game = createGame({ gridSize: 4, prng: mulberry32(seed) });
+// A seeded board: two initial tiles from the engine's own seeded board.
+function seededBoard(seed, size = 4) {
+  const game = createGame({ gridSize: size, prng: mulberry32(seed) });
   return game.grid;
 }
 
@@ -114,19 +116,21 @@ const NEAR_COMPLETE_BOARD = [
   [16, 32, 128, 0],
 ];
 
-// Weighted heuristic dominance fixtures — identical cells except the
-// highest-tile position, so the anchor component is the only lever.
+// Weighted heuristic dominance fixtures — the same multiset (same tiles,
+// same cells) with only the highest tile's position changed, so the anchor
+// component is the intended lever: the anchored board is identical to the
+// unanchored one except the 32 sits in a corner vs in an interior cell.
 const ANCHORED_BOARD = [
-  [32, 16, 8, 4],
-  [16, 8, 4, 2],
-  [8, 4, 2, 2],
-  [4, 2, 2, 0],
+  [32, 2, 16, 8],
+  [4, 16, 2, 8],
+  [8, 4, 16, 2],
+  [2, 8, 4, 16],
 ];
 const UNANCHORED_BOARD = [
-  [4, 16, 8, 4],
-  [16, 32, 4, 2],
-  [8, 4, 2, 2],
-  [4, 2, 2, 0],
+  [4, 2, 16, 8],
+  [4, 16, 2, 8],
+  [8, 32, 16, 2],
+  [2, 8, 4, 16],
 ];
 // A sparser, monotonic board vs a noisy, full board.
 const SPARSE_MONOTONE_BOARD = [
@@ -154,7 +158,8 @@ await check("seeded 4x4 fixtures: chooseMove returns a legal direction at Fast/B
       const { changed } = slideAndMerge(board, r.move);
       assert(changed, `seed ${seed} (${name}): the move '${r.move}' is not legal on the board`);
       assert(Number.isFinite(r.nodes) && r.nodes > 0, `seed ${seed} (${name}): nodes must be finite and positive, got ${r.nodes}`);
-      assert(Number.isFinite(r.score) && r.score > 0, `seed ${seed} (${name}): score must be finite and positive, got ${r.score}`);
+      assert(Number.isFinite(r.boardScore) && r.boardScore > 0, `seed ${seed} (${name}): boardScore must be finite and positive, got ${r.boardScore}`);
+      assert(Number.isFinite(r.value) && r.value > 0, `seed ${seed} (${name}): value must be finite and positive, got ${r.value}`);
     }
   }
 });
@@ -167,7 +172,8 @@ await check("near-complete board: every depth returns a legal direction and fini
     assert(r.move !== null && slideAndMerge(NEAR_COMPLETE_BOARD, r.move).changed,
       `depth ${depth}: expected a legal move, got ${r.move}`);
     assert(Number.isFinite(r.nodes) && r.nodes > 0, `depth ${depth}: nodes must be finite and positive, got ${r.nodes}`);
-    assert(Number.isFinite(r.score) && r.score > 0, `depth ${depth}: score must be finite and positive, got ${r.score}`);
+    assert(Number.isFinite(r.boardScore) && r.boardScore > 0, `depth ${depth}: boardScore must be finite and positive, got ${r.boardScore}`);
+    assert(Number.isFinite(r.value) && r.value > 0, `depth ${depth}: value must be finite and positive, got ${r.value}`);
   }
 });
 
@@ -181,12 +187,28 @@ await check("depth Fast=2/Balanced=4/Deep=6 are honoured and node counts grow on
     assert(r.move !== null && slideAndMerge(DEPTH_FIXTURE, r.move).changed,
       `depth ${name}: expected a legal move, got ${r.move}`);
     assert(Number.isFinite(r.nodes) && r.nodes > 0, `depth ${name}: nodes must be finite and positive, got ${r.nodes}`);
-    assert(Number.isFinite(r.score) && r.score > 0, `depth ${name}: score must be finite and positive, got ${r.score}`);
+    assert(Number.isFinite(r.boardScore) && r.boardScore > 0, `depth ${name}: boardScore must be finite and positive, got ${r.boardScore}`);
+    assert(Number.isFinite(r.value) && r.value > 0, `depth ${name}: value must be finite and positive, got ${r.value}`);
     nodes[name] = r.nodes;
   }
   assert(nodes.fast < nodes.balanced, `fast (${nodes.fast}) must be < balanced (${nodes.balanced})`);
   assert(nodes.balanced < nodes.deep, `balanced (${nodes.balanced}) must be < deep (${nodes.deep})`);
   assert(DEPTHS.fast === 2 && DEPTHS.balanced === 4 && DEPTHS.deep === 6, "the depths must be exactly Fast=2, Balanced=4, Deep=6");
+});
+
+// ---- 3b. non-4x4 board: the size-generic path ───────────────────────────────
+await check("3x3: chooseMove returns a legal direction with telemetry on a non-4x4 board", () => {
+  const board = seededBoard(23, 3);
+  assertBoardShape(board, 3);
+  assert(legalDirections(board).length > 0, "the 3x3 fixture must not be terminal");
+  for (const depth of [DEPTHS.fast, DEPTHS.balanced, DEPTHS.deep]) {
+    const r = chooseMove(board, depth);
+    assert(r.move !== null && slideAndMerge(board, r.move).changed,
+      `depth ${depth}: expected a legal move, got ${r.move}`);
+    assert(Number.isFinite(r.nodes) && r.nodes > 0, `depth ${depth}: nodes must be finite and positive, got ${r.nodes}`);
+    assert(Number.isFinite(r.boardScore) && r.boardScore > 0, `depth ${depth}: boardScore must be finite and positive, got ${r.boardScore}`);
+    assert(r.boardScore === heuristicScore(board), `depth ${depth}: boardScore must equal the weighted heuristic of the input board`);
+  }
 });
 
 // ---- 3. terminal board -------------------------------------------------------
@@ -237,9 +259,25 @@ await check("the weighted heuristic is exported and decomposes into empty/monoto
 await check("a corner-anchored highest tile outranks the same board with the tile elsewhere", () => {
   assertBoardShape(ANCHORED_BOARD, 4);
   assertBoardShape(UNANCHORED_BOARD, 4);
+  // Same multiset — the only difference is the highest tile's position.
   assert(emptyCellCount(ANCHORED_BOARD) === emptyCellCount(UNANCHORED_BOARD), "the boards must have the same empty-cell count");
-  assert(cornerAnchorScore(ANCHORED_BOARD) > 0, "the corner-anchored board must score on the anchor term");
+  const multisetOf = (board) => JSON.stringify(board.flat().sort((a, b) => a - b));
+  assert(multisetOf(ANCHORED_BOARD) === multisetOf(UNANCHORED_BOARD),
+    "the boards must hold the same multiset of tiles");
+  const differing = [];
+  for (let r = 0; r < 4; r += 1) for (let c = 0; c < 4; c += 1) {
+    if (ANCHORED_BOARD[r][c] !== UNANCHORED_BOARD[r][c]) differing.push([r, c]);
+  }
+  assert(differing.length === 2, `the boards must differ in exactly two cells (the corner and the interior cell), got ${JSON.stringify(differing)}`);
+  assert(cornerAnchorScore(ANCHORED_BOARD) === 1 + Math.log2(32), "the corner-anchored board must score its anchor term");
   assert(cornerAnchorScore(UNANCHORED_BOARD) === 0, "the unanchored board must score zero on the anchor term");
+  // The anchor term is what makes the anchored board win: with it removed,
+  // the anchored board must NOT win on the non-anchor terms.
+  const anchorContribution = HEURISTIC_WEIGHTS.anchor * (cornerAnchorScore(ANCHORED_BOARD) - cornerAnchorScore(UNANCHORED_BOARD));
+  assert(anchorContribution > 0, "the anchor term must contribute to the gap");
+  const nonAnchorOf = (board) => heuristicScore(board) - HEURISTIC_WEIGHTS.anchor * cornerAnchorScore(board);
+  assert(nonAnchorOf(ANCHORED_BOARD) < nonAnchorOf(UNANCHORED_BOARD),
+    `without the anchor term the anchored board must NOT win (${nonAnchorOf(ANCHORED_BOARD)} vs ${nonAnchorOf(UNANCHORED_BOARD)})`);
   assert(heuristicScore(ANCHORED_BOARD) > heuristicScore(UNANCHORED_BOARD),
     `corner-anchored board must outrank the unanchored one (${heuristicScore(ANCHORED_BOARD)} vs ${heuristicScore(UNANCHORED_BOARD)})`);
 });
@@ -280,7 +318,7 @@ await check("depth must be a positive integer (zero and non-integers throw)", ()
 });
 
 // ---- 8. telemetry shape ------------------------------------------------------
-await check("telemetry: nodes and the score of the chosen move are returned, finite and positive", () => {
+await check("telemetry: nodes, the expectimax value and the board score are returned, finite and positive", () => {
   const board = seededBoard(21);
   assertBoardShape(board, 4);
   const r = chooseMove(board, DEPTHS.balanced);
@@ -288,7 +326,10 @@ await check("telemetry: nodes and the score of the chosen move are returned, fin
   assert(r.move !== null, "a seeded non-terminal board must produce a move");
   assert(["up", "down", "left", "right"].includes(r.move), `the move must be a direction, got ${r.move}`);
   assert(Number.isFinite(r.nodes) && r.nodes > 0, `nodes must be finite and positive, got ${r.nodes}`);
-  assert(Number.isFinite(r.score) && r.score > 0, `score must be finite and positive, got ${r.score}`);
+  assert(Number.isFinite(r.value) && r.value > 0, `value must be finite and positive, got ${r.value}`);
+  assert(Number.isFinite(r.boardScore) && r.boardScore > 0, `boardScore must be finite and positive, got ${r.boardScore}`);
+  assert(r.boardScore === heuristicScore(board),
+    `boardScore must equal the weighted heuristic of the input board (${r.boardScore} vs ${heuristicScore(board)})`);
   assert(slideAndMerge(board, r.move).changed, "the telemetry move must be legal");
 });
 

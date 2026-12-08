@@ -10,7 +10,7 @@
  * Contract:
  *  - `chooseMove(board, depth, options?)` — depth Fast=2 / Balanced=4 / Deep=6
  *    (any positive integer is honoured; the node cap bounds the work).
- *    Returns `{ move, nodes, score }`:
+ *    Returns `{ move, nodes, value, boardScore }`:
  *      - `move` — a direction ("up" | "down" | "left" | "right") that is legal
  *        on the board (it changes the board), or `null` on a terminal board
  *        (no direction changes it). A terminal board never fabricates a
@@ -22,9 +22,12 @@
  *        budget-limited and the best move among the subtrees that were
  *        evaluated is returned. The cap is honest, not a silent drop — the
  *        reported node count shows exactly how far the search ran.
- *      - `score` — the expectimax value assigned to the chosen move
- *        (points gained + the spawn-expectation of the weighted heuristic at
- *        the leaves below it), finite and positive on a non-terminal board.
+ *      - `value` — the expectimax value assigned to the chosen move (points
+ *        gained + the spawn-expectation of the weighted heuristic at the
+ *        leaves below it), finite and positive on a non-terminal board.
+ *      - `boardScore` — the weighted heuristic score of the input board
+ *        passed to `chooseMove` (the "heuristic board score" the PRD asks for
+ *        in live telemetry). Finite and positive on a non-terminal board.
  *  - The weighted heuristic (`heuristicScore`) is the leaf evaluator:
  *    `empty * emptyCellCount + monotonicity * monotonicityScore
  *    + smoothness * smoothnessScore + anchor * cornerAnchorScore`
@@ -49,7 +52,7 @@
  *    the honest leaf fallback.
  */
 
-import { slideAndMerge, SPAWN_TWO_PROBABILITY } from "../engine/index.ts";
+import { slideAndMerge, SPAWN_TWO_PROBABILITY, MIN_GRID_SIZE, MAX_GRID_SIZE } from "../engine/index.ts";
 import type { Direction } from "../engine/index.ts";
 
 export const AI_STAGE = "expectimax";
@@ -83,17 +86,17 @@ export interface ChooseMoveResult {
   move: Direction | null;
   /** Board evaluations performed (bounded by `options.maxNodes`). */
   nodes: number;
-  /** Expectimax value of the chosen move (finite, positive). */
-  score: number;
+  /** Expectimax value assigned to the chosen move (finite, positive). */
+  value: number;
+  /** The weighted heuristic score of the input board — the telemetry board score (finite, positive). */
+  boardScore: number;
 }
 
 const DIRECTIONS: readonly Direction[] = ["up", "down", "left", "right"];
-const MIN_SIZE = 3;
-const MAX_SIZE = 5;
 
 function validateBoard(board: number[][]): number {
-  if (!Array.isArray(board) || board.length < MIN_SIZE || board.length > MAX_SIZE) {
-    throw new Error(`chooseMove: board must be a ${MIN_SIZE}x${MIN_SIZE}..${MAX_SIZE}x${MAX_SIZE} grid, got ${Array.isArray(board) ? board.length : typeof board} rows`);
+  if (!Array.isArray(board) || board.length < MIN_GRID_SIZE || board.length > MAX_GRID_SIZE) {
+    throw new Error(`chooseMove: board must be a ${MIN_GRID_SIZE}x${MIN_GRID_SIZE}..${MAX_GRID_SIZE}x${MAX_GRID_SIZE} grid, got ${Array.isArray(board) ? board.length : typeof board} rows`);
   }
   const size = board.length;
   for (const row of board) {
@@ -295,7 +298,7 @@ export function chooseMove(board: number[][], depth: number, options: ChooseMove
   }
   const legal = legalDirections(board);
   if (legal.length === 0) {
-    return { move: null, nodes: 0, score: 0 };
+    return { move: null, nodes: 0, value: 0, boardScore: heuristicScore(board) };
   }
   const state = { nodes: 1 }; // the root board is evaluated once
   let best = -Infinity;
@@ -321,5 +324,5 @@ export function chooseMove(board: number[][], depth: number, options: ChooseMove
     }
     if (state.nodes >= maxNodes) break;
   }
-  return { move: bestMove, nodes: state.nodes, score: best };
+  return { move: bestMove, nodes: state.nodes, value: best, boardScore: heuristicScore(board) };
 }
