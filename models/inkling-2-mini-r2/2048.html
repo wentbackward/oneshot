@@ -305,7 +305,7 @@
         </section>
         <section class="help-section">
           <h3>Settings</h3>
-          <p>Sound, animation speed, grid size and the default Auto-Play speed live in Settings — from the start screen or the pause menu. Changing the grid size starts a fresh game.</p>
+          <p>Sound, volume, animation speed, grid size and the default Auto-Play speed live in Settings — from the start screen or the pause menu. Changing the grid size starts a fresh game.</p>
         </section>
       </div>
       <button id="help-close" class="menu-btn menu-btn--primary" type="button">Close</button>
@@ -327,6 +327,10 @@
           <span class="chip-label">Sound</span>
           <button id="settings-sound" class="menu-btn" type="button" aria-pressed="true">Sound on</button>
         </span>
+        <label class="settings-row" for="settings-volume">
+          <span class="chip-label">Volume <span id="settings-volume-value">100%</span></span>
+          <input id="settings-volume" class="settings-range" type="range" min="0" max="1" step="0.05" value="1" aria-label="Master volume">
+        </label>
         <label class="settings-row" for="settings-anim">
           <span class="chip-label">Animation speed <span id="settings-anim-value">1.00×</span></span>
           <input id="settings-anim" class="settings-range" type="range" min="0.5" max="3" step="0.25" value="1" aria-label="Animation speed, multiplier">
@@ -860,10 +864,15 @@
   var ANIMATION_SPEED_STEP = 0.25;
   var AUTO_PLAY_SPEED_MIN = 50;
   var AUTO_PLAY_SPEED_MAX = 1e3;
+  var AUTO_PLAY_SPEED_STEP = 50;
+  var VOLUME_MIN = 0;
+  var VOLUME_MAX = 1;
+  var VOLUME_STEP = 0.05;
   function defaultSettings() {
     return {
       gridSize: DEFAULT_GRID_SIZE,
       sound: true,
+      volume: 1,
       animationSpeed: 1,
       autoPlaySpeed: 250
     };
@@ -886,7 +895,13 @@
   function sanitizeAutoPlaySpeed(value) {
     const n = typeof value === "number" ? value : NaN;
     if (!Number.isFinite(n) || n < AUTO_PLAY_SPEED_MIN || n > AUTO_PLAY_SPEED_MAX) return 250;
-    return Math.round(n);
+    return Math.round(n / AUTO_PLAY_SPEED_STEP) * AUTO_PLAY_SPEED_STEP;
+  }
+  function sanitizeVolume(value) {
+    const n = typeof value === "number" ? value : NaN;
+    if (!Number.isFinite(n)) return 1;
+    const clamped = Math.min(VOLUME_MAX, Math.max(VOLUME_MIN, n));
+    return Math.round(clamped / VOLUME_STEP) * VOLUME_STEP;
   }
   function loadSettings(storage) {
     const defaults = defaultSettings();
@@ -911,6 +926,7 @@
     return {
       gridSize: sanitizeGridSize(v.gridSize),
       sound: sanitizeSound(v.sound),
+      volume: sanitizeVolume(v.volume),
       animationSpeed: sanitizeAnimationSpeed(v.animationSpeed),
       autoPlaySpeed: sanitizeAutoPlaySpeed(v.autoPlaySpeed)
     };
@@ -919,6 +935,7 @@
     const record = {
       gridSize: sanitizeGridSize(settings.gridSize),
       sound: sanitizeSound(settings.sound),
+      volume: sanitizeVolume(settings.volume),
       animationSpeed: sanitizeAnimationSpeed(settings.animationSpeed),
       autoPlaySpeed: sanitizeAutoPlaySpeed(settings.autoPlaySpeed)
     };
@@ -945,6 +962,11 @@
     ],
     over: [{ frequency: 220, duration: 0.35, type: "sawtooth", at: 0 }]
   };
+  function sanitizeVolume2(value) {
+    const n = typeof value === "number" ? value : NaN;
+    if (!Number.isFinite(n)) return 1;
+    return Math.min(1, Math.max(0, n));
+  }
   function defaultCreateContext() {
     if (typeof window === "undefined" || !window) return null;
     const w = window;
@@ -952,8 +974,10 @@
     if (!Ctor) return null;
     return new Ctor();
   }
+  var PEAK_GAIN = 0.16;
   function createSound(options = {}) {
     let enabled = options.enabled !== false;
+    let volume = sanitizeVolume2(options.volume);
     let ctx = null;
     function getContext() {
       if (!enabled) return null;
@@ -980,7 +1004,7 @@
       if (typeof c.createGain === "function") {
         const gain = c.createGain();
         if (gain && gain.gain && typeof gain.gain === "object") {
-          gain.gain.value = 0.16;
+          gain.gain.value = PEAK_GAIN * volume;
           osc.connect(gain);
           gain.connect(c.destination);
         } else {
@@ -1009,10 +1033,13 @@
     function setEnabled(on) {
       enabled = Boolean(on);
     }
+    function setVolume(v) {
+      volume = sanitizeVolume2(v);
+    }
     function isEnabled() {
       return enabled;
     }
-    return { play, setEnabled, isEnabled };
+    return { play, setEnabled, setVolume, isEnabled };
   }
 
   // src/ui/shell.ts
@@ -1129,8 +1156,9 @@
     });
     const clock = opts.clock ?? defaultClock();
     const settings = loadSettings(storage);
-    const sound = opts.sound ?? createSound({ enabled: settings.sound });
+    const sound = opts.sound ?? createSound({ enabled: settings.sound, volume: settings.volume });
     sound.setEnabled(settings.sound);
+    sound.setVolume(settings.volume);
     const aiDepth = Number.isInteger(opts.aiDepth) && opts.aiDepth >= 1 ? opts.aiDepth : DEFAULT_AI_DEPTH;
     let aiSpeed = opts.aiSpeed !== void 0 ? sanitizeAutoPlaySpeed(opts.aiSpeed) : settings.autoPlaySpeed;
     let size = settings.gridSize;
@@ -1175,6 +1203,8 @@
       settingsAnimValue: doc.getElementById("settings-anim-value"),
       settingsSpeed: doc.getElementById("settings-speed"),
       settingsSpeedValue: doc.getElementById("settings-speed-value"),
+      settingsVolume: doc.getElementById("settings-volume"),
+      settingsVolumeValue: doc.getElementById("settings-volume-value"),
       settingsClose: doc.getElementById("settings-close"),
       startHelpBtn: doc.getElementById("start-help-btn"),
       startSettingsBtn: doc.getElementById("start-settings-btn"),
@@ -1547,6 +1577,14 @@
       if (els.board) els.board.style.setProperty("--anim-speed", String(next));
       syncSettingsPanel();
     }
+    function setVolume(raw) {
+      const next = sanitizeVolume(raw);
+      if (next === settings.volume) return;
+      settings.volume = next;
+      sound.setVolume(next);
+      persistSettings();
+      syncSettingsPanel();
+    }
     function setAutoPlaySpeed(raw) {
       const next = sanitizeAutoPlaySpeed(raw);
       if (next === settings.autoPlaySpeed) return;
@@ -1588,6 +1626,8 @@
       if (els.settingsAnimValue) els.settingsAnimValue.textContent = `${settings.animationSpeed.toFixed(2)}\xD7`;
       if (els.settingsSpeed) els.settingsSpeed.value = String(settings.autoPlaySpeed);
       if (els.settingsSpeedValue) els.settingsSpeedValue.textContent = `${settings.autoPlaySpeed} ms`;
+      if (els.settingsVolume) els.settingsVolume.value = String(settings.volume);
+      if (els.settingsVolumeValue) els.settingsVolumeValue.textContent = `${Math.round(settings.volume * 100)}%`;
     }
     let dialog = null;
     let dialogOpener = null;
@@ -1843,6 +1883,7 @@
     els.settingsAnim?.addEventListener("input", () => setAnimationSpeed(Number(els.settingsAnim?.value)));
     els.settingsSpeed?.addEventListener("input", () => setAutoPlaySpeed(Number(els.settingsSpeed?.value)));
     els.settingsSound?.addEventListener("click", () => setSoundEnabled(!settings.sound));
+    els.settingsVolume?.addEventListener("input", () => setVolume(Number(els.settingsVolume?.value)));
     return {
       get game() {
         return game;

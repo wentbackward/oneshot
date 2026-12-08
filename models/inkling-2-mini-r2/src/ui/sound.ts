@@ -7,7 +7,7 @@
  * can never take down the game loop. Erasable-only TypeScript.
  *
  * Contract (documented in docs/DECISIONS.md):
- *  - `createSound({ enabled, createContext })` returns a handle:
+ *  - `createSound({ enabled, volume, createContext })` returns a handle:
  *      play(event)  — fires the blip for `merge` / `spawn` / `undo` / `win` / `over`.
  *        Never throws: the context is created lazily (on the first play, not
  *        at boot), and every failure — a throwing factory, a context whose
@@ -15,7 +15,9 @@
  *        swallowed. A disabled handle schedules nothing and never creates the
  *        context. Unknown events are a silent no-op.
  *      setEnabled(on) / isEnabled() — the master on/off the settings panel
- *        drives. Toggling never throws.
+ *        drives. setVolume(v) scales the peak of every blip (a fraction in
+ *        [0, 1]; a non-number or out-of-range value clamps, a garbage value
+ *        falls back to full). Toggling and setting never throws.
  *  - The default context factory reads `window.AudioContext` (or
  *    `webkitAudioContext`); anything missing/falsy returns null and the
  *    handle simply stays silent.
@@ -27,6 +29,7 @@ export interface SoundHandle {
   play(event: SoundEvent): void;
   setEnabled(on: boolean): void;
   isEnabled(): boolean;
+  setVolume(v: number): void;
 }
 
 interface Tone {
@@ -52,6 +55,12 @@ const TONES: Record<SoundEvent, Tone[]> = {
   over: [{ frequency: 220, duration: 0.35, type: "sawtooth", at: 0 }],
 };
 
+function sanitizeVolume(value: unknown): number {
+  const n = typeof value === "number" ? value : NaN;
+  if (!Number.isFinite(n)) return 1;
+  return Math.min(1, Math.max(0, n));
+}
+
 function defaultCreateContext(): any {
   if (typeof window === "undefined" || !window) return null;
   // webkitAudioContext is a legacy fallback invisible to the DOM lib types
@@ -61,11 +70,16 @@ function defaultCreateContext(): any {
   return new Ctor();
 }
 
+/** The peak gain of a full-volume blip — scaled by the volume setting. */
+const PEAK_GAIN = 0.16;
+
 export function createSound(options: {
   enabled?: boolean;
+  volume?: number;
   createContext?: () => any;
 } = {}): SoundHandle {
   let enabled = options.enabled !== false;
+  let volume = sanitizeVolume(options.volume);
   let ctx: any = null;
 
   function getContext(): any {
@@ -94,7 +108,7 @@ export function createSound(options: {
     if (typeof c.createGain === "function") {
       const gain = c.createGain();
       if (gain && gain.gain && typeof gain.gain === "object") {
-        gain.gain.value = 0.16;
+        gain.gain.value = PEAK_GAIN * volume;
         osc.connect(gain);
         gain.connect(c.destination);
       } else {
@@ -127,9 +141,13 @@ export function createSound(options: {
     enabled = Boolean(on);
   }
 
+  function setVolume(v: unknown): void {
+    volume = sanitizeVolume(v);
+  }
+
   function isEnabled(): boolean {
     return enabled;
   }
 
-  return { play, setEnabled, isEnabled };
+  return { play, setEnabled, setVolume, isEnabled };
 }

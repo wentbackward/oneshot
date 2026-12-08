@@ -7,16 +7,17 @@
  *
  * Contract (documented in docs/DECISIONS.md):
  *  - one record at storage key `2048.settings` (the product-wide settings, not
- *    per grid size): `{ gridSize, sound, animationSpeed, autoPlaySpeed }`
+ *    per grid size): `{ gridSize, sound, volume, animationSpeed, autoPlaySpeed }`
  *  - gridSize is an integer in [3, 5] (the engine's grid-size contract — the
- *    one definition lives there); sound is a boolean; animationSpeed is a
- *    finite number in [0.5, 3] stepped on 0.25; autoPlaySpeed is a finite
- *    number in [50, 1000] ms (the HUD's range), rounded to an integer
+ *    one definition lives there); sound is a boolean; volume is a finite
+ *    fraction in [0, 1] stepped on 0.05; animationSpeed is a finite number
+ *    in [0.5, 3] stepped on 0.25; autoPlaySpeed is a finite number in
+ *    [50, 1000] ms (the HUD's range) stepped on the 50 ms grid of that slider
  *  - loadSettings validates every field independently: a missing, corrupt
  *    or unreadable record loads to the documented defaults (grid size 4,
- *    sound on, animation speed 1, auto-play speed 250 ms), and a garbage
- *    field falls back on its own while a good field survives — per-field
- *    fallback, never an all-or-nothing reject; load never throws
+ *    sound on, volume 1, animation speed 1, auto-play speed 250 ms), and a
+ *    garbage field falls back on its own while a good field survives —
+ *    per-field fallback, never an all-or-nothing reject; load never throws
  *  - saveSettings sanitizes, writes the record and never throws; every
  *    other write failure is swallowed and the record it was asked to write
  *    is returned (the caller already holds exactly that record)
@@ -37,10 +38,17 @@ export const ANIMATION_SPEED_STEP = 0.25;
 /** The auto-play step interval range (ms) — matches the HUD's slider. */
 export const AUTO_PLAY_SPEED_MIN = 50;
 export const AUTO_PLAY_SPEED_MAX = 1000;
+/** The auto-play step interval step (ms) — matches the HUD's slider step. */
+export const AUTO_PLAY_SPEED_STEP = 50;
+/** The master-volume range — a fraction of the peak peak, displayed 0-100%. */
+export const VOLUME_MIN = 0;
+export const VOLUME_MAX = 1;
+export const VOLUME_STEP = 0.05;
 
 export interface Settings {
   gridSize: number;
   sound: boolean;
+  volume: number;
   animationSpeed: number;
   autoPlaySpeed: number;
 }
@@ -50,6 +58,7 @@ export function defaultSettings(): Settings {
   return {
     gridSize: DEFAULT_GRID_SIZE,
     sound: true,
+    volume: 1,
     animationSpeed: 1,
     autoPlaySpeed: 250,
   };
@@ -77,7 +86,16 @@ function sanitizeAnimationSpeed(value: unknown): number {
 function sanitizeAutoPlaySpeed(value: unknown): number {
   const n = typeof value === "number" ? value : NaN;
   if (!Number.isFinite(n) || n < AUTO_PLAY_SPEED_MIN || n > AUTO_PLAY_SPEED_MAX) return 250;
-  return Math.round(n);
+  // snap to the documented step so the slider, the readout and the driver agree
+  return Math.round(n / AUTO_PLAY_SPEED_STEP) * AUTO_PLAY_SPEED_STEP;
+}
+
+function sanitizeVolume(value: unknown): number {
+  const n = typeof value === "number" ? value : NaN;
+  if (!Number.isFinite(n)) return 1;
+  const clamped = Math.min(VOLUME_MAX, Math.max(VOLUME_MIN, n));
+  // snap to the documented step so the slider and the stored value agree
+  return Math.round(clamped / VOLUME_STEP) * VOLUME_STEP;
 }
 
 /** Storage-like — only getItem/setItem are required; never the rest of the API. */
@@ -114,6 +132,7 @@ export function loadSettings(storage: StorageLike | null | undefined): Settings 
   return {
     gridSize: sanitizeGridSize(v.gridSize),
     sound: sanitizeSound(v.sound),
+    volume: sanitizeVolume(v.volume),
     animationSpeed: sanitizeAnimationSpeed(v.animationSpeed),
     autoPlaySpeed: sanitizeAutoPlaySpeed(v.autoPlaySpeed),
   };
@@ -127,6 +146,7 @@ export function saveSettings(storage: StorageLike | null | undefined, settings: 
   const record: Settings = {
     gridSize: sanitizeGridSize(settings.gridSize),
     sound: sanitizeSound(settings.sound),
+    volume: sanitizeVolume(settings.volume),
     animationSpeed: sanitizeAnimationSpeed(settings.animationSpeed),
     autoPlaySpeed: sanitizeAutoPlaySpeed(settings.autoPlaySpeed),
   };
@@ -142,6 +162,7 @@ export function saveSettings(storage: StorageLike | null | undefined, settings: 
 
 export {
   sanitizeGridSize,
+  sanitizeVolume,
   sanitizeAnimationSpeed,
   sanitizeAutoPlaySpeed,
 };

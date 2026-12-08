@@ -386,7 +386,7 @@ await check("settings store: a save → load round trip restores every value", (
   const storage = new FakeStorage();
   saveSettings(storage, { gridSize: 5, sound: false, animationSpeed: 1.75, autoPlaySpeed: 400, volume: 0.5 });
   const loaded = loadSettings(storage);
-  eq(loaded, { gridSize: 5, sound: false, animationSpeed: 1.75, autoPlaySpeed: 400, volume: 0.5 }, "round trip");
+  eq(loaded, { gridSize: 5, sound: false, volume: 0.5, animationSpeed: 1.75, autoPlaySpeed: 400 }, "round trip");
 });
 
 await check("settings store: a corrupt record loads to the documented defaults", () => {
@@ -415,7 +415,7 @@ await check("settings store: throwing storage falls back to defaults and never t
   const loaded = loadSettings(throwing);
   eq(loaded, defaultSettings(), "unreadable storage");
   const saved = saveSettings(throwing, { gridSize: 3, sound: false, animationSpeed: 2, autoPlaySpeed: 100, volume: 0.5 });
-  eq(saved, { gridSize: 3, sound: false, animationSpeed: 2, autoPlaySpeed: 100, volume: 0.5 }, "an unwritable save returns the intended record");
+  eq(saved, { gridSize: 3, sound: false, volume: 0.5, animationSpeed: 2, autoPlaySpeed: 100 }, "an unwritable save returns the intended record");
 });
 
 await check("settings sanitize: out-of-range or non-numeric values fall back to defaults; valid values pass through", () => {
@@ -729,7 +729,7 @@ await check("sound off persists and disables the master handle; the confirmation
   world.el("settings-sound").fire("click"); // toggle off
   assert(world.sound.isEnabled() === false, "toggling sound off should disable the handle");
   assert(world.sound.log.length === 0, "no confirmation blip should play when sound turns off");
-  eq(readSettings(world), { gridSize: 4, sound: false, animationSpeed: 1, autoPlaySpeed: 250, volume: 1 }, "the sound flag must persist");
+  eq(readSettings(world), { gridSize: 4, sound: false, volume: 1, animationSpeed: 1, autoPlaySpeed: 250 }, "the sound flag must persist");
   world.el("settings-sound").fire("click"); // toggle on — confirm with a blip
   assert(world.sound.isEnabled() === true, "toggling sound on should re-enable the handle");
   eq(world.sound.log, ["spawn"], "turning sound on should confirm with a blip");
@@ -820,7 +820,7 @@ await check("every setting survives a simulated reload and re-applies at boot", 
   world.el("settings-volume").fire("input");
   world.el("settings-sound").fire("click"); // off
   const saved = readSettings(world);
-  eq(saved, { gridSize: 5, sound: false, animationSpeed: 1.5, autoPlaySpeed: 400, volume: 0.5 }, "the saved settings record");
+  eq(saved, { gridSize: 5, sound: false, volume: 0.5, animationSpeed: 1.5, autoPlaySpeed: 400 }, "the saved settings record");
 
   // simulated reload — a fresh shell over the same storage
   const doc2 = new FakeDocument(ALL_IDS);

@@ -20,8 +20,9 @@
  *    store owns the default.
  *  - Settings (#224): the durable product settings live in the settings store
  *    (`src/settings.ts`, key `2048.settings`) — grid size (3/4/5, default 4),
- *    sound on/off (default on), animation speed (0.5–3 step 0.25, default 1)
- *    and the default Auto-Play speed (50–1000 ms, default 250). Boot loads the
+ *    sound on/off (default on), master volume (0–1, default 1), animation speed
+ *    (0.5–3 step 0.25, default 1) and the default Auto-Play speed (50–1000 ms,
+ *    default 250). Boot loads the
  *    record, applies it to the board (`--size`, `--anim-speed`), the HUD
  *    slider and the sound master switch, and the per-grid-size game record
  *    resumes at the saved grid size. Every setter sanitizes and persists.
@@ -79,6 +80,7 @@ import {
   loadSettings,
   saveSettings,
   sanitizeGridSize,
+  sanitizeVolume,
   sanitizeAnimationSpeed,
   sanitizeAutoPlaySpeed,
 } from "../settings.ts";
@@ -271,8 +273,9 @@ export function startShell(opts: {
   // `sound` seam carries the handle the tests record; the default is the
   // lazy procedural handle.
   const settings: Settings = loadSettings(storage);
-  const sound: SoundHandle = opts.sound ?? createSound({ enabled: settings.sound });
+  const sound: SoundHandle = opts.sound ?? createSound({ enabled: settings.sound, volume: settings.volume });
   sound.setEnabled(settings.sound);
+  sound.setVolume(settings.volume);
   // The depth is clamped once, at the seam — the rest of the shell
   // reads it as a constant, never re-validates.
   const aiDepth = Number.isInteger(opts.aiDepth) && (opts.aiDepth as number) >= 1 ? (opts.aiDepth as number) : DEFAULT_AI_DEPTH;
@@ -319,6 +322,8 @@ export function startShell(opts: {
     settingsAnimValue: doc.getElementById("settings-anim-value"),
     settingsSpeed: doc.getElementById("settings-speed"),
     settingsSpeedValue: doc.getElementById("settings-speed-value"),
+    settingsVolume: doc.getElementById("settings-volume"),
+    settingsVolumeValue: doc.getElementById("settings-volume-value"),
     settingsClose: doc.getElementById("settings-close"),
     startHelpBtn: doc.getElementById("start-help-btn"),
     startSettingsBtn: doc.getElementById("start-settings-btn"),
@@ -738,6 +743,15 @@ export function startShell(opts: {
     syncSettingsPanel();
   }
 
+  function setVolume(raw: unknown): void {
+    const next = sanitizeVolume(raw);
+    if (next === settings.volume) return;
+    settings.volume = next;
+    sound.setVolume(next);
+    persistSettings();
+    syncSettingsPanel();
+  }
+
   function setAutoPlaySpeed(raw: unknown): void {
     const next = sanitizeAutoPlaySpeed(raw);
     if (next === settings.autoPlaySpeed) return;
@@ -786,6 +800,8 @@ export function startShell(opts: {
     if (els.settingsAnimValue) els.settingsAnimValue.textContent = `${settings.animationSpeed.toFixed(2)}×`;
     if (els.settingsSpeed) els.settingsSpeed.value = String(settings.autoPlaySpeed);
     if (els.settingsSpeedValue) els.settingsSpeedValue.textContent = `${settings.autoPlaySpeed} ms`;
+    if (els.settingsVolume) els.settingsVolume.value = String(settings.volume);
+    if (els.settingsVolumeValue) els.settingsVolumeValue.textContent = `${Math.round(settings.volume * 100)}%`;
   }
 
   // ---- Help / Settings dialogs ─────────────────────────────────────────────
@@ -1078,6 +1094,7 @@ export function startShell(opts: {
   els.settingsAnim?.addEventListener("input", () => setAnimationSpeed(Number(els.settingsAnim?.value)));
   els.settingsSpeed?.addEventListener("input", () => setAutoPlaySpeed(Number(els.settingsSpeed?.value)));
   els.settingsSound?.addEventListener("click", () => setSoundEnabled(!settings.sound));
+  els.settingsVolume?.addEventListener("input", () => setVolume(Number(els.settingsVolume?.value)));
 
   // `game` is a live getter: restart() replaces the engine instance, and the
   // handle returned to the caller must see the fresh one, never a stale copy.

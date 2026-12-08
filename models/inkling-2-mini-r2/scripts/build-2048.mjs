@@ -355,7 +355,7 @@ export function renderHtml(scriptText) {
         </section>
         <section class="help-section">
           <h3>Settings</h3>
-          <p>Sound, animation speed, grid size and the default Auto-Play speed live in Settings — from the start screen or the pause menu. Changing the grid size starts a fresh game.</p>
+          <p>Sound, volume, animation speed, grid size and the default Auto-Play speed live in Settings — from the start screen or the pause menu. Changing the grid size starts a fresh game.</p>
         </section>
       </div>
       <button id="help-close" class="menu-btn menu-btn--primary" type="button">Close</button>
@@ -377,6 +377,10 @@ export function renderHtml(scriptText) {
           <span class="chip-label">Sound</span>
           <button id="settings-sound" class="menu-btn" type="button" aria-pressed="true">Sound on</button>
         </span>
+        <label class="settings-row" for="settings-volume">
+          <span class="chip-label">Volume <span id="settings-volume-value">100%</span></span>
+          <input id="settings-volume" class="settings-range" type="range" min="0" max="1" step="0.05" value="1" aria-label="Master volume">
+        </label>
         <label class="settings-row" for="settings-anim">
           <span class="chip-label">Animation speed <span id="settings-anim-value">1.00×</span></span>
           <input id="settings-anim" class="settings-range" type="range" min="0.5" max="3" step="0.25" value="1" aria-label="Animation speed, multiplier">
