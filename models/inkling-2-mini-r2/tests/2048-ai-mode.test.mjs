@@ -269,7 +269,7 @@ function makeWorld({ seed = 42, storageInit = null, clock = null, onAutoPlayTogg
   const els = {};
   for (const id of ALL_IDS) els[id] = doc.getElementById(id);
   const win = new FakeWindow(doc);
-  for (const id of ["board-screen", "win-overlay", "game-over-overlay", "pause-menu", "ai-telemetry"]) {
+  for (const id of ["board-screen", "win-overlay", "game-over-overlay", "pause-menu", "ai-telemetry", "ai-hint-arrow"]) {
     els[id].classList.add("hidden");
   }
   els["resume-btn"].className = "menu-btn";
@@ -382,8 +382,8 @@ await check("Auto-Play stops on manual input — telemetry hides and the board d
 });
 
 await check("Auto-Play stops on win — the overlay takes over", () => {
-  // full board with a single mergeable pair; the AI's left-merge creates the 2048
-  const board = [[2, 2, 4, 8], [8, 4, 2, 16], [4, 8, 16, 2], [16, 2, 8, 4]];
+  // full board with a single mergeable pair of 1024s; the AI's left-merge creates the 2048
+  const board = [[1024, 1024, 2, 4], [4, 2, 4, 2], [2, 4, 2, 4], [4, 2, 4, 2]];
   const world = makeWorld({ storageInit: storageInit(board), seed: 42 });
   startGame(world);
   world.win.fire("keydown", key("Space"));
