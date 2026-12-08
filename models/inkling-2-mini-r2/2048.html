@@ -836,6 +836,7 @@
         if (showOver && els.goNewGameBtn) els.goNewGameBtn.focus();
         lastOver = showOver;
       }
+      if (els.boardScreen) els.boardScreen.inert = showWin || showOver || paused;
     }
     function refreshHeader() {
       if (game.score > shellBest) shellBest = game.score;
