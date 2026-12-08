@@ -98,7 +98,7 @@ const CSS = `
     color: var(--dim); text-decoration: none; font-size: 0.9rem;
     padding: 0.45rem 0.9rem; border: 1px solid var(--cell); border-radius: 8px;
   }
-  a.exit-link:hover { color: var(--accent); border-color: var(--accpect); }
+  a.exit-link:hover { color: var(--accent); border-color: var(--accent); }
 
   /* ---- board screen ---- */
   .board-screen {

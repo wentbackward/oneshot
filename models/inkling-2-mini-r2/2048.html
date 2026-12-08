@@ -70,7 +70,7 @@
     color: var(--dim); text-decoration: none; font-size: 0.9rem;
     padding: 0.45rem 0.9rem; border: 1px solid var(--cell); border-radius: 8px;
   }
-  a.exit-link:hover { color: var(--accent); border-color: var(--accpect); }
+  a.exit-link:hover { color: var(--accent); border-color: var(--accent); }
 
   /* ---- board screen ---- */
   .board-screen {
@@ -357,10 +357,13 @@
     }
     if (initialBoard) validateBoard(initialBoard, size, "initialBoard");
     const initialScore = options.initialScore;
+    const initialUndoStack = options.initialUndoStack;
+    if ((initialScore !== void 0 || initialUndoStack !== void 0) && !initialBoard) {
+      throw new Error("createGame: initialScore/initialUndoStack require initialBoard \u2014 the resume seam restores the board already seen; without it a saved run would be half-restored (score and stack over a freshly spawned board)");
+    }
     if (initialScore !== void 0 && (typeof initialScore !== "number" || !Number.isFinite(initialScore) || initialScore < 0)) {
       throw new Error(`createGame: initialScore must be a finite number >= 0, got ${initialScore}`);
     }
-    const initialUndoStack = options.initialUndoStack;
     if (initialUndoStack !== void 0) validateUndoStack(initialUndoStack, size, "initialUndoStack");
     const prng = options.prng ?? Math.random;
     function buildInitialGrid() {
@@ -633,7 +636,14 @@
   function startShell(opts = {}) {
     const doc = opts.document ?? (typeof document !== "undefined" ? document : null);
     const win = opts.window ?? (typeof window !== "undefined" ? window : null);
-    const storage = opts.storage !== void 0 ? opts.storage : typeof localStorage !== "undefined" ? localStorage : null;
+    let storage = opts.storage;
+    if (storage === void 0) {
+      try {
+        storage = typeof localStorage !== "undefined" ? localStorage : null;
+      } catch {
+        storage = null;
+      }
+    }
     const prng = opts.prng ?? Math.random;
     const onAutoPlayToggle = opts.onAutoPlayToggle ?? (() => {
     });
