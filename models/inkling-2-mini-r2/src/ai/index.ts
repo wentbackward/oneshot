@@ -247,6 +247,28 @@ function emptyCellPositions(grid: number[][]): [number, number][] {
 }
 
 /**
+ * The expected value of one move over its merged board: the merge points
+ * gained plus the spawn expectation over every empty cell and both spawn
+ * outcomes (a 2 with p = 0.9, else a 4 — the engine's own distribution).
+ * `depth` is the remaining lookahead below the move. The recursive frames
+ * count into `state.nodes`; a frame over budget returns its heuristic (see
+ * `search`) so this never blocks on the budget itself.
+ */
+function expectOverSpawn(merged: number[][], gained: number, depth: number, state: { nodes: number }, maxNodes: number): number {
+  const empty = emptyCellPositions(merged);
+  const count = empty.length;
+  let expected = 0;
+  for (const [r, c] of empty) {
+    for (const [tile, p] of [[2, SPAWN_TWO_PROBABILITY], [4, 1 - SPAWN_TWO_PROBABILITY]] as const) {
+      const spawned = cloneGrid(merged);
+      spawned[r][c] = tile;
+      expected += (p / count) * search(spawned, depth, state, maxNodes);
+    }
+  }
+  return expected + gained;
+}
+
+/**
  * Recursive expectimax evaluation. `state.nodes` counts every node visited
  * (the root is counted by the caller). A budget-exhausted frame returns the
  * weighted heuristic of its board — the same leaf fallback as depth 0.
@@ -260,19 +282,7 @@ function search(grid: number[][], depth: number, state: { nodes: number }, maxNo
   let best = -Infinity;
   for (const dir of legal) {
     const { grid: merged, gained } = slideAndMerge(grid, dir);
-    const empty = emptyCellPositions(merged);
-    const count = empty.length;
-    let expected = 0;
-    if (count > 0) {
-      for (const [r, c] of empty) {
-        for (const [tile, p] of [[2, SPAWN_TWO_PROBABILITY], [4, 1 - SPAWN_TWO_PROBABILITY]] as const) {
-          const spawned = cloneGrid(merged);
-          spawned[r][c] = tile;
-          expected += (p / count) * search(spawned, depth - 1, state, maxNodes);
-        }
-      }
-    }
-    expected += gained;
+    const expected = expectOverSpawn(merged, gained, depth - 1, state, maxNodes);
     if (expected > best) best = expected;
     if (state.nodes >= maxNodes) break;
   }
@@ -305,19 +315,7 @@ export function chooseMove(board: number[][], depth: number, options: ChooseMove
   let bestMove: Direction | null = null;
   for (const dir of legal) {
     const { grid: merged, gained } = slideAndMerge(board, dir);
-    const empty = emptyCellPositions(merged);
-    const count = empty.length;
-    let expected = 0;
-    if (count > 0) {
-      for (const [r, c] of empty) {
-        for (const [tile, p] of [[2, SPAWN_TWO_PROBABILITY], [4, 1 - SPAWN_TWO_PROBABILITY]] as const) {
-          const spawned = cloneGrid(merged);
-          spawned[r][c] = tile;
-          expected += (p / count) * search(spawned, depth - 1, state, maxNodes);
-        }
-      }
-    }
-    expected += gained;
+    const expected = expectOverSpawn(merged, gained, depth - 1, state, maxNodes);
     if (expected > best) {
       best = expected;
       bestMove = dir;
