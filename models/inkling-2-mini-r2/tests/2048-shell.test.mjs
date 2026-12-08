@@ -644,5 +644,29 @@ await check("Enter after Start is a no-op (the start screen stays hidden)", () =
   eq(gridOf(world), before, "Enter after Start must not change the game");
 });
 
+await check("blocked storage (throwing localStorage getter) falls back to a fresh game — the shell still boots", () => {
+  // The boot path reads the browser global when no storage option is passed;
+  // a blocked storage throws SecurityError in exactly that access, which must
+  // not take down the whole product.
+  const desc = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    get() { throw new Error("SecurityError: The operation is insecure."); },
+  });
+  try {
+    const doc = new FakeDocument(ALL_IDS);
+    const win = new FakeWindow(doc);
+    const handle = startShell({ document: doc, window: win, prng: mulberry32(42) });
+    assert(handle.game !== null, "the shell must boot even when storage is blocked");
+    assert(handle.game.score === 0, "blocked storage must start a fresh zero-score game");
+    assert(handle.game.undoDepth === 0, "blocked storage must start with an empty undo stack");
+    handle.start();
+    assert(doc.getElementById("board-screen") !== null, "start must still run with storage blocked");
+  } finally {
+    if (desc) Object.defineProperty(globalThis, "localStorage", desc);
+    else delete globalThis.localStorage;
+  }
+});
+
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
 process.exit(failures ? 1 : 0);
