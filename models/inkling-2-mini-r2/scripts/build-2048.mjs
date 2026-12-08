@@ -34,30 +34,159 @@ const outFile = outFlagIndex === -1
 
 const CSS = `
   :root {
-    --bg: #0b1220;
+    /* Gilded Depth — the named palette (docs/ART-DIRECTION.md). */
+    --background: #0b1220;
     --board: #141f30;
     --cell: #1c2940;
     --ink: #eef4fb;
     --dim: #8fa3bd;
     --accent: #ffd166;
+    --ink-dark: #16233a;
+    /* tile ramp — warm band 2..32, teal high band 64..1024, gold 2048, white 4096+ */
+    --tile-2: #f6e7c8;
+    --tile-4: #f2d07e;
+    --tile-8: #f0b35e;
+    --tile-16: #f09a4d;
+    --tile-32: #ee7528;
+    --tile-64: #2e9e89;
+    --tile-128: #37b18f;
+    --tile-256: #3ec4a0;
+    --tile-512: #28c9bd;
+    --tile-1024: #5ad6b4;
+    --tile-2048: #ffd166;
+    --tile-4096: #ffffff;
+    --gap: 8px;
+    --size: 4;
+    --anim-speed: 1;
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; }
+  html, body { margin: 0; min-height: 100%; }
   body {
-    background: var(--bg);
+    min-height: 100vh;
+    min-height: 100dvh;
+    background: var(--background);
     color: var(--ink);
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    display: flex; align-items: center; justify-content: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
   }
-  .boot { text-align: center; padding: 2rem 1.25rem; max-width: 34rem; }
-  .kicker { font-size: 0.75rem; letter-spacing: 0.35em; text-transform: uppercase; color: var(--dim); }
-  h1 { margin: 0; font-size: clamp(2.6rem, 10vw, 4.2rem); letter-spacing: 0.14em; text-indent: 0.14em; color: var(--ink); }
-  #status { min-height: 1.2em; color: var(--dim); font-size: 0.95rem; }
-  a.exit-link {
-    display: inline-block; margin-top: 1.25rem; padding: 0.55rem 1.1rem;
-    border: 1px solid var(--cell); border-radius: 8px;
-    color: var(--accent); text-decoration: none; font-size: 0.9rem;
+  button { font-family: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .hidden { display: none !important; }
+
+  /* ---- start screen ---- */
+  .app { display: flex; flex-direction: column; align-items: center; width: 100%; padding: 1rem; }
+  .start-screen {
+    display: flex; flex-direction: column; align-items: center;
+    gap: clamp(0.9rem, 2.4vh, 1.4rem); text-align: center; max-width: 34rem;
   }
+  .kicker { font-size: 0.9rem; letter-spacing: 0.35em; text-transform: uppercase; color: var(--dim); margin: 0; }
+  .title { margin: 0; font-size: clamp(2.8rem, 11vw, 4.4rem); letter-spacing: 0.14em; text-indent: 0.14em; color: var(--ink); }
+  .tagline { margin: 0; color: var(--dim); font-size: clamp(0.95rem, 2.8vw, 1.1rem); line-height: 1.55; max-width: 26rem; }
+  .controls-summary {
+    margin: 0; color: var(--dim); font-size: 0.9rem; line-height: 1.7;
+    border: 1px solid var(--cell); border-radius: 8px; padding: 0.65rem 1rem; background: var(--board);
+  }
+  .start-btn {
+    font-size: 1.15rem; font-weight: 800; letter-spacing: 0.18em; text-transform: uppercase;
+    color: var(--ink-dark); background: var(--accent); border: 2px solid rgba(0, 0, 0, 0.32);
+    border-radius: 4px; padding: 0.85rem 3.2rem; cursor: pointer;
+  }
+  .exit-link {
+    color: var(--dim); text-decoration: none; font-size: 0.9rem;
+    padding: 0.45rem 0.9rem; border: 1px solid var(--cell); border-radius: 8px;
+  }
+  a.exit-link:hover { color: var(--accent); border-color: var(--accpect); }
+
+  /* ---- board screen ---- */
+  .board-screen {
+    display: flex; flex-direction: column; align-items: center; gap: 0.85rem;
+    width: min(92vw, 58vh, 520px);
+  }
+  .board-header { display: flex; gap: 0.75rem; width: 100%; justify-content: flex-end; }
+  .chip {
+    background: var(--board); border: 2px solid var(--cell); border-radius: 6px;
+    padding: 0.4rem 0.85rem; min-width: 6rem; text-align: center;
+  }
+  .chip-label { display: block; font-size: 0.875rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); }
+  .chip-value { display: block; font-size: 1.3rem; font-weight: 800; color: var(--ink); letter-spacing: 0.04em; }
+  .board {
+    position: relative; width: 100%; aspect-ratio: 1 / 1;
+    background: var(--board); border: 2px solid var(--cell); border-radius: 10px;
+    touch-action: none; cursor: default;
+  }
+  .cells, .tiles { position: absolute; inset: var(--gap); display: grid; gap: var(--gap); grid-template-columns: repeat(var(--size), 1fr); grid-template-rows: repeat(var(--size), 1fr); }
+  .tiles { pointer-events: none; }
+  .cell { background: var(--cell); border: 2px solid var(--cell); border-radius: 4px; }
+  .tile {
+    position: absolute; display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-family: inherit; color: var(--ink-dark);
+    border: 2px solid rgba(0, 0, 0, 0.28); border-radius: 4px;
+    box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.18);
+    background: var(--tile-2); user-select: none; pointer-events: none;
+    transition: left calc(160ms / var(--anim-speed)) cubic-bezier(0.215, 0.61, 0.355, 1),
+                top calc(160ms / var(--anim-speed)) cubic-bezier(0.215, 0.61, 0.355, 1);
+  }
+  .tile-2     { background: var(--tile-2); }
+  .tile-4     { background: var(--tile-4); }
+  .tile-8     { background: var(--tile-8); }
+  .tile-16    { background: var(--tile-16); }
+  .tile-32    { background: var(--tile-32); }
+  .tile-64    { background: var(--tile-64); }
+  .tile-128   { background: var(--tile-128); }
+  .tile-256   { background: var(--tile-256); }
+  .tile-512   { background: var(--tile-512); }
+  .tile-1024  { background: var(--tile-1024); }
+  .tile-2048  { background: var(--tile-2048); }
+  .tile-4096  { background: var(--tile-4096); }
+  .tile-spawn { animation: tile-spawn calc(150ms / var(--anim-speed)) cubic-bezier(0.34, 1.56, 0.64, 1); }
+  .tile-merge { animation: tile-merge calc(120ms / var(--anim-speed)) cubic-bezier(0.215, 0.61, 0.355, 1); }
+  @keyframes tile-spawn { from { transform: scale(0.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @keyframes tile-merge { 0% { transform: scale(1); } 40% { transform: scale(1.18); } 100% { transform: scale(1); } }
+  .board-hint { margin: 0; color: var(--dim); font-size: 0.875rem; letter-spacing: 0.06em; line-height: 1.5; text-align: center; }
+
+  /* ---- overlays (win / game over) ---- */
+  .overlay {
+    position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
+    background: rgba(11, 18, 32, 0.84); padding: 1rem;
+  }
+  .overlay-card {
+    display: flex; flex-direction: column; align-items: center; gap: 0.85rem; text-align: center;
+    background: var(--board); border: 2px solid var(--cell); border-radius: 8px;
+    padding: clamp(1.4rem, 5vw, 2.4rem); max-width: 26rem;
+  }
+  .overlay-title { margin: 0; font-size: clamp(1.5rem, 6vw, 2.3rem); letter-spacing: 0.12em; }
+  .overlay-title--win { color: var(--accent); }
+  .overlay-title--over { color: var(--dim); }
+  .overlay-subtitle { margin: 0; color: var(--dim); font-size: 1rem; line-height: 1.55; }
+  .overlay-subtitle strong { color: var(--ink); }
+  .overlay-actions { display: flex; gap: 0.7rem; flex-wrap: wrap; justify-content: center; }
+  .overlay-btn {
+    font-family: inherit; font-size: 0.95rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase;
+    padding: 0.7rem 1.4rem; border: 2px solid rgba(0, 0, 0, 0.32); border-radius: 4px;
+    background: var(--accent); color: var(--ink-dark); cursor: pointer;
+  }
+  .overlay-btn--secondary { background: var(--cell); color: var(--ink); border-color: rgba(0, 0, 0, 0.32); }
+
+  /* ---- pause menu ---- */
+  .pause-menu {
+    position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
+    background: rgba(11, 18, 32, 0.78); padding: 1rem;
+  }
+  .pause-card {
+    display: flex; flex-direction: column; gap: 0.65rem; align-items: stretch;
+    background: var(--board); border: 2px solid var(--cell); border-radius: 8px;
+    padding: clamp(1.25rem, 4vw, 2.25rem); min-width: min(88vw, 19rem); text-align: center;
+  }
+  .pause-title { margin: 0 0 0.4rem; font-size: 1.05rem; letter-spacing: 0.28em; text-transform: uppercase; color: var(--ink); }
+  .menu-btn {
+    font-family: inherit; font-size: 1rem; font-weight: 700; letter-spacing: 0.08em;
+    padding: 0.75rem 1.2rem; border: 2px solid rgba(0, 0, 0, 0.32); border-radius: 6px;
+    background: var(--cell); color: var(--ink); cursor: pointer; text-align: center; text-decoration: none; display: block;
+  }
+  .menu-btn--primary { background: var(--accent); color: var(--ink-dark); }
 `;
 
 // Escape the bundle before it is inlined: a literal "</script" (any casing)
@@ -83,12 +212,54 @@ export function renderHtml(scriptText) {
 <style>${CSS}</style>
 </head>
 <body>
-  <main class="boot">
-    <p class="kicker">A dark arcade cabinet · TS pipeline · scaffold</p>
-    <h1>2048</h1>
-    <p id="status" role="status"></p>
-    <a class="exit-link" href="../../index.html">← Back to the picker</a>
+  <main class="app">
+    <section id="start-screen" class="start-screen" aria-hidden="false">
+      <p class="kicker">A dark arcade cabinet · code-drawn board</p>
+      <h1 class="title">2048</h1>
+      <p class="tagline">Slide, merge and climb to the golden 2048 tile — one calm move at a time.</p>
+      <p class="controls-summary">Arrows / WASD — move · Z — undo · R — restart<br>Esc — pause · F — fullscreen · swipe on touch</p>
+      <button id="start-btn" class="start-btn" type="button">Start</button>
+      <a id="start-exit-link" class="exit-link" href="../../index.html">← Back to the picker</a>
+    </section>
+    <section id="board-screen" class="board-screen hidden" aria-hidden="true">
+      <header class="board-header">
+        <div class="chip"><span class="chip-label">Score</span><span id="score-value" class="chip-value">0</span></div>
+        <div class="chip"><span class="chip-label">Best</span><span id="best-value" class="chip-value">0</span></div>
+      </header>
+      <div id="board" class="board" role="application" aria-label="2048 board" tabindex="0">
+        <div id="cells" class="cells" aria-hidden="true"></div>
+        <div id="tiles" class="tiles" aria-hidden="true"></div>
+      </div>
+      <p class="board-hint">Arrows / WASD — move · Z — undo · R — restart · Esc — pause</p>
+    </section>
   </main>
+  <div id="win-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="win-title" aria-hidden="true">
+    <div class="overlay-card">
+      <h2 id="win-title" class="overlay-title overlay-title--win">You win!</h2>
+      <p class="overlay-subtitle">You reached the golden 2048 tile.</p>
+      <div class="overlay-actions">
+        <button id="keep-going-btn" class="overlay-btn" type="button">Keep going</button>
+        <button id="win-new-game-btn" class="overlay-btn overlay-btn--secondary" type="button">New game</button>
+      </div>
+    </div>
+  </div>
+  <div id="game-over-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="game-over-title" aria-hidden="true">
+    <div class="overlay-card">
+      <h2 id="game-over-title" class="overlay-title overlay-title--over">Game over</h2>
+      <p class="overlay-subtitle">Final score <strong id="go-score">0</strong> · Best <strong id="go-best">0</strong></p>
+      <div class="overlay-actions">
+        <button id="go-new-game-btn" class="overlay-btn" type="button">New game</button>
+      </div>
+    </div>
+  </div>
+  <div id="pause-menu" class="pause-menu hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title" aria-hidden="true">
+    <div class="pause-card">
+      <h2 id="pause-title" class="pause-title">Paused</h2>
+      <button id="resume-btn" class="menu-btn menu-btn--primary" type="button">Resume</button>
+      <button id="pause-restart-btn" class="menu-btn" type="button">Restart</button>
+      <a id="pause-exit-link" class="menu-btn exit-link" href="../../index.html">Exit</a>
+    </div>
+  </div>
 <script>
 ${escapeInlineScript(scriptText)}
 </script>

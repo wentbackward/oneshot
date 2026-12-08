@@ -6,39 +6,210 @@
 <title>2048</title>
 <style>
   :root {
-    --bg: #0b1220;
+    /* Gilded Depth — the named palette (docs/ART-DIRECTION.md). */
+    --background: #0b1220;
     --board: #141f30;
     --cell: #1c2940;
     --ink: #eef4fb;
     --dim: #8fa3bd;
     --accent: #ffd166;
+    --ink-dark: #16233a;
+    /* tile ramp — warm band 2..32, teal high band 64..1024, gold 2048, white 4096+ */
+    --tile-2: #f6e7c8;
+    --tile-4: #f2d07e;
+    --tile-8: #f0b35e;
+    --tile-16: #f09a4d;
+    --tile-32: #ee7528;
+    --tile-64: #2e9e89;
+    --tile-128: #37b18f;
+    --tile-256: #3ec4a0;
+    --tile-512: #28c9bd;
+    --tile-1024: #5ad6b4;
+    --tile-2048: #ffd166;
+    --tile-4096: #ffffff;
+    --gap: 8px;
+    --size: 4;
+    --anim-speed: 1;
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; }
+  html, body { margin: 0; min-height: 100%; }
   body {
-    background: var(--bg);
+    min-height: 100vh;
+    min-height: 100dvh;
+    background: var(--background);
     color: var(--ink);
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    display: flex; align-items: center; justify-content: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
   }
-  .boot { text-align: center; padding: 2rem 1.25rem; max-width: 34rem; }
-  .kicker { font-size: 0.75rem; letter-spacing: 0.35em; text-transform: uppercase; color: var(--dim); }
-  h1 { margin: 0; font-size: clamp(2.6rem, 10vw, 4.2rem); letter-spacing: 0.14em; text-indent: 0.14em; color: var(--ink); }
-  #status { min-height: 1.2em; color: var(--dim); font-size: 0.95rem; }
-  a.exit-link {
-    display: inline-block; margin-top: 1.25rem; padding: 0.55rem 1.1rem;
-    border: 1px solid var(--cell); border-radius: 8px;
-    color: var(--accent); text-decoration: none; font-size: 0.9rem;
+  button { font-family: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .hidden { display: none !important; }
+
+  /* ---- start screen ---- */
+  .app { display: flex; flex-direction: column; align-items: center; width: 100%; padding: 1rem; }
+  .start-screen {
+    display: flex; flex-direction: column; align-items: center;
+    gap: clamp(0.9rem, 2.4vh, 1.4rem); text-align: center; max-width: 34rem;
   }
+  .kicker { font-size: 0.9rem; letter-spacing: 0.35em; text-transform: uppercase; color: var(--dim); margin: 0; }
+  .title { margin: 0; font-size: clamp(2.8rem, 11vw, 4.4rem); letter-spacing: 0.14em; text-indent: 0.14em; color: var(--ink); }
+  .tagline { margin: 0; color: var(--dim); font-size: clamp(0.95rem, 2.8vw, 1.1rem); line-height: 1.55; max-width: 26rem; }
+  .controls-summary {
+    margin: 0; color: var(--dim); font-size: 0.9rem; line-height: 1.7;
+    border: 1px solid var(--cell); border-radius: 8px; padding: 0.65rem 1rem; background: var(--board);
+  }
+  .start-btn {
+    font-size: 1.15rem; font-weight: 800; letter-spacing: 0.18em; text-transform: uppercase;
+    color: var(--ink-dark); background: var(--accent); border: 2px solid rgba(0, 0, 0, 0.32);
+    border-radius: 4px; padding: 0.85rem 3.2rem; cursor: pointer;
+  }
+  .exit-link {
+    color: var(--dim); text-decoration: none; font-size: 0.9rem;
+    padding: 0.45rem 0.9rem; border: 1px solid var(--cell); border-radius: 8px;
+  }
+  a.exit-link:hover { color: var(--accent); border-color: var(--accpect); }
+
+  /* ---- board screen ---- */
+  .board-screen {
+    display: flex; flex-direction: column; align-items: center; gap: 0.85rem;
+    width: min(92vw, 58vh, 520px);
+  }
+  .board-header { display: flex; gap: 0.75rem; width: 100%; justify-content: flex-end; }
+  .chip {
+    background: var(--board); border: 2px solid var(--cell); border-radius: 6px;
+    padding: 0.4rem 0.85rem; min-width: 6rem; text-align: center;
+  }
+  .chip-label { display: block; font-size: 0.875rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); }
+  .chip-value { display: block; font-size: 1.3rem; font-weight: 800; color: var(--ink); letter-spacing: 0.04em; }
+  .board {
+    position: relative; width: 100%; aspect-ratio: 1 / 1;
+    background: var(--board); border: 2px solid var(--cell); border-radius: 10px;
+    touch-action: none; cursor: default;
+  }
+  .cells, .tiles { position: absolute; inset: var(--gap); display: grid; gap: var(--gap); grid-template-columns: repeat(var(--size), 1fr); grid-template-rows: repeat(var(--size), 1fr); }
+  .tiles { pointer-events: none; }
+  .cell { background: var(--cell); border: 2px solid var(--cell); border-radius: 4px; }
+  .tile {
+    position: absolute; display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-family: inherit; color: var(--ink-dark);
+    border: 2px solid rgba(0, 0, 0, 0.28); border-radius: 4px;
+    box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.18);
+    background: var(--tile-2); user-select: none; pointer-events: none;
+    transition: left calc(160ms / var(--anim-speed)) cubic-bezier(0.215, 0.61, 0.355, 1),
+                top calc(160ms / var(--anim-speed)) cubic-bezier(0.215, 0.61, 0.355, 1);
+  }
+  .tile-2     { background: var(--tile-2); }
+  .tile-4     { background: var(--tile-4); }
+  .tile-8     { background: var(--tile-8); }
+  .tile-16    { background: var(--tile-16); }
+  .tile-32    { background: var(--tile-32); }
+  .tile-64    { background: var(--tile-64); }
+  .tile-128   { background: var(--tile-128); }
+  .tile-256   { background: var(--tile-256); }
+  .tile-512   { background: var(--tile-512); }
+  .tile-1024  { background: var(--tile-1024); }
+  .tile-2048  { background: var(--tile-2048); }
+  .tile-4096  { background: var(--tile-4096); }
+  .tile-spawn { animation: tile-spawn calc(150ms / var(--anim-speed)) cubic-bezier(0.34, 1.56, 0.64, 1); }
+  .tile-merge { animation: tile-merge calc(120ms / var(--anim-speed)) cubic-bezier(0.215, 0.61, 0.355, 1); }
+  @keyframes tile-spawn { from { transform: scale(0.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @keyframes tile-merge { 0% { transform: scale(1); } 40% { transform: scale(1.18); } 100% { transform: scale(1); } }
+  .board-hint { margin: 0; color: var(--dim); font-size: 0.875rem; letter-spacing: 0.06em; line-height: 1.5; text-align: center; }
+
+  /* ---- overlays (win / game over) ---- */
+  .overlay {
+    position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
+    background: rgba(11, 18, 32, 0.84); padding: 1rem;
+  }
+  .overlay-card {
+    display: flex; flex-direction: column; align-items: center; gap: 0.85rem; text-align: center;
+    background: var(--board); border: 2px solid var(--cell); border-radius: 8px;
+    padding: clamp(1.4rem, 5vw, 2.4rem); max-width: 26rem;
+  }
+  .overlay-title { margin: 0; font-size: clamp(1.5rem, 6vw, 2.3rem); letter-spacing: 0.12em; }
+  .overlay-title--win { color: var(--accent); }
+  .overlay-title--over { color: var(--dim); }
+  .overlay-subtitle { margin: 0; color: var(--dim); font-size: 1rem; line-height: 1.55; }
+  .overlay-subtitle strong { color: var(--ink); }
+  .overlay-actions { display: flex; gap: 0.7rem; flex-wrap: wrap; justify-content: center; }
+  .overlay-btn {
+    font-family: inherit; font-size: 0.95rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase;
+    padding: 0.7rem 1.4rem; border: 2px solid rgba(0, 0, 0, 0.32); border-radius: 4px;
+    background: var(--accent); color: var(--ink-dark); cursor: pointer;
+  }
+  .overlay-btn--secondary { background: var(--cell); color: var(--ink); border-color: rgba(0, 0, 0, 0.32); }
+
+  /* ---- pause menu ---- */
+  .pause-menu {
+    position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
+    background: rgba(11, 18, 32, 0.78); padding: 1rem;
+  }
+  .pause-card {
+    display: flex; flex-direction: column; gap: 0.65rem; align-items: stretch;
+    background: var(--board); border: 2px solid var(--cell); border-radius: 8px;
+    padding: clamp(1.25rem, 4vw, 2.25rem); min-width: min(88vw, 19rem); text-align: center;
+  }
+  .pause-title { margin: 0 0 0.4rem; font-size: 1.05rem; letter-spacing: 0.28em; text-transform: uppercase; color: var(--ink); }
+  .menu-btn {
+    font-family: inherit; font-size: 1rem; font-weight: 700; letter-spacing: 0.08em;
+    padding: 0.75rem 1.2rem; border: 2px solid rgba(0, 0, 0, 0.32); border-radius: 6px;
+    background: var(--cell); color: var(--ink); cursor: pointer; text-align: center; text-decoration: none; display: block;
+  }
+  .menu-btn--primary { background: var(--accent); color: var(--ink-dark); }
 </style>
 </head>
 <body>
-  <main class="boot">
-    <p class="kicker">A dark arcade cabinet · TS pipeline · scaffold</p>
-    <h1>2048</h1>
-    <p id="status" role="status"></p>
-    <a class="exit-link" href="../../index.html">← Back to the picker</a>
+  <main class="app">
+    <section id="start-screen" class="start-screen" aria-hidden="false">
+      <p class="kicker">A dark arcade cabinet · code-drawn board</p>
+      <h1 class="title">2048</h1>
+      <p class="tagline">Slide, merge and climb to the golden 2048 tile — one calm move at a time.</p>
+      <p class="controls-summary">Arrows / WASD — move · Z — undo · R — restart<br>Esc — pause · F — fullscreen · swipe on touch</p>
+      <button id="start-btn" class="start-btn" type="button">Start</button>
+      <a id="start-exit-link" class="exit-link" href="../../index.html">← Back to the picker</a>
+    </section>
+    <section id="board-screen" class="board-screen hidden" aria-hidden="true">
+      <header class="board-header">
+        <div class="chip"><span class="chip-label">Score</span><span id="score-value" class="chip-value">0</span></div>
+        <div class="chip"><span class="chip-label">Best</span><span id="best-value" class="chip-value">0</span></div>
+      </header>
+      <div id="board" class="board" role="application" aria-label="2048 board" tabindex="0">
+        <div id="cells" class="cells" aria-hidden="true"></div>
+        <div id="tiles" class="tiles" aria-hidden="true"></div>
+      </div>
+      <p class="board-hint">Arrows / WASD — move · Z — undo · R — restart · Esc — pause</p>
+    </section>
   </main>
+  <div id="win-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="win-title" aria-hidden="true">
+    <div class="overlay-card">
+      <h2 id="win-title" class="overlay-title overlay-title--win">You win!</h2>
+      <p class="overlay-subtitle">You reached the golden 2048 tile.</p>
+      <div class="overlay-actions">
+        <button id="keep-going-btn" class="overlay-btn" type="button">Keep going</button>
+        <button id="win-new-game-btn" class="overlay-btn overlay-btn--secondary" type="button">New game</button>
+      </div>
+    </div>
+  </div>
+  <div id="game-over-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="game-over-title" aria-hidden="true">
+    <div class="overlay-card">
+      <h2 id="game-over-title" class="overlay-title overlay-title--over">Game over</h2>
+      <p class="overlay-subtitle">Final score <strong id="go-score">0</strong> · Best <strong id="go-best">0</strong></p>
+      <div class="overlay-actions">
+        <button id="go-new-game-btn" class="overlay-btn" type="button">New game</button>
+      </div>
+    </div>
+  </div>
+  <div id="pause-menu" class="pause-menu hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title" aria-hidden="true">
+    <div class="pause-card">
+      <h2 id="pause-title" class="pause-title">Paused</h2>
+      <button id="resume-btn" class="menu-btn menu-btn--primary" type="button">Resume</button>
+      <button id="pause-restart-btn" class="menu-btn" type="button">Restart</button>
+      <a id="pause-exit-link" class="menu-btn exit-link" href="../../index.html">Exit</a>
+    </div>
+  </div>
 <script>
 "use strict";
 (() => {
@@ -46,23 +217,838 @@
   var MIN_GRID_SIZE = 3;
   var MAX_GRID_SIZE = 5;
   var DEFAULT_GRID_SIZE = 4;
+  var WIN_TILE = 2048;
+  var UNDO_LIMIT = 10;
+  var INITIAL_TILE_COUNT = 2;
+  var SPAWN_TWO_PROBABILITY = 0.9;
+  function slideLine(line) {
+    const tiles = line.filter((value) => value !== 0);
+    const row = [];
+    let gained = 0;
+    let i = 0;
+    while (i < tiles.length) {
+      if (i + 1 < tiles.length && tiles[i] === tiles[i + 1]) {
+        row.push(tiles[i] * 2);
+        gained += tiles[i] * 2;
+        i += 2;
+      } else {
+        row.push(tiles[i]);
+        i += 1;
+      }
+    }
+    while (row.length < line.length) row.push(0);
+    return { row, gained };
+  }
+  function slideAndMerge(grid, direction) {
+    const size = grid.length;
+    const next = grid.map((row) => row.slice());
+    let gained = 0;
+    for (let i = 0; i < size; i += 1) {
+      const line = [];
+      for (let k = 0; k < size; k += 1) {
+        if (direction === "left") line.push(grid[i][k]);
+        else if (direction === "right") line.push(grid[i][size - 1 - k]);
+        else if (direction === "up") line.push(grid[k][i]);
+        else line.push(grid[size - 1 - k][i]);
+      }
+      const { row, gained: g } = slideLine(line);
+      gained += g;
+      for (let k = 0; k < size; k += 1) {
+        if (direction === "left") next[i][k] = row[k];
+        else if (direction === "right") next[i][size - 1 - k] = row[k];
+        else if (direction === "up") next[k][i] = row[k];
+        else next[size - 1 - k][i] = row[k];
+      }
+    }
+    let changed = false;
+    for (let r = 0; r < size; r += 1) {
+      for (let c = 0; c < size; c += 1) {
+        if (grid[r][c] !== next[r][c]) changed = true;
+      }
+    }
+    return { grid: next, gained, changed };
+  }
+  function isFull(grid) {
+    for (const row of grid) for (const v of row) if (v === 0) return false;
+    return true;
+  }
+  function hasOrthogonalMerge(grid) {
+    const size = grid.length;
+    for (let r = 0; r < size; r += 1) {
+      for (let c = 0; c < size; c += 1) {
+        const v = grid[r][c];
+        if (v === 0) continue;
+        if (c + 1 < size && grid[r][c + 1] === v) return true;
+        if (r + 1 < size && grid[r + 1][c] === v) return true;
+      }
+    }
+    return false;
+  }
+  function boardHasWinTile(grid) {
+    for (const row of grid) for (const v of row) if (v === WIN_TILE) return true;
+    return false;
+  }
+  function emptyCells(grid) {
+    const cells = [];
+    for (let r = 0; r < grid.length; r += 1) {
+      for (let c = 0; c < grid[r].length; c += 1) {
+        if (grid[r][c] === 0) cells.push([r, c]);
+      }
+    }
+    return cells;
+  }
+  function cloneGrid(grid) {
+    return grid.map((row) => row.slice());
+  }
+  function validateBoard(board, size, source) {
+    if (!Array.isArray(board) || board.length !== size) {
+      throw new Error(`createGame: ${source} must be an array of ${size} rows, got ${Array.isArray(board) ? board.length : typeof board}`);
+    }
+    for (const row of board) {
+      if (!Array.isArray(row) || row.length !== size) {
+        throw new Error(`createGame: every ${source} row must have length ${size}, got ${Array.isArray(row) ? row.length : typeof row}`);
+      }
+      for (const v of row) {
+        if (typeof v !== "number" || !Number.isFinite(v) || v < 0) {
+          throw new Error(`createGame: ${source} cells must be finite numbers >= 0, got ${v}`);
+        }
+      }
+    }
+  }
+  function validateUndoStack(stack, size, source) {
+    if (!Array.isArray(stack)) {
+      throw new Error(`createGame: ${source} must be an array of ${size}x${size}-board entries, got ${typeof stack}`);
+    }
+    if (stack.length > UNDO_LIMIT) {
+      throw new Error(`createGame: ${source} must hold at most ${UNDO_LIMIT} entries, got ${stack.length}`);
+    }
+    for (let i = 0; i < stack.length; i += 1) {
+      const entry = stack[i];
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        throw new Error(`createGame: ${source} entry ${i} must be an object, got ${typeof entry}`);
+      }
+      if (!Array.isArray(entry.board) || entry.board.length !== size) {
+        throw new Error(`createGame: ${source} entry ${i} board must be an array of ${size} rows, got ${Array.isArray(entry.board) ? entry.board.length : typeof entry.board}`);
+      }
+      for (let r = 0; r < size; r += 1) {
+        const row = entry.board[r];
+        if (!Array.isArray(row) || row.length !== size) {
+          throw new Error(`createGame: ${source} entry ${i} row ${r} must have length ${size}, got ${Array.isArray(row) ? row.length : typeof row}`);
+        }
+        for (const v of row) {
+          if (typeof v !== "number" || !Number.isFinite(v) || v < 0) {
+            throw new Error(`createGame: ${source} entry ${i} cells must be finite numbers >= 0, got ${v}`);
+          }
+        }
+      }
+      if (typeof entry.score !== "number" || !Number.isFinite(entry.score) || entry.score < 0) {
+        throw new Error(`createGame: ${source} entry ${i} score must be a finite number >= 0, got ${entry.score}`);
+      }
+    }
+  }
+  function createGame(options = {}) {
+    const initialBoard = options.initialBoard;
+    const size = initialBoard ? initialBoard.length : options.gridSize ?? DEFAULT_GRID_SIZE;
+    if (!Number.isInteger(size) || size < MIN_GRID_SIZE || size > MAX_GRID_SIZE) {
+      throw new Error(`createGame: gridSize must be an integer in [${MIN_GRID_SIZE}, ${MAX_GRID_SIZE}], got ${initialBoard ? initialBoard.length : options.gridSize}`);
+    }
+    if (initialBoard && options.gridSize !== void 0 && options.gridSize !== size) {
+      throw new Error(`createGame: gridSize ${options.gridSize} does not match initialBoard (${size}x${size})`);
+    }
+    if (initialBoard) validateBoard(initialBoard, size, "initialBoard");
+    const initialScore = options.initialScore;
+    if (initialScore !== void 0 && (typeof initialScore !== "number" || !Number.isFinite(initialScore) || initialScore < 0)) {
+      throw new Error(`createGame: initialScore must be a finite number >= 0, got ${initialScore}`);
+    }
+    const initialUndoStack = options.initialUndoStack;
+    if (initialUndoStack !== void 0) validateUndoStack(initialUndoStack, size, "initialUndoStack");
+    const prng = options.prng ?? Math.random;
+    function buildInitialGrid() {
+      const grid2 = [];
+      for (let r = 0; r < size; r += 1) grid2.push(new Array(size).fill(0));
+      return grid2;
+    }
+    function placeTile(grid2) {
+      const cells = emptyCells(grid2);
+      if (cells.length === 0) return;
+      const [r, c] = cells[Math.floor(prng() * cells.length)];
+      grid2[r][c] = prng() < SPAWN_TWO_PROBABILITY ? 2 : 4;
+    }
+    let grid = initialBoard ? cloneGrid(initialBoard) : buildInitialGrid();
+    if (!initialBoard) {
+      for (let tile = 0; tile < INITIAL_TILE_COUNT; tile += 1) placeTile(grid);
+    }
+    let score = initialScore ?? 0;
+    let won = boardHasWinTile(grid);
+    let winDismissed = false;
+    let over = isFull(grid) && !hasOrthogonalMerge(grid) && !won;
+    const undoStack = initialUndoStack ? initialUndoStack.map((entry) => ({ board: cloneGrid(entry.board), score: entry.score })) : [];
+    function recomputeOver() {
+      over = isFull(grid) && !hasOrthogonalMerge(grid) && !won;
+    }
+    const game = {
+      get size() {
+        return size;
+      },
+      get grid() {
+        return cloneGrid(grid);
+      },
+      get score() {
+        return score;
+      },
+      get won() {
+        return won;
+      },
+      get over() {
+        return over;
+      },
+      get winDismissed() {
+        return winDismissed;
+      },
+      get undoDepth() {
+        return undoStack.length;
+      },
+      get undoStack() {
+        return undoStack.map((entry) => ({ board: cloneGrid(entry.board), score: entry.score }));
+      },
+      move(direction) {
+        const { grid: merged, gained, changed } = slideAndMerge(grid, direction);
+        if (!changed) return { changed: false };
+        undoStack.push({ board: cloneGrid(grid), score });
+        if (undoStack.length > UNDO_LIMIT) undoStack.shift();
+        grid = merged;
+        score += gained;
+        placeTile(grid);
+        if (!won && boardHasWinTile(grid)) {
+          won = true;
+          winDismissed = false;
+        }
+        recomputeOver();
+        return { changed: true };
+      },
+      undo() {
+        const entry = undoStack.pop();
+        if (!entry) return false;
+        grid = cloneGrid(entry.board);
+        score = entry.score;
+        recomputeOver();
+        return true;
+      },
+      keepPlaying() {
+        winDismissed = true;
+      }
+    };
+    return game;
+  }
 
-  // src/ai/index.ts
-  var AI_STAGE = "stub";
+  // src/engine/persistence.ts
+  var STATE_KEY_PREFIX = "2048.state.";
+  function stateKey(gridSize) {
+    assertGridSize(gridSize);
+    return `${STATE_KEY_PREFIX}${gridSize}`;
+  }
+  function createDefaultState(gridSize) {
+    assertGridSize(gridSize);
+    const board = [];
+    for (let r = 0; r < gridSize; r += 1) board.push(new Array(gridSize).fill(0));
+    return { gridSize, board, score: 0, undoStack: [], best: 0 };
+  }
+  function assertGridSize(gridSize) {
+    if (typeof gridSize !== "number" || !Number.isInteger(gridSize) || gridSize < MIN_GRID_SIZE || gridSize > MAX_GRID_SIZE) {
+      throw new Error(`persistence: gridSize must be an integer in [${MIN_GRID_SIZE}, ${MAX_GRID_SIZE}], got ${gridSize}`);
+    }
+  }
+  function isValidGrid(board, size) {
+    if (!Array.isArray(board) || board.length !== size) return false;
+    for (const row of board) {
+      if (!Array.isArray(row) || row.length !== size) return false;
+      for (const v of row) {
+        if (typeof v !== "number" || !Number.isFinite(v) || v < 0) return false;
+      }
+    }
+    return true;
+  }
+  function isValidState(value, gridSize) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    const v = value;
+    if (v.gridSize !== gridSize) return false;
+    if (!isValidGrid(v.board, gridSize)) return false;
+    if (typeof v.score !== "number" || !Number.isFinite(v.score) || v.score < 0) return false;
+    if (typeof v.best !== "number" || !Number.isFinite(v.best) || v.best < 0) return false;
+    if (!Array.isArray(v.undoStack) || v.undoStack.length > UNDO_LIMIT) return false;
+    for (const entry of v.undoStack) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+      const e = entry;
+      if (!isValidGrid(e.board, gridSize)) return false;
+      if (typeof e.score !== "number" || !Number.isFinite(e.score) || e.score < 0) return false;
+    }
+    return true;
+  }
+  function readStateRecord(storage, gridSize) {
+    if (!storage || typeof storage.getItem !== "function") return { status: "unavailable" };
+    let raw;
+    try {
+      raw = storage.getItem(stateKey(gridSize));
+    } catch {
+      return { status: "unavailable" };
+    }
+    if (raw === null || raw === void 0) return { status: "missing" };
+    const text = String(raw).trim();
+    if (!text) return { status: "missing" };
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return { status: "invalid" };
+    }
+    if (!isValidState(parsed, gridSize)) return { status: "invalid" };
+    return { status: "ok", record: parsed };
+  }
+  function loadPersistedState(storage, gridSize) {
+    assertGridSize(gridSize);
+    const read = readStateRecord(storage, gridSize);
+    if (read.status === "ok") return { found: true, state: read.record };
+    return { found: false, state: createDefaultState(gridSize) };
+  }
+  function savePersistedState(storage, gridSize, state) {
+    assertGridSize(gridSize);
+    if (!isValidState(state, gridSize)) {
+      const read2 = readStateRecord(storage, gridSize);
+      return read2.status === "ok" ? read2.record : createDefaultState(gridSize);
+    }
+    const read = readStateRecord(storage, gridSize);
+    if (read.status === "unavailable") {
+      return state;
+    }
+    const storedBest = read.status === "ok" ? read.record.best : 0;
+    const record = {
+      gridSize,
+      board: state.board.map((row) => row.slice()),
+      score: state.score,
+      undoStack: state.undoStack.map((entry) => ({ board: entry.board.map((row) => row.slice()), score: entry.score })),
+      best: Math.max(storedBest, state.best)
+    };
+    if (storage && typeof storage.setItem === "function") {
+      try {
+        storage.setItem(stateKey(gridSize), JSON.stringify(record));
+      } catch {
+      }
+    }
+    return record;
+  }
 
-  // src/ui/main.ts
-  function boot() {
+  // src/ui/shell.ts
+  var ANIMATION_SPEED = 1;
+  var SWIPE_THRESHOLD_PX = 24;
+  var GRID_SIZE = DEFAULT_GRID_SIZE;
+  var GAP_PX = 8;
+  var MOVE_KEYS = {
+    ArrowUp: "up",
+    KeyW: "up",
+    ArrowLeft: "left",
+    KeyA: "left",
+    ArrowDown: "down",
+    KeyS: "down",
+    ArrowRight: "right",
+    KeyD: "right"
+  };
+  function cellKey(r, c) {
+    return `${r}:${c}`;
+  }
+  function tierClass(value) {
+    if (value >= 4096) return "tile-4096";
+    if (value >= 2048) return "tile-2048";
+    for (const v of [1024, 512, 256, 128, 64, 32, 16, 8, 4, 2]) {
+      if (value === v) return `tile-${v}`;
+    }
+    return "tile-2";
+  }
+  function extractLine(board, line, dir) {
+    const size = board.length;
+    const out = new Array(size).fill(0);
+    for (let k = 0; k < size; k += 1) {
+      if (dir === "left") out[k] = board[line][k];
+      else if (dir === "right") out[k] = board[line][size - 1 - k];
+      else if (dir === "up") out[k] = board[k][line];
+      else out[k] = board[size - 1 - k][line];
+    }
+    return out;
+  }
+  function lineToCell(dir, line, idx, size) {
+    if (dir === "left") return { r: line, c: idx };
+    if (dir === "right") return { r: line, c: size - 1 - idx };
+    if (dir === "up") return { r: idx, c: line };
+    return { r: size - 1 - idx, c: line };
+  }
+  function lineSources(oldLine, newLine) {
+    const oldTiles = [];
+    for (let i2 = 0; i2 < oldLine.length; i2 += 1) if (oldLine[i2] !== 0) oldTiles.push({ idx: i2, value: oldLine[i2] });
+    const newTiles = [];
+    for (let j = 0; j < newLine.length; j += 1) if (newLine[j] !== 0) newTiles.push({ idx: j, value: newLine[j] });
+    const out = [];
+    let i = 0;
+    for (const nt of newTiles) {
+      if (i + 1 < oldTiles.length && oldTiles[i].value === oldTiles[i + 1].value && oldTiles[i].value * 2 === nt.value) {
+        out.push({ newIdx: nt.idx, merged: true, sources: [oldTiles[i], oldTiles[i + 1]] });
+        i += 2;
+      } else {
+        if (i >= oldTiles.length) return null;
+        if (oldTiles[i].value !== nt.value) return null;
+        out.push({ newIdx: nt.idx, merged: false, sources: [oldTiles[i]] });
+        i += 1;
+      }
+    }
+    if (i !== oldTiles.length) return null;
+    return out;
+  }
+  function buildDiff(oldBoard, mergedBoard, newBoard, dir) {
+    const size = oldBoard.length;
+    const diff = { fallback: false, slides: [], merges: [], spawns: [] };
+    for (let r = 0; r < size; r += 1) {
+      for (let c = 0; c < size; c += 1) {
+        if (newBoard[r][c] !== 0 && mergedBoard[r][c] === 0) diff.spawns.push({ r, c, value: newBoard[r][c] });
+      }
+    }
+    for (let line = 0; line < size; line += 1) {
+      const oldLine = extractLine(oldBoard, line, dir);
+      const newLine = extractLine(mergedBoard, line, dir);
+      const sources = lineSources(oldLine, newLine);
+      if (!sources) {
+        diff.fallback = true;
+        return diff;
+      }
+      for (const s of sources) {
+        const newCell = lineToCell(dir, line, s.newIdx, size);
+        if (s.merged) {
+          const srcCells = s.sources.map((src) => lineToCell(dir, line, src.idx, size));
+          diff.merges.push({ newR: newCell.r, newC: newCell.c, value: newLine[s.newIdx], sources: srcCells });
+        } else {
+          const oldCell = lineToCell(dir, line, s.sources[0].idx, size);
+          diff.slides.push({ oldR: oldCell.r, oldC: oldCell.c, newR: newCell.r, newC: newCell.c, value: newLine[s.newIdx] });
+        }
+      }
+    }
+    return diff;
+  }
+  function startShell(opts = {}) {
+    const doc = opts.document ?? (typeof document !== "undefined" ? document : null);
+    const win = opts.window ?? (typeof window !== "undefined" ? window : null);
+    const storage = opts.storage !== void 0 ? opts.storage : typeof localStorage !== "undefined" ? localStorage : null;
+    const prng = opts.prng ?? Math.random;
+    const onAutoPlayToggle = opts.onAutoPlayToggle ?? (() => {
+    });
+    const size = GRID_SIZE;
+    if (!doc) return { game: null, start() {
+    } };
+    const els = {
+      startScreen: doc.getElementById("start-screen"),
+      startBtn: doc.getElementById("start-btn"),
+      boardScreen: doc.getElementById("board-screen"),
+      board: doc.getElementById("board"),
+      cells: doc.getElementById("cells"),
+      tiles: doc.getElementById("tiles"),
+      scoreValue: doc.getElementById("score-value"),
+      bestValue: doc.getElementById("best-value"),
+      winOverlay: doc.getElementById("win-overlay"),
+      keepGoingBtn: doc.getElementById("keep-going-btn"),
+      winNewGameBtn: doc.getElementById("win-new-game-btn"),
+      gameOverOverlay: doc.getElementById("game-over-overlay"),
+      goScore: doc.getElementById("go-score"),
+      goBest: doc.getElementById("go-best"),
+      goNewGameBtn: doc.getElementById("go-new-game-btn"),
+      pauseMenu: doc.getElementById("pause-menu"),
+      resumeBtn: doc.getElementById("resume-btn"),
+      pauseRestartBtn: doc.getElementById("pause-restart-btn")
+    };
+    const loaded = storage ? loadPersistedState(storage, size) : null;
+    let game;
+    let shellBest = 0;
+    if (loaded && loaded.found) {
+      game = createGame({
+        initialBoard: loaded.state.board,
+        initialScore: loaded.state.score,
+        initialUndoStack: loaded.state.undoStack,
+        prng
+      });
+      shellBest = loaded.state.best;
+    } else {
+      game = createGame({ gridSize: size, prng });
+      shellBest = 0;
+    }
+    if (els.board) {
+      els.board.style.setProperty("--anim-speed", String(ANIMATION_SPEED));
+    }
+    let started = false;
+    let paused = false;
+    let tileSeq = 0;
+    const tiles = /* @__PURE__ */ new Map();
+    let lastWin = false;
+    let lastOver = false;
+    let touchStart = null;
+    function nextTileId() {
+      tileSeq += 1;
+      return tileSeq;
+    }
+    function tileSpec() {
+      if (!els.tiles) return null;
+      const w = els.tiles.clientWidth || 0;
+      if (!w) return null;
+      const gap = GAP_PX;
+      const cell = Math.floor((w - (size - 1) * gap) / size);
+      if (cell <= 0) return null;
+      return { cell, gap };
+    }
+    function positionTile(tile) {
+      const spec = tileSpec();
+      if (!spec || !tile.node) return;
+      const { cell, gap } = spec;
+      tile.node.style.left = `${tile.c * (cell + gap)}px`;
+      tile.node.style.top = `${tile.r * (cell + gap)}px`;
+      tile.node.style.width = `${cell}px`;
+      tile.node.style.height = `${cell}px`;
+      tile.node.style.fontSize = `${Math.max(12, Math.floor(cell * 0.45))}px`;
+    }
+    function layoutTiles() {
+      for (const tile of tiles.values()) positionTile(tile);
+    }
+    function createTileNode(value) {
+      const node = doc.createElement("div");
+      node.className = `tile ${tierClass(value)}`;
+      node.textContent = String(value);
+      return node;
+    }
+    function clearTileNodes() {
+      if (!els.tiles) return;
+      for (const child of [...els.tiles.children]) child.remove();
+      tiles.clear();
+    }
+    function renderCells() {
+      if (!els.cells) return;
+      if (els.cells.children.length === size * size) return;
+      while (els.cells.children.length) els.cells.children[0].remove();
+      for (let r = 0; r < size; r += 1) {
+        for (let c = 0; c < size; c += 1) {
+          const cell = doc.createElement("div");
+          cell.className = "cell";
+          els.cells.appendChild(cell);
+        }
+      }
+    }
+    function renderFull() {
+      if (!els.tiles) return;
+      clearTileNodes();
+      const board = game.grid;
+      for (let r = 0; r < size; r += 1) {
+        for (let c = 0; c < size; c += 1) {
+          const value = board[r][c];
+          if (value === 0) continue;
+          const tile = { id: nextTileId(), r, c, value, node: createTileNode(value) };
+          tiles.set(tile.id, tile);
+          els.tiles.appendChild(tile.node);
+          positionTile(tile);
+        }
+      }
+    }
+    function renderIncremental(diff) {
+      if (diff.fallback) {
+        renderFull();
+        return;
+      }
+      const byCell = /* @__PURE__ */ new Map();
+      for (const tile of tiles.values()) byCell.set(cellKey(tile.r, tile.c), tile);
+      for (const s of diff.slides) {
+        const tile = byCell.get(cellKey(s.oldR, s.oldC));
+        if (!tile) {
+          renderFull();
+          return;
+        }
+        tile.r = s.newR;
+        tile.c = s.newC;
+        tile.value = s.value;
+        tile.node.textContent = String(s.value);
+        positionTile(tile);
+      }
+      if (!els.tiles) {
+        renderFull();
+        return;
+      }
+      for (const m of diff.merges) {
+        const sources = m.sources.map((s) => byCell.get(cellKey(s.r, s.c)));
+        if (sources.some((t) => !t)) {
+          renderFull();
+          return;
+        }
+        for (const src of sources) {
+          if (!src) continue;
+          tiles.delete(src.id);
+          src.node?.remove();
+        }
+        const tile = { id: nextTileId(), r: m.newR, c: m.newC, value: m.value, node: createTileNode(m.value) };
+        tiles.set(tile.id, tile);
+        els.tiles.appendChild(tile.node);
+        tile.node.classList.add("tile-merge");
+        positionTile(tile);
+      }
+      for (const sp of diff.spawns) {
+        const tile = { id: nextTileId(), r: sp.r, c: sp.c, value: sp.value, node: createTileNode(sp.value) };
+        tiles.set(tile.id, tile);
+        els.tiles.appendChild(tile.node);
+        tile.node.classList.add("tile-spawn");
+        positionTile(tile);
+      }
+    }
+    function overlayOpen() {
+      if (game.won && !game.winDismissed) return "win";
+      if (game.over) return "over";
+      return null;
+    }
+    function updateOverlays() {
+      if (!started) return;
+      const showWin = game.won && !game.winDismissed;
+      const showOver = game.over;
+      if (els.winOverlay) {
+        els.winOverlay.classList.toggle("hidden", !showWin);
+        els.winOverlay.setAttribute("aria-hidden", showWin ? "false" : "true");
+      }
+      if (els.gameOverOverlay) {
+        els.gameOverOverlay.classList.toggle("hidden", !showOver);
+        els.gameOverOverlay.setAttribute("aria-hidden", showOver ? "false" : "true");
+        if (showOver && els.goScore && els.goBest) {
+          els.goScore.textContent = String(game.score);
+          els.goBest.textContent = String(shellBest);
+        }
+      }
+      if (showWin !== lastWin) {
+        if (showWin && els.keepGoingBtn) els.keepGoingBtn.focus();
+        lastWin = showWin;
+      }
+      if (showOver !== lastOver) {
+        if (showOver && els.goNewGameBtn) els.goNewGameBtn.focus();
+        lastOver = showOver;
+      }
+    }
+    function refreshHeader() {
+      if (game.score > shellBest) shellBest = game.score;
+      if (els.scoreValue) els.scoreValue.textContent = String(game.score);
+      if (els.bestValue) els.bestValue.textContent = String(shellBest);
+      updateOverlays();
+    }
+    function persist() {
+      if (!storage) return;
+      savePersistedState(storage, size, {
+        gridSize: size,
+        board: game.grid,
+        score: game.score,
+        undoStack: game.undoStack,
+        best: shellBest
+      });
+    }
+    function syncAfterStateChange() {
+      refreshHeader();
+      persist();
+    }
+    function applyMove(dir) {
+      if (!started || paused || overlayOpen()) return;
+      const oldBoard = game.grid;
+      const r = game.move(dir);
+      if (!r.changed) return;
+      const newBoard = game.grid;
+      const merged = slideAndMerge(oldBoard, dir).grid;
+      const diff = buildDiff(oldBoard, merged, newBoard, dir);
+      renderIncremental(diff);
+      syncAfterStateChange();
+    }
+    function applyUndo() {
+      if (!started || paused || overlayOpen()) return;
+      if (!game.undo()) return;
+      renderFull();
+      syncAfterStateChange();
+    }
+    function restart() {
+      closePauseMenu(false);
+      game = createGame({ gridSize: size, prng });
+      clearTileNodes();
+      renderCells();
+      renderFull();
+      refreshHeader();
+      persist();
+      if (els.board) els.board.focus();
+    }
+    function keepPlaying() {
+      game.keepPlaying();
+      if (els.board) els.board.focus();
+      updateOverlays();
+    }
+    function openPauseMenu() {
+      if (paused || !started || overlayOpen()) return;
+      paused = true;
+      if (els.pauseMenu) {
+        els.pauseMenu.classList.remove("hidden");
+        els.pauseMenu.setAttribute("aria-hidden", "false");
+      }
+      if (els.boardScreen) els.boardScreen.inert = true;
+      if (els.resumeBtn) els.resumeBtn.focus();
+    }
+    function closePauseMenu(focusBoard = true) {
+      if (!paused) return;
+      paused = false;
+      if (els.pauseMenu) {
+        els.pauseMenu.classList.add("hidden");
+        els.pauseMenu.setAttribute("aria-hidden", "true");
+      }
+      if (els.boardScreen) els.boardScreen.inert = false;
+      if (focusBoard && els.board) els.board.focus();
+    }
+    function toggleFullscreen() {
+      try {
+        if (doc.fullscreenElement) {
+          const r = doc.exitFullscreen?.();
+          if (r && typeof r.catch === "function") r.catch(() => {
+          });
+        } else {
+          const r = doc.documentElement?.requestFullscreen?.();
+          if (r && typeof r.catch === "function") r.catch(() => {
+          });
+        }
+      } catch {
+      }
+    }
+    function trapMenuKey(event) {
+      if (event.key !== "Tab" && event.code !== "Tab") return;
+      if (!els.pauseMenu) return;
+      const focusables = Array.from(els.pauseMenu.querySelectorAll(".menu-btn"));
+      if (focusables.length === 0) return;
+      event.preventDefault();
+      const current = doc.activeElement;
+      const idx = focusables.indexOf(current);
+      if (idx === -1) {
+        focusables[0].focus();
+        return;
+      }
+      if (event.shiftKey) {
+        focusables[idx === 0 ? focusables.length - 1 : idx - 1].focus();
+      } else {
+        focusables[idx === focusables.length - 1 ? 0 : idx + 1].focus();
+      }
+    }
+    function onKeyDown(event) {
+      if (event.repeat) return;
+      if (event.code === "KeyF") {
+        toggleFullscreen();
+        return;
+      }
+      if (event.code === "Escape") {
+        if (overlayOpen()) return;
+        if (paused) closePauseMenu();
+        else if (started) openPauseMenu();
+        return;
+      }
+      if (paused) {
+        trapMenuKey(event);
+        return;
+      }
+      if (!started) {
+        if (event.code === "Enter") {
+          event.preventDefault();
+          start();
+        }
+        return;
+      }
+      if (overlayOpen()) {
+        if (event.code === "KeyR") {
+          event.preventDefault();
+          restart();
+        }
+        return;
+      }
+      const dir = MOVE_KEYS[event.code];
+      if (dir) {
+        event.preventDefault();
+        applyMove(dir);
+        return;
+      }
+      if (event.code === "KeyZ") {
+        event.preventDefault();
+        applyUndo();
+        return;
+      }
+      if (event.code === "KeyR") {
+        event.preventDefault();
+        restart();
+        return;
+      }
+      if (event.code === "Space") {
+        event.preventDefault();
+        onAutoPlayToggle();
+        return;
+      }
+    }
+    function onWindowBlur() {
+      if (started && !paused && !overlayOpen()) openPauseMenu();
+    }
+    function onResize() {
+      layoutTiles();
+    }
+    function onTouchStart(event) {
+      const t = event.changedTouches?.[0] ?? event.touches?.[0];
+      if (!t) return;
+      touchStart = { x: t.clientX, y: t.clientY };
+    }
+    function onTouchEnd(event) {
+      if (!touchStart) return;
+      const t = event.changedTouches?.[0] ?? event.touches?.[0];
+      if (!t) {
+        touchStart = null;
+        return;
+      }
+      const dx = t.clientX - touchStart.x;
+      const dy = t.clientY - touchStart.y;
+      touchStart = null;
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+      if (absX < SWIPE_THRESHOLD_PX && absY < SWIPE_THRESHOLD_PX) return;
+      const dir = absX >= absY ? dx > 0 ? "right" : "left" : dy > 0 ? "down" : "up";
+      applyMove(dir);
+    }
+    function start() {
+      if (started) return;
+      started = true;
+      if (els.startScreen) {
+        els.startScreen.classList.add("hidden");
+        els.startScreen.setAttribute("aria-hidden", "true");
+      }
+      if (els.boardScreen) {
+        els.boardScreen.classList.remove("hidden");
+        els.boardScreen.setAttribute("aria-hidden", "false");
+      }
+      renderCells();
+      renderFull();
+      if (els.board) els.board.focus();
+      refreshHeader();
+    }
+    refreshHeader();
+    win.addEventListener("keydown", onKeyDown, true);
+    win.addEventListener("blur", onWindowBlur);
+    win.addEventListener("resize", onResize);
+    els.startBtn?.addEventListener("click", start);
+    els.keepGoingBtn?.addEventListener("click", keepPlaying);
+    els.winNewGameBtn?.addEventListener("click", restart);
+    els.goNewGameBtn?.addEventListener("click", restart);
+    els.resumeBtn?.addEventListener("click", () => closePauseMenu());
+    els.pauseRestartBtn?.addEventListener("click", restart);
+    els.board?.addEventListener("touchstart", onTouchStart);
+    els.board?.addEventListener("touchend", onTouchEnd);
     return {
-      engine: `engine ready \u2014 ${MIN_GRID_SIZE}x${MIN_GRID_SIZE}..${MAX_GRID_SIZE}x${MAX_GRID_SIZE} modes (default ${DEFAULT_GRID_SIZE}x${DEFAULT_GRID_SIZE})`,
-      ai: AI_STAGE
+      get game() {
+        return game;
+      },
+      start
     };
   }
+
+  // src/ui/main.ts
   if (typeof document !== "undefined") {
-    const status = document.getElementById("status");
-    if (status) {
-      const { engine, ai } = boot();
-      status.textContent = `pipeline boot \u2014 engine: ${engine} \xB7 ai: ${ai}`;
-    }
+    startShell();
   }
 })();
 
