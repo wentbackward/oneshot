@@ -71,7 +71,7 @@
  *  - Animation speed: the board's `--anim-speed` CSS variable is the saved
  *    animation speed (default 1); all tile transitions/keyframes divide by it.
  */
-import { createGame, slideAndMerge, DEFAULT_GRID_SIZE } from "../engine/index.ts";
+import { createGame, slideAndMerge } from "../engine/index.ts";
 import type { Direction, Game } from "../engine/index.ts";
 import { loadPersistedState, savePersistedState } from "../engine/persistence.ts";
 import { chooseMove, DEPTHS } from "../ai/index.ts";
@@ -87,18 +87,12 @@ import { createSound } from "./sound.ts";
 import type { SoundHandle } from "./sound.ts";
 
 /** The first-run auto-play step interval (ms) — the settings store owns the saved value. */
-export const DEFAULT_AUTO_PLAY_SPEED = 250;
-/** The auto-play interval range (ms per step) — matches the HUD and settings range inputs. */
-export const MIN_AUTO_PLAY_SPEED = 50;
-export const MAX_AUTO_PLAY_SPEED = 1000;
 /** The default search depth — Balanced (`DEPTHS.balanced`); the settings ticket owns deeper control. */
-export const DEFAULT_AI_DEPTH = DEPTHS.balanced;
+const DEFAULT_AI_DEPTH = DEPTHS.balanced;
 /** Minimum dominant-axis swipe distance (CSS px) that moves the board. */
-export const SWIPE_THRESHOLD_PX = 24;
-/** The default grid size — the settings store owns the saved value. */
-export const GRID_SIZE = DEFAULT_GRID_SIZE;
+const SWIPE_THRESHOLD_PX = 24;
 /** Board padding and cell spacing (px) — the CSS custom properties own it. */
-export const GAP_PX = 8;
+const GAP_PX = 8;
 
 /** Movement keys: arrows and WASD move the board. */
 const MOVE_KEYS: Record<string, Direction> = {
