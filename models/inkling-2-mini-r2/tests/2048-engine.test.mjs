@@ -477,5 +477,90 @@ await check("a full board with an orthogonal merge is not game-over", () => {
   assert(game.score === 4, `score should be 4 after the merge, got ${game.score}`);
 });
 
+// ---- resume seam (persistence, issue #220) ------------------------------------
+
+await check("createGame resumes a saved board, score and undo stack (the persistence seam)", () => {
+  const game = createGame({ gridSize: 4, prng: mulberry32(42) });
+  game.move("left");
+  game.move("down");
+  game.move("left");
+  const savedBoard = game.grid;
+  const savedScore = game.score;
+  const savedStack = game.undoStack.map((e) => ({ board: e.board.map((r) => r.slice()), score: e.score }));
+  assert(savedStack.length >= 1, "sanity: the fixture must have moved");
+  const resumed = createGame({ initialBoard: savedBoard, initialScore: savedScore, initialUndoStack: savedStack });
+  eq(resumed.grid, savedBoard, "the resumed board must match");
+  assert(resumed.score === savedScore, `the resumed score must be ${savedScore}, got ${resumed.score}`);
+  assert(resumed.undoDepth === savedStack.length, `the resumed stack must hold ${savedStack.length} entries, got ${resumed.undoDepth}`);
+  const lastEntry = savedStack[savedStack.length - 1];
+  assert(resumed.undo() === true, "undo must restore the pre-move state");
+  eq(resumed.grid, lastEntry.board, "the board after undo must restore the last pre-move entry");
+  assert(resumed.score === lastEntry.score, `the score after undo must restore ${lastEntry.score}`);
+});
+
+await check("a resumed board holding 2048 starts the run won (derived from the board)", () => {
+  const board = grid([
+    [2048, 2, 4, 8],
+    [4, 8, 2, 4],
+    [2, 4, 8, 2],
+    [8, 2, 4, 8],
+  ]);
+  const resumed = createGame({ initialBoard: board, initialScore: 10, initialUndoStack: [] });
+  assert(resumed.won, "a board holding 2048 must start the run won");
+  assert(!resumed.over, "a won full board must not be game-over");
+});
+
+await check("an invalid initialScore throws (negative, non-finite, wrong type)", () => {
+  for (const bad of [-1, NaN, Infinity, "10"]) {
+    let threw = false;
+    try {
+      createGame({ initialBoard: grid([[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]), initialScore: bad });
+    } catch { threw = true; }
+    assert(threw, `initialScore ${String(bad)} must throw`);
+  }
+});
+
+await check("an invalid initialUndoStack throws (non-array, bad entry shape, over the cap)", () => {
+  const board = grid([[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]);
+  const cases = [
+    ["non-array", "no"],
+    ["entry with no board", [{ score: 0 }]],
+    ["entry with wrong-size board", [{ board: grid([[0, 0, 0], [0, 0, 0], [0, 0, 0]]), score: 0 }]],
+    ["entry with negative score", [{ board: board, score: -1 }]],
+    ["over the cap", Array.from({ length: 11 }, () => ({ board: board, score: 0 }))],
+  ];
+  for (const [why, bad] of cases) {
+    let threw = false;
+    try {
+      createGame({ initialBoard: board, initialUndoStack: bad });
+    } catch { threw = true; }
+    assert(threw, `initialUndoStack (${why}) must throw`);
+  }
+});
+
+await check("initialScore/initialUndoStack without initialBoard throw — the resume seam needs the board", () => {
+  // The seam restores the board already seen; without the board it would spawn
+  // 2 fresh tiles on an empty board — a half-restored/half-fresh run.
+  let threwScore = false;
+  try { createGame({ initialScore: 10 }); } catch { threwScore = true; }
+  assert(threwScore, "initialScore without initialBoard must throw");
+  let threwStack = false;
+  try { createGame({ initialUndoStack: [] }); } catch { threwStack = true; }
+  assert(threwStack, "initialUndoStack without initialBoard must throw");
+  let threwBoth = false;
+  try { createGame({ initialScore: 10, initialUndoStack: [] }); } catch { threwBoth = true; }
+  assert(threwBoth, "initialScore + initialUndoStack without initialBoard must throw");
+});
+
+await check("the resume seam still restores a crafted board with a valid score and stack", () => {
+  // Companion to the throwing contract: the valid path is unaffected.
+  const board = grid([[2, 4, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]);
+  const stack = [{ board: grid([[2, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]), score: 0 }];
+  const resumed = createGame({ initialBoard: board, initialScore: 20, initialUndoStack: stack });
+  eq(resumed.grid, board, "the resumed board must match the saved one");
+  assert(resumed.score === 20, `the resumed score must be 20, got ${resumed.score}`);
+  assert(resumed.undoDepth === 1, `the resumed stack must hold 1 entry, got ${resumed.undoDepth}`);
+});
+
 console.log(failed ? `\n${failed} check(s) failed` : "\nall checks passed");
 process.exit(failed ? 1 : 0);

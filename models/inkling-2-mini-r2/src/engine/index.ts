@@ -6,7 +6,8 @@
  * Erasable-only TypeScript: no enums, namespaces, or parameter properties.
  *
  * Contract (documented in docs/DECISIONS.md):
- *  - `createGame({ gridSize, prng, initialBoard })` — `gridSize` defaults to
+ *  - `createGame({ gridSize, prng, initialBoard, initialScore, initialUndoStack })`
+ *    — `gridSize` defaults to
  *    4 (3, 4 and 5 are honoured; anything else throws). `prng` defaults to
  *    Math.random; tests inject a seeded PRNG (e.g. mulberry32). `initialBoard`
  *    is an optional fully-crafted starting board: when given, no 2-tile
@@ -14,6 +15,14 @@
  *    `gridSize` must match it). The 2-tile initial spawn otherwise happens
  *    at init for the default path — two tiles, cell first (draw 1), value
  *    second (draw 2: < 0.9 → 2, else 4), each drawn from `prng`.
+ *    `initialScore` (a finite >= 0 number) and `initialUndoStack` (the
+ *    pre-move {board, score} entries, max 10, oldest first, each entry
+ *    validated against the size) are the resume seam the persistence
+ *    ticket drives: they restore a saved run exactly (the board already
+ *    seen, the score accumulated and the undo history). Both require
+ *    `initialBoard` — without it the spawn would produce a half-restored/
+ *    half-fresh run — and both are validated and throw on anything else,
+ *    exactly like `initialBoard`.
  *  - `move(direction)`: slide+merge along the direction (each row/column
  *    independently; an identical adjacent pair is consumed at most once per
  *    move; no tile produced by the move re-merges in that same move). A move
@@ -38,6 +47,15 @@
 
 export type Direction = "up" | "down" | "left" | "right";
 
+/**
+ * One undo entry: the pre-move {board, score} the move consumed.
+ * Boards are always deep copies — no caller can mutate engine state.
+ */
+export interface UndoEntry {
+  board: number[][];
+  score: number;
+}
+
 export const MIN_GRID_SIZE = 3;
 export const MAX_GRID_SIZE = 5;
 export const DEFAULT_GRID_SIZE = 4;
@@ -50,6 +68,8 @@ export interface GameOptions {
   gridSize?: number;
   prng?: () => number;
   initialBoard?: number[][];
+  initialScore?: number;
+  initialUndoStack?: UndoEntry[];
 }
 
 export interface MoveResult {
@@ -64,6 +84,7 @@ export interface Game {
   readonly over: boolean;
   readonly winDismissed: boolean;
   readonly undoDepth: number;
+  readonly undoStack: UndoEntry[];
   move: (direction: Direction) => MoveResult;
   undo: () => boolean;
   keepPlaying: () => void;
@@ -201,6 +222,43 @@ function validateBoard(board: number[][], size: number, source: string): void {
 }
 
 /**
+ * Validate a resume seam undo-stack argument: must be an array of at most
+ * UNDO_LIMIT entries, each an object with a fully-shaped board (size x size,
+ * finite numbers >= 0) and a finite score >= 0. Throws with the source named.
+ */
+function validateUndoStack(stack: UndoEntry[], size: number, source: string): void {
+  if (!Array.isArray(stack)) {
+    throw new Error(`createGame: ${source} must be an array of ${size}x${size}-board entries, got ${typeof stack}`);
+  }
+  if (stack.length > UNDO_LIMIT) {
+    throw new Error(`createGame: ${source} must hold at most ${UNDO_LIMIT} entries, got ${stack.length}`);
+  }
+  for (let i = 0; i < stack.length; i += 1) {
+    const entry = stack[i];
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new Error(`createGame: ${source} entry ${i} must be an object, got ${typeof entry}`);
+    }
+    if (!Array.isArray(entry.board) || entry.board.length !== size) {
+      throw new Error(`createGame: ${source} entry ${i} board must be an array of ${size} rows, got ${Array.isArray(entry.board) ? entry.board.length : typeof entry.board}`);
+    }
+    for (let r = 0; r < size; r += 1) {
+      const row = entry.board[r];
+      if (!Array.isArray(row) || row.length !== size) {
+        throw new Error(`createGame: ${source} entry ${i} row ${r} must have length ${size}, got ${Array.isArray(row) ? row.length : typeof row}`);
+      }
+      for (const v of row) {
+        if (typeof v !== "number" || !Number.isFinite(v) || v < 0) {
+          throw new Error(`createGame: ${source} entry ${i} cells must be finite numbers >= 0, got ${v}`);
+        }
+      }
+    }
+    if (typeof entry.score !== "number" || !Number.isFinite(entry.score) || entry.score < 0) {
+      throw new Error(`createGame: ${source} entry ${i} score must be a finite number >= 0, got ${entry.score}`);
+    }
+  }
+}
+
+/**
  * Create a game.
  *
  * - `gridSize` (default 4): the 3x3/4x4/5x5 modes. Throws on anything else.
@@ -209,6 +267,16 @@ function validateBoard(board: number[][], size: number, source: string): void {
  * - `initialBoard` (optional): a fully-crafted starting board. When given,
  *   it defines the size (and must match an explicit `gridSize`); no 2-tile
  *   initial spawn happens. Cells must be finite numbers >= 0.
+ * - `initialScore` (optional): the score accumulated so far (finite >= 0).
+ *   Defaults to 0. Requires `initialBoard` — the resume seam restores the
+ *   board already seen (a fresh 2-tile spawn on an empty board would be a
+ *   half-restored run) — and together with `initialUndoStack` restores a
+ *   saved run exactly. Throws on anything else.
+ * - `initialUndoStack` (optional): the pre-move {board, score} entries,
+ *   oldest first, at most UNDO_LIMIT entries; each board must be fully
+ *   shaped (size x size, finite numbers >= 0) and each score finite >= 0.
+ *   Also requires `initialBoard` (same reason). Undo entries hold the
+ *   pre-move {board, score} before the move is applied.
  *
  * Undo entries hold the pre-move {board, score} before the move is applied.
  */
@@ -222,6 +290,19 @@ export function createGame(options: GameOptions = {}): Game {
     throw new Error(`createGame: gridSize ${options.gridSize} does not match initialBoard (${size}x${size})`);
   }
   if (initialBoard) validateBoard(initialBoard, size, "initialBoard");
+  const initialScore = options.initialScore;
+  const initialUndoStack = options.initialUndoStack;
+  // The resume seam restores a saved run exactly — the board that was saved,
+  // the score accumulated and the undo history. Given without the board, the
+  // engine would spawn 2 fresh tiles on an empty board and produce a
+  // half-restored/half-fresh run, so both options require initialBoard.
+  if ((initialScore !== undefined || initialUndoStack !== undefined) && !initialBoard) {
+    throw new Error("createGame: initialScore/initialUndoStack require initialBoard — the resume seam restores the board already seen; without it a saved run would be half-restored (score and stack over a freshly spawned board)");
+  }
+  if (initialScore !== undefined && (typeof initialScore !== "number" || !Number.isFinite(initialScore) || initialScore < 0)) {
+    throw new Error(`createGame: initialScore must be a finite number >= 0, got ${initialScore}`);
+  }
+  if (initialUndoStack !== undefined) validateUndoStack(initialUndoStack, size, "initialUndoStack");
 
   const prng = options.prng ?? Math.random;
 
@@ -243,13 +324,17 @@ export function createGame(options: GameOptions = {}): Game {
     for (let tile = 0; tile < INITIAL_TILE_COUNT; tile += 1) placeTile(grid);
   }
 
-  let score = 0;
+  let score = initialScore ?? 0;
   // `won` is sticky (a reached 2048 never un-wins); it is also derived from the
-  // board at init so a crafted/resumed board holding 2048 starts the run won.
+  // board at init, so a crafted/resumed board holding 2048 starts the run won.
+  // A won run that has since been undone — the board no longer holds a 2048 —
+  // resumes won: false (the sticky flag is not persisted; see DECISIONS.md).
   let won = boardHasWinTile(grid);
   let winDismissed = false;
   let over = isFull(grid) && !hasOrthogonalMerge(grid) && !won;
-  const undoStack: { board: number[][]; score: number }[] = [];
+  const undoStack: { board: number[][]; score: number }[] = initialUndoStack
+    ? initialUndoStack.map((entry) => ({ board: cloneGrid(entry.board), score: entry.score }))
+    : [];
 
   function recomputeOver(): void {
     over = isFull(grid) && !hasOrthogonalMerge(grid) && !won;
@@ -276,6 +361,9 @@ export function createGame(options: GameOptions = {}): Game {
     },
     get undoDepth() {
       return undoStack.length;
+    },
+    get undoStack() {
+      return undoStack.map((entry) => ({ board: cloneGrid(entry.board), score: entry.score }));
     },
     move(direction: Direction): MoveResult {
       const { grid: merged, gained, changed } = slideAndMerge(grid, direction);
