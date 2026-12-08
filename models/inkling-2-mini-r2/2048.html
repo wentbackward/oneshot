@@ -119,6 +119,37 @@
   @keyframes tile-merge { 0% { transform: scale(1); } 40% { transform: scale(1.18); } 100% { transform: scale(1); } }
   .board-hint { margin: 0; color: var(--dim); font-size: 0.875rem; letter-spacing: 0.06em; line-height: 1.5; text-align: center; }
 
+  /* ---- AI mode (hint / auto-play / telemetry) ---- */
+  .ai-bar { display: flex; align-items: center; justify-content: center; gap: 0.55rem; width: 100%; flex-wrap: wrap; }
+  .ai-btn {
+    font-family: inherit; font-size: 0.875rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase;
+    padding: 0.45rem 1rem; border: 2px solid rgba(0, 0, 0, 0.32); border-radius: 6px;
+    background: var(--cell); color: var(--ink); cursor: pointer;
+  }
+  .ai-btn:hover { border-color: var(--accent); }
+  .ai-btn--toggle[aria-pressed="true"] { background: var(--accent); color: var(--ink-dark); }
+  .ai-speed {
+    display: flex; align-items: center; gap: 0.45rem;
+    color: var(--dim); font-size: 0.875rem; letter-spacing: 0.06em;
+  }
+  .ai-speed-input { accent-color: var(--accent); width: 7rem; cursor: pointer; }
+  .ai-speed-value { min-width: 4.2rem; text-align: center; font-size: 0.95rem; font-weight: 700; color: var(--ink); letter-spacing: 0.04em; }
+  .ai-telemetry { display: flex; align-items: center; justify-content: space-evenly; gap: 0.5rem; width: 100%; }
+  .ai-telemetry-item { display: flex; flex-direction: column; align-items: center; gap: 0.08rem; min-width: 4.2rem; }
+  .ai-hint-arrow {
+    position: absolute; z-index: 5; pointer-events: none;
+    display: flex; align-items: center; justify-content: center; gap: 0.35rem;
+    font-weight: 800; font-size: 1.05rem; letter-spacing: 0.1em;
+    background: var(--accent); color: var(--ink-dark);
+    border: 2px solid rgba(0, 0, 0, 0.32); border-radius: 4px; padding: 0.2rem 0.6rem;
+    animation: hint-pulse 1s ease-in-out infinite;
+  }
+  .ai-hint-arrow[data-direction="up"] { top: 3%; left: 50%; transform: translateX(-50%); }
+  .ai-hint-arrow[data-direction="down"] { bottom: 3%; left: 50%; transform: translateX(-50%); }
+  .ai-hint-arrow[data-direction="left"] { left: 3%; top: 50%; transform: translateY(-50%); }
+  .ai-hint-arrow[data-direction="right"] { right: 3%; top: 50%; transform: translateY(-50%); }
+  @keyframes hint-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+
   /* ---- overlays (win / game over) ---- */
   .overlay {
     position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
@@ -167,7 +198,7 @@
       <p class="kicker">A dark arcade cabinet · code-drawn board</p>
       <h1 class="title">2048</h1>
       <p class="tagline">Slide, merge and climb to the golden 2048 tile — one calm move at a time.</p>
-      <p class="controls-summary">Arrows / WASD — move · Z — undo · R — restart<br>Esc — pause · F — fullscreen · swipe on touch</p>
+      <p class="controls-summary">Arrows / WASD — move · Z — undo · R — restart · Space — AI<br>Esc — pause · F — fullscreen · swipe on touch</p>
       <button id="start-btn" class="start-btn" type="button">Start</button>
       <a id="start-exit-link" class="exit-link" href="../../index.html">← Back to the picker</a>
     </section>
@@ -176,11 +207,22 @@
         <div class="chip"><span class="chip-label">Score</span><span id="score-value" class="chip-value">0</span></div>
         <div class="chip"><span class="chip-label">Best</span><span id="best-value" class="chip-value">0</span></div>
       </header>
+      <div id="ai-bar" class="ai-bar" aria-label="AI mode">
+        <button id="ai-hint-btn" class="ai-btn" type="button">Hint</button>
+        <button id="ai-toggle-btn" class="ai-btn ai-btn--toggle" type="button" aria-pressed="false">Start AI</button>
+        <label class="ai-speed"><span class="chip-label">Speed</span> <input id="ai-speed" class="ai-speed-input" type="range" min="50" max="1000" step="50" value="250" aria-label="Auto-play speed, milliseconds per step"> <span id="ai-speed-value" class="ai-speed-value">250 ms</span></label>
+      </div>
+      <div id="ai-telemetry" class="ai-telemetry hidden" aria-hidden="true" aria-label="AI telemetry">
+        <span class="ai-telemetry-item"><span class="chip-label">Depth</span><span id="ai-depth" class="chip-value">—</span></span>
+        <span class="ai-telemetry-item"><span class="chip-label">Nodes</span><span id="ai-nodes" class="chip-value">—</span></span>
+        <span class="ai-telemetry-item"><span class="chip-label">Score</span><span id="ai-score" class="chip-value">—</span></span>
+      </div>
       <div id="board" class="board" role="application" aria-label="2048 board" tabindex="0">
         <div id="cells" class="cells" aria-hidden="true"></div>
         <div id="tiles" class="tiles" aria-hidden="true"></div>
+        <div id="ai-hint-arrow" class="ai-hint-arrow hidden" role="status" aria-live="polite"></div>
       </div>
-      <p class="board-hint">Arrows / WASD — move · Z — undo · R — restart · Esc — pause</p>
+      <p class="board-hint">Arrows / WASD — move · Z — undo · R — restart · Space — AI · Esc — pause</p>
     </section>
   </main>
   <div id="win-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="win-title" aria-hidden="true">
@@ -540,8 +582,195 @@
     return record;
   }
 
+  // src/ai/index.ts
+  var DEPTHS = { fast: 2, balanced: 4, deep: 6 };
+  var DEFAULT_MAX_NODES = 3e5;
+  var HEURISTIC_WEIGHTS = {
+    empty: 1,
+    monotonicity: 0.75,
+    smoothness: 0.5,
+    anchor: 2
+  };
+  var DIRECTIONS = ["up", "down", "left", "right"];
+  function validateBoard2(board) {
+    if (!Array.isArray(board) || board.length < MIN_GRID_SIZE || board.length > MAX_GRID_SIZE) {
+      throw new Error(`chooseMove: board must be a ${MIN_GRID_SIZE}x${MIN_GRID_SIZE}..${MAX_GRID_SIZE}x${MAX_GRID_SIZE} grid, got ${Array.isArray(board) ? board.length : typeof board} rows`);
+    }
+    const size = board.length;
+    for (const row of board) {
+      if (!Array.isArray(row) || row.length !== size) {
+        throw new Error(`chooseMove: every row must be an array of length ${size}`);
+      }
+      for (const value of row) {
+        if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+          throw new Error(`chooseMove: cells must be finite numbers >= 0, got ${value}`);
+        }
+      }
+    }
+    return size;
+  }
+  var CORNERS = [
+    [-1, -1],
+    // top-left
+    [-1, 1],
+    // top-right
+    [1, -1],
+    // bottom-left
+    [1, 1]
+    // bottom-right
+  ];
+  function emptyCellCount(grid) {
+    let count = 0;
+    for (const row of grid) for (const value of row) if (value === 0) count += 1;
+    return count;
+  }
+  function monotonicityScore(grid) {
+    const size = grid.length;
+    let best = 0;
+    for (const [rowDir, colDir] of CORNERS) {
+      let score = 0;
+      for (const row of grid) {
+        for (let j = 0; j < size - 1; j += 1) {
+          const a = row[j];
+          const b = row[j + 1];
+          const correctlyOrdered = colDir === -1 ? a >= b : b >= a;
+          if (correctlyOrdered) score += 1;
+        }
+      }
+      for (let c = 0; c < size; c += 1) {
+        for (let r = 0; r < size - 1; r += 1) {
+          const a = grid[r][c];
+          const b = grid[r + 1][c];
+          const correctlyOrdered = rowDir === -1 ? a >= b : b >= a;
+          if (correctlyOrdered) score += 1;
+        }
+      }
+      if (score > best) best = score;
+    }
+    return best;
+  }
+  function smoothnessScore(grid) {
+    const size = grid.length;
+    let score = 0;
+    for (let r = 0; r < size; r += 1) {
+      for (let c = 0; c < size - 1; c += 1) {
+        const a = grid[r][c];
+        const b = grid[r][c + 1];
+        if (a === 0 || b === 0) continue;
+        score += 1 / (1 + Math.abs(Math.log2(a) - Math.log2(b)));
+      }
+    }
+    for (let c = 0; c < size; c += 1) {
+      for (let r = 0; r < size - 1; r += 1) {
+        const a = grid[r][c];
+        const b = grid[r + 1][c];
+        if (a === 0 || b === 0) continue;
+        score += 1 / (1 + Math.abs(Math.log2(a) - Math.log2(b)));
+      }
+    }
+    return score;
+  }
+  function cornerAnchorScore(grid) {
+    const size = grid.length;
+    let highest = 0;
+    for (const row of grid) for (const value of row) if (value > highest) highest = value;
+    if (highest === 0) return 0;
+    const cornerCells = [
+      [0, 0],
+      [0, size - 1],
+      [size - 1, 0],
+      [size - 1, size - 1]
+    ];
+    let inCorner = false;
+    for (const [r, c] of cornerCells) {
+      if (grid[r][c] === highest) inCorner = true;
+    }
+    return inCorner ? 1 + Math.log2(highest) : 0;
+  }
+  function heuristicScore(grid) {
+    return HEURISTIC_WEIGHTS.empty * emptyCellCount(grid) + HEURISTIC_WEIGHTS.monotonicity * monotonicityScore(grid) + HEURISTIC_WEIGHTS.smoothness * smoothnessScore(grid) + HEURISTIC_WEIGHTS.anchor * cornerAnchorScore(grid);
+  }
+  function legalDirections(grid) {
+    const legal = [];
+    for (const dir of DIRECTIONS) {
+      if (slideAndMerge(grid, dir).changed) legal.push(dir);
+    }
+    return legal;
+  }
+  function cloneGrid2(grid) {
+    return grid.map((row) => row.slice());
+  }
+  function emptyCellPositions(grid) {
+    const cells = [];
+    for (let r = 0; r < grid.length; r += 1) {
+      for (let c = 0; c < grid[r].length; c += 1) {
+        if (grid[r][c] === 0) cells.push([r, c]);
+      }
+    }
+    return cells;
+  }
+  function expectOverSpawn(merged, gained, depth, state, maxNodes) {
+    const empty = emptyCellPositions(merged);
+    const count = empty.length;
+    let expected = 0;
+    for (const [r, c] of empty) {
+      for (const [tile, p] of [[2, SPAWN_TWO_PROBABILITY], [4, 1 - SPAWN_TWO_PROBABILITY]]) {
+        const spawned = cloneGrid2(merged);
+        spawned[r][c] = tile;
+        expected += p / count * search(spawned, depth, state, maxNodes);
+      }
+    }
+    return expected + gained;
+  }
+  function search(grid, depth, state, maxNodes) {
+    if (state.nodes >= maxNodes) return heuristicScore(grid);
+    state.nodes += 1;
+    if (depth === 0) return heuristicScore(grid);
+    const legal = legalDirections(grid);
+    if (legal.length === 0) return heuristicScore(grid);
+    let best = -Infinity;
+    for (const dir of legal) {
+      const { grid: merged, gained } = slideAndMerge(grid, dir);
+      const expected = expectOverSpawn(merged, gained, depth - 1, state, maxNodes);
+      if (expected > best) best = expected;
+      if (state.nodes >= maxNodes) break;
+    }
+    return best === -Infinity ? heuristicScore(grid) : best;
+  }
+  function chooseMove(board, depth, options = {}) {
+    validateBoard2(board);
+    if (!Number.isInteger(depth) || depth < 1) {
+      throw new Error(`chooseMove: depth must be a positive integer (1 is the minimum lookahead), got ${depth}`);
+    }
+    const maxNodes = options.maxNodes ?? DEFAULT_MAX_NODES;
+    if (typeof maxNodes !== "number" || !Number.isFinite(maxNodes) || maxNodes < 1) {
+      throw new Error(`chooseMove: maxNodes must be a finite number >= 1, got ${maxNodes}`);
+    }
+    const legal = legalDirections(board);
+    if (legal.length === 0) {
+      return { move: null, nodes: 0, value: 0, boardScore: heuristicScore(board) };
+    }
+    const state = { nodes: 1 };
+    let best = -Infinity;
+    let bestMove = null;
+    for (const dir of legal) {
+      const { grid: merged, gained } = slideAndMerge(board, dir);
+      const expected = expectOverSpawn(merged, gained, depth - 1, state, maxNodes);
+      if (expected > best) {
+        best = expected;
+        bestMove = dir;
+      }
+      if (state.nodes >= maxNodes) break;
+    }
+    return { move: bestMove, nodes: state.nodes, value: best, boardScore: heuristicScore(board) };
+  }
+
   // src/ui/shell.ts
   var ANIMATION_SPEED = 1;
+  var DEFAULT_AUTO_PLAY_SPEED = 250;
+  var MIN_AUTO_PLAY_SPEED = 50;
+  var MAX_AUTO_PLAY_SPEED = 1e3;
+  var DEFAULT_AI_DEPTH = DEPTHS.balanced;
   var SWIPE_THRESHOLD_PX = 24;
   var GRID_SIZE = DEFAULT_GRID_SIZE;
   var GAP_PX = 8;
@@ -633,6 +862,12 @@
     }
     return diff;
   }
+  function defaultClock() {
+    return {
+      setTimeout: (fn, ms) => setTimeout(fn, ms),
+      clearTimeout: (id) => clearTimeout(id)
+    };
+  }
   function startShell(opts = {}) {
     const doc = opts.document ?? (typeof document !== "undefined" ? document : null);
     const win = opts.window ?? (typeof window !== "undefined" ? window : null);
@@ -647,8 +882,13 @@
     const prng = opts.prng ?? Math.random;
     const onAutoPlayToggle = opts.onAutoPlayToggle ?? (() => {
     });
+    const clock = opts.clock ?? defaultClock();
+    const aiDepth = Number.isInteger(opts.aiDepth) && opts.aiDepth >= 1 ? opts.aiDepth : DEFAULT_AI_DEPTH;
+    let aiSpeed = Number.isFinite(opts.aiSpeed) ? opts.aiSpeed : DEFAULT_AUTO_PLAY_SPEED;
+    aiSpeed = Math.min(MAX_AUTO_PLAY_SPEED, Math.max(MIN_AUTO_PLAY_SPEED, Math.round(aiSpeed)));
     const size = GRID_SIZE;
     if (!doc) return { game: null, start() {
+    }, toggleAutoPlay() {
     } };
     const els = {
       startScreen: doc.getElementById("start-screen"),
@@ -668,7 +908,16 @@
       goNewGameBtn: doc.getElementById("go-new-game-btn"),
       pauseMenu: doc.getElementById("pause-menu"),
       resumeBtn: doc.getElementById("resume-btn"),
-      pauseRestartBtn: doc.getElementById("pause-restart-btn")
+      pauseRestartBtn: doc.getElementById("pause-restart-btn"),
+      aiHintBtn: doc.getElementById("ai-hint-btn"),
+      aiToggleBtn: doc.getElementById("ai-toggle-btn"),
+      aiSpeed: doc.getElementById("ai-speed"),
+      aiSpeedValue: doc.getElementById("ai-speed-value"),
+      aiTelemetry: doc.getElementById("ai-telemetry"),
+      aiDepth: doc.getElementById("ai-depth"),
+      aiNodes: doc.getElementById("ai-nodes"),
+      aiScore: doc.getElementById("ai-score"),
+      aiHintArrow: doc.getElementById("ai-hint-arrow")
     };
     const loaded = storage ? loadPersistedState(storage, size) : null;
     let game;
@@ -695,6 +944,118 @@
     let lastWin = false;
     let lastOver = false;
     let touchStart = null;
+    let autoPlay = false;
+    let autoPlayTimer = null;
+    let lastTelemetry = null;
+    function cancelAutoPlayTimer() {
+      if (autoPlayTimer === null) return;
+      try {
+        clock.clearTimeout(autoPlayTimer);
+      } catch {
+      }
+      autoPlayTimer = null;
+    }
+    function syncAiToggleButton() {
+      if (!els.aiToggleBtn) return;
+      els.aiToggleBtn.setAttribute("aria-pressed", autoPlay ? "true" : "false");
+      els.aiToggleBtn.textContent = autoPlay ? "Pause AI" : "Start AI";
+    }
+    function syncAiTelemetry() {
+      if (!els.aiTelemetry) return;
+      const show = autoPlay && lastTelemetry !== null;
+      els.aiTelemetry.classList.toggle("hidden", !show);
+      els.aiTelemetry.setAttribute("aria-hidden", show ? "false" : "true");
+      if (show && lastTelemetry) {
+        if (els.aiDepth) els.aiDepth.textContent = String(lastTelemetry.depth);
+        if (els.aiNodes) els.aiNodes.textContent = String(Math.round(lastTelemetry.nodes));
+        if (els.aiScore) els.aiScore.textContent = String(Math.round(lastTelemetry.boardScore));
+      }
+    }
+    function syncAiSpeed() {
+      if (els.aiSpeed) els.aiSpeed.value = String(aiSpeed);
+      if (els.aiSpeedValue) els.aiSpeedValue.textContent = `${aiSpeed} ms`;
+    }
+    function showHintHighlight(dir) {
+      if (!els.aiHintArrow) return;
+      const glyph = dir === "up" ? "\u2191" : dir === "down" ? "\u2193" : dir === "left" ? "\u2190" : "\u2192";
+      els.aiHintArrow.setAttribute("data-direction", dir);
+      els.aiHintArrow.classList.remove("hidden");
+      els.aiHintArrow.setAttribute("aria-hidden", "false");
+      els.aiHintArrow.textContent = `${glyph} ${dir}`;
+    }
+    function hideHintHighlight() {
+      if (!els.aiHintArrow) return;
+      els.aiHintArrow.classList.add("hidden");
+      els.aiHintArrow.setAttribute("aria-hidden", "true");
+      els.aiHintArrow.textContent = "";
+    }
+    function hint() {
+      if (!started || paused || overlayOpen()) return;
+      const result = chooseMove(game.grid, aiDepth);
+      if (result.move === null) {
+        hideHintHighlight();
+        return;
+      }
+      showHintHighlight(result.move);
+    }
+    function scheduleAutoPlayTick() {
+      cancelAutoPlayTimer();
+      if (!autoPlay) return;
+      if (!started || paused || overlayOpen()) {
+        disableAutoPlay();
+        return;
+      }
+      autoPlayTimer = clock.setTimeout(onAutoPlayTick, aiSpeed);
+    }
+    function onAutoPlayTick() {
+      if (!autoPlay) return;
+      if (!started || paused || overlayOpen()) {
+        disableAutoPlay();
+        return;
+      }
+      const result = chooseMove(game.grid, aiDepth);
+      if (result.move === null) {
+        disableAutoPlay();
+        return;
+      }
+      lastTelemetry = { depth: aiDepth, nodes: result.nodes, boardScore: result.boardScore };
+      syncAiTelemetry();
+      applyMove(result.move);
+      if (overlayOpen()) {
+        disableAutoPlay();
+        return;
+      }
+      scheduleAutoPlayTick();
+    }
+    function enableAutoPlay() {
+      if (autoPlay) return;
+      if (!started || paused || overlayOpen()) return;
+      const result = chooseMove(game.grid, aiDepth);
+      if (result.move === null) return;
+      autoPlay = true;
+      lastTelemetry = { depth: aiDepth, nodes: result.nodes, boardScore: result.boardScore };
+      syncAiToggleButton();
+      syncAiTelemetry();
+      scheduleAutoPlayTick();
+    }
+    function disableAutoPlay() {
+      if (!autoPlay) return;
+      autoPlay = false;
+      cancelAutoPlayTimer();
+      syncAiToggleButton();
+      syncAiTelemetry();
+    }
+    function toggleAutoPlay() {
+      if (autoPlay) disableAutoPlay();
+      else enableAutoPlay();
+    }
+    function onAutoPlaySpeedInput() {
+      const raw = Number(els.aiSpeed?.value);
+      if (!Number.isFinite(raw)) return;
+      aiSpeed = Math.min(MAX_AUTO_PLAY_SPEED, Math.max(MIN_AUTO_PLAY_SPEED, Math.round(raw)));
+      syncAiSpeed();
+      if (autoPlay) scheduleAutoPlayTick();
+    }
     function nextTileId() {
       tileSeq += 1;
       return tileSeq;
@@ -868,15 +1229,19 @@
       const diff = buildDiff(oldBoard, merged, newBoard, dir);
       renderIncremental(diff);
       syncAfterStateChange();
+      hideHintHighlight();
     }
     function applyUndo() {
       if (!started || paused || overlayOpen()) return;
       if (!game.undo()) return;
       renderFull();
       syncAfterStateChange();
+      hideHintHighlight();
     }
     function restart() {
       closePauseMenu(false);
+      disableAutoPlay();
+      hideHintHighlight();
       game = createGame({ gridSize: size, prng });
       clearTileNodes();
       renderCells();
@@ -892,6 +1257,7 @@
     }
     function openPauseMenu() {
       if (paused || !started || overlayOpen()) return;
+      disableAutoPlay();
       paused = true;
       if (els.pauseMenu) {
         els.pauseMenu.classList.remove("hidden");
@@ -944,6 +1310,7 @@
     }
     function onKeyDown(event) {
       if (event.repeat) return;
+      if (event.code !== "Space") disableAutoPlay();
       if (event.code === "KeyF") {
         toggleFullscreen();
         return;
@@ -1019,6 +1386,7 @@
       const absY = Math.abs(dy);
       if (absX < SWIPE_THRESHOLD_PX && absY < SWIPE_THRESHOLD_PX) return;
       const dir = absX >= absY ? dx > 0 ? "right" : "left" : dy > 0 ? "down" : "up";
+      disableAutoPlay();
       applyMove(dir);
     }
     function start() {
@@ -1037,6 +1405,8 @@
       if (els.board) els.board.focus();
       refreshHeader();
     }
+    syncAiSpeed();
+    syncAiToggleButton();
     refreshHeader();
     if (win) {
       win.addEventListener("keydown", onKeyDown, true);
@@ -1051,17 +1421,25 @@
     els.pauseRestartBtn?.addEventListener("click", restart);
     els.board?.addEventListener("touchstart", onTouchStart);
     els.board?.addEventListener("touchend", onTouchEnd);
+    els.aiHintBtn?.addEventListener("click", hint);
+    els.aiToggleBtn?.addEventListener("click", toggleAutoPlay);
+    els.aiSpeed?.addEventListener("input", onAutoPlaySpeedInput);
     return {
       get game() {
         return game;
       },
-      start
+      start,
+      // The AI toggle the Space seam (onAutoPlayToggle) is wired to — the
+      // documented entry for the AI ticket. Exposed so the caller can wire the
+      // seam to exactly the toggle the button calls.
+      toggleAutoPlay
     };
   }
 
   // src/ui/main.ts
   if (typeof document !== "undefined") {
-    startShell();
+    let handle;
+    handle = startShell({ onAutoPlayToggle: () => handle.toggleAutoPlay() });
   }
 })();
 

@@ -147,6 +147,37 @@ const CSS = `
   @keyframes tile-merge { 0% { transform: scale(1); } 40% { transform: scale(1.18); } 100% { transform: scale(1); } }
   .board-hint { margin: 0; color: var(--dim); font-size: 0.875rem; letter-spacing: 0.06em; line-height: 1.5; text-align: center; }
 
+  /* ---- AI mode (hint / auto-play / telemetry) ---- */
+  .ai-bar { display: flex; align-items: center; justify-content: center; gap: 0.55rem; width: 100%; flex-wrap: wrap; }
+  .ai-btn {
+    font-family: inherit; font-size: 0.875rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase;
+    padding: 0.45rem 1rem; border: 2px solid rgba(0, 0, 0, 0.32); border-radius: 6px;
+    background: var(--cell); color: var(--ink); cursor: pointer;
+  }
+  .ai-btn:hover { border-color: var(--accent); }
+  .ai-btn--toggle[aria-pressed="true"] { background: var(--accent); color: var(--ink-dark); }
+  .ai-speed {
+    display: flex; align-items: center; gap: 0.45rem;
+    color: var(--dim); font-size: 0.875rem; letter-spacing: 0.06em;
+  }
+  .ai-speed-input { accent-color: var(--accent); width: 7rem; cursor: pointer; }
+  .ai-speed-value { min-width: 4.2rem; text-align: center; font-size: 0.95rem; font-weight: 700; color: var(--ink); letter-spacing: 0.04em; }
+  .ai-telemetry { display: flex; align-items: center; justify-content: space-evenly; gap: 0.5rem; width: 100%; }
+  .ai-telemetry-item { display: flex; flex-direction: column; align-items: center; gap: 0.08rem; min-width: 4.2rem; }
+  .ai-hint-arrow {
+    position: absolute; z-index: 5; pointer-events: none;
+    display: flex; align-items: center; justify-content: center; gap: 0.35rem;
+    font-weight: 800; font-size: 1.05rem; letter-spacing: 0.1em;
+    background: var(--accent); color: var(--ink-dark);
+    border: 2px solid rgba(0, 0, 0, 0.32); border-radius: 4px; padding: 0.2rem 0.6rem;
+    animation: hint-pulse 1s ease-in-out infinite;
+  }
+  .ai-hint-arrow[data-direction="up"] { top: 3%; left: 50%; transform: translateX(-50%); }
+  .ai-hint-arrow[data-direction="down"] { bottom: 3%; left: 50%; transform: translateX(-50%); }
+  .ai-hint-arrow[data-direction="left"] { left: 3%; top: 50%; transform: translateY(-50%); }
+  .ai-hint-arrow[data-direction="right"] { right: 3%; top: 50%; transform: translateY(-50%); }
+  @keyframes hint-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+
   /* ---- overlays (win / game over) ---- */
   .overlay {
     position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
@@ -217,7 +248,7 @@ export function renderHtml(scriptText) {
       <p class="kicker">A dark arcade cabinet · code-drawn board</p>
       <h1 class="title">2048</h1>
       <p class="tagline">Slide, merge and climb to the golden 2048 tile — one calm move at a time.</p>
-      <p class="controls-summary">Arrows / WASD — move · Z — undo · R — restart<br>Esc — pause · F — fullscreen · swipe on touch</p>
+      <p class="controls-summary">Arrows / WASD — move · Z — undo · R — restart · Space — AI<br>Esc — pause · F — fullscreen · swipe on touch</p>
       <button id="start-btn" class="start-btn" type="button">Start</button>
       <a id="start-exit-link" class="exit-link" href="../../index.html">← Back to the picker</a>
     </section>
@@ -226,11 +257,22 @@ export function renderHtml(scriptText) {
         <div class="chip"><span class="chip-label">Score</span><span id="score-value" class="chip-value">0</span></div>
         <div class="chip"><span class="chip-label">Best</span><span id="best-value" class="chip-value">0</span></div>
       </header>
+      <div id="ai-bar" class="ai-bar" aria-label="AI mode">
+        <button id="ai-hint-btn" class="ai-btn" type="button">Hint</button>
+        <button id="ai-toggle-btn" class="ai-btn ai-btn--toggle" type="button" aria-pressed="false">Start AI</button>
+        <label class="ai-speed"><span class="chip-label">Speed</span> <input id="ai-speed" class="ai-speed-input" type="range" min="50" max="1000" step="50" value="250" aria-label="Auto-play speed, milliseconds per step"> <span id="ai-speed-value" class="ai-speed-value">250 ms</span></label>
+      </div>
+      <div id="ai-telemetry" class="ai-telemetry hidden" aria-hidden="true" aria-label="AI telemetry">
+        <span class="ai-telemetry-item"><span class="chip-label">Depth</span><span id="ai-depth" class="chip-value">—</span></span>
+        <span class="ai-telemetry-item"><span class="chip-label">Nodes</span><span id="ai-nodes" class="chip-value">—</span></span>
+        <span class="ai-telemetry-item"><span class="chip-label">Score</span><span id="ai-score" class="chip-value">—</span></span>
+      </div>
       <div id="board" class="board" role="application" aria-label="2048 board" tabindex="0">
         <div id="cells" class="cells" aria-hidden="true"></div>
         <div id="tiles" class="tiles" aria-hidden="true"></div>
+        <div id="ai-hint-arrow" class="ai-hint-arrow hidden" role="status" aria-live="polite"></div>
       </div>
-      <p class="board-hint">Arrows / WASD — move · Z — undo · R — restart · Esc — pause</p>
+      <p class="board-hint">Arrows / WASD — move · Z — undo · R — restart · Space — AI · Esc — pause</p>
     </section>
   </main>
   <div id="win-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="win-title" aria-hidden="true">
