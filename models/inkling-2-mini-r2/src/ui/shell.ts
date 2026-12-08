@@ -334,7 +334,7 @@ export function startShell(opts: {
     if (show && lastTelemetry) {
       if (els.aiDepth) els.aiDepth.textContent = String(lastTelemetry.depth);
       if (els.aiNodes) els.aiNodes.textContent = String(Math.round(lastTelemetry.nodes));
-      if (els.aiScore) els.aiScore.textContent = String(lastTelemetry.boardScore);
+      if (els.aiScore) els.aiScore.textContent = String(Math.round(lastTelemetry.boardScore));
     }
   }
 
