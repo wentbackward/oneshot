@@ -725,5 +725,16 @@ await check("blocked storage (throwing localStorage getter) falls back to a fres
   }
 });
 
+await check("a fake document with no window boots without throwing (window-driven wiring is skipped)", () => {
+  const doc = new FakeDocument(ALL_IDS);
+  const handle = startShell({ document: doc, prng: mulberry32(42) });
+  assert(handle.game !== null, "the shell must boot without a window");
+  assert(handle.game.grid.length === 4, "a fresh game should be 4x4");
+  handle.start();
+  assert(doc.getElementById("start-screen").classList.contains("hidden"), "start must hide the start screen");
+  assert(!doc.getElementById("board-screen").classList.contains("hidden"), "start must show the board screen");
+  assert(doc.getElementById("tiles").children.length === 2, "start must render the two initial tiles");
+});
+
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
 process.exit(failures ? 1 : 0);
