@@ -16,6 +16,11 @@ export interface DispatchEntry {
 	/** Epoch ms of the transition into the terminal status (finishEntry, the reap, cancel/pause).
 	 * Undefined only for legacy entries written before the field existed. */
 	endedAt?: number;
+	/** The role's terminal-line contract, recorded for a project role (spec 2026-12-09 §1.3);
+	 * absent = the contract the role NAME pins (the five bundled roles, legacy entries). */
+	contract?: "status" | "verdict" | "score";
+	/** True when an `inputs: image` role ran on a model that cannot see (spec §1.7). */
+	textMode?: boolean;
 }
 export type DispatchState = Record<string, DispatchEntry>;
 
@@ -105,6 +110,28 @@ function lockedJson<O, R>(
 			}
 		}
 	}
+}
+
+/**
+ * Exclusive read-modify-write on ANOTHER JSON object file of the state dir (same lock and
+ * atomic-write discipline as the dispatch state). A missing or corrupt file reads as `{}`.
+ */
+export function updateJsonFile<V, R>(stateDir: string, file: string, fn: (obj: Record<string, V>) => R): R {
+	const p = path.join(stateDir, file);
+	const read = (): Record<string, V> => {
+		try {
+			const o: unknown = JSON.parse(readFileSync(p, "utf8"));
+			return typeof o === "object" && o !== null && !Array.isArray(o) ? (o as Record<string, V>) : {};
+		} catch {
+			return {};
+		}
+	};
+	const write = (o: Record<string, V>): void => {
+		const tmp = `${p}.tmp.${process.pid}.${Date.now()}`;
+		writeFileSync(tmp, JSON.stringify(o, null, 2));
+		renameSync(tmp, p);
+	};
+	return lockedJson(stateDir, file, read, write, (o) => ({ result: fn(o), write: true }));
 }
 
 /** Exclusive lock around a read-modify-write on the shared dispatch state. */

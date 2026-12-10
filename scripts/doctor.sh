@@ -305,6 +305,131 @@ if [ -n "$DL_ROOT" ] && command -v gh >/dev/null 2>&1 && gh auth status >/dev/nu
   lc_scan_state closed
 fi
 
+# Roles (spec 2026-12-09 §1): the role set the dispatch tool accepts — the bundled roles
+# plus the project's `.pi/agents` AS COMMITTED ON THE BASE BRANCH — and the `roles` config
+# block. Computed by importing the extension's own modules (one notion of discovery and of
+# the config, shared with the tool). A `roles.<name>` override that names no role is a
+# PROBLEM (a typo silently pins nothing); an `inputs: image` role with no image-capable
+# model in pi's models.json is a note — it will run in text mode. Built-in provider models
+# are not listed in models.json, so that note is advisory.
+if [ -n "$DL_ROOT" ] && [ -f "$DL_CONFIG" ] && command -v node >/dev/null 2>&1; then
+  roles_src=""
+  for cand in "$DL_ROOT/.pi/extensions/multipi-devloop/src" "$scripts_dir/../extension/src"; do
+    if [ -f "$cand/roles.ts" ] && [ -f "$cand/config.ts" ]; then roles_src=$cand; break; fi
+  done
+  if [ -n "$roles_src" ]; then
+    roles_out=$(
+      cd "$DL_ROOT" && ROLES_SRC=$roles_src node --input-type=module -e '
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+const { loadConfig, allStages } = await import(process.env.ROLES_SRC + "/config.ts");
+const { discoverRoles, isPinnedRole } = await import(process.env.ROLES_SRC + "/roles.ts");
+const { resolveVars, placeholders, varFileProblem, isVarName, SPEC_VAR } = await import(process.env.ROLES_SRC + "/vars.ts");
+const cfg = loadConfig(process.cwd());
+if (cfg) {
+  const bundled = [path.join(process.env.ROLES_SRC, "..", "agents"), path.join(process.env.ROLES_SRC, "..", "..", "agents")].find((d) => existsSync(d)) ?? "";
+  const cache = mkdtempSync(path.join(os.tmpdir(), "multipi-doctor-roles-"));
+  let roles = [];
+  try {
+    roles = discoverRoles(bundled, path.join(cfg.root, ".pi", "agents"), { root: cfg.root, branch: cfg.baseBranch, cacheDir: cache });
+  } finally {
+    rmSync(cache, { recursive: true, force: true });
+  }
+  const names = roles.map((r) => r.name);
+  const project = roles.filter((r) => !isPinnedRole(r.name));
+  console.log("ok\troles: " + names.length + " (" + (project.length ? "project: " + project.map((r) => r.name + " [" + r.contract + ", " + r.cwd + (r.inputs ? ", inputs " + r.inputs : "") + "]").join(", ") : "no project roles") + ")");
+  for (const [name, o] of Object.entries(cfg.roles)) {
+    if (!names.includes(name)) console.log("problem\troles." + name + " in the config names no role (known: " + names.join(", ") + ")");
+    else console.log("ok\troles." + name + ": " + [o.model ? "model " + o.model : "", o.thinking ? "thinking " + o.thinking : ""].filter(Boolean).join(", "));
+  }
+  // Stages (spec 2026-12-09 §2): what the parser kept, checked against the roles. The
+  // parser already drops (and warns about) an entry with an invalid name or hook point; the raw
+  // count shows such a drop here.
+  let rawStages = 0;
+  try {
+    const raw = JSON.parse(readFileSync(process.env.MULTIPI_CONFIG || path.join(cfg.root, ".devloop.json"), "utf8")).stages;
+    rawStages = Array.isArray(raw) ? raw.length : 0;
+  } catch { /* unreadable: the config check above already said so */ }
+  if (rawStages > cfg.stages.length) console.log("problem\t" + (rawStages - cfg.stages.length) + " stages entry(ies) are invalid and were dropped (name not [a-z0-9-]+ or repeated, no role, or at not ticket/plan/review)");
+  // The plan loop (spec 2026-12-09 §4): its two built-in stages ride the same checks below.
+  console.log("ok\tplan loop: review " + (cfg.plan.review ? "on" : "off (lint only)") + ", max_rounds " + cfg.plan.maxRounds + ", design direction " + (cfg.plan.designDirection || "not set"));
+  for (const st of allStages(cfg)) {
+    const role = roles.find((r) => r.name === st.role);
+    const label = "stage " + st.name + " (" + st.at + ", role " + st.role + (st.required ? ", required" : ", not required") + ")";
+    if (!role) { console.log("problem\t" + label + ": the role does not exist (known: " + names.join(", ") + ")"); continue; }
+    if (role.contract === "status") { console.log("problem\t" + label + ": the role has contract status; a stage needs verdict or score"); continue; }
+    if (role.contract === "score" && !st.rubric) { console.log("problem\t" + label + ": the role has contract score and the stage has no rubric"); continue; }
+    console.log("ok\t" + label);
+    if (st.prepare && !st.trustedPaths) console.log("note\t" + "stage " + st.name + ": prepare is set without trusted_paths — a script it runs comes from the branch under review");
+  }
+  // Variables (spec 2026-12-09-config-variables): the raw block shows what the parser
+  // dropped; the values are the CURRENT ones (a ticket keeps the values of its stamp).
+  let rawCfg = {};
+  try { rawCfg = JSON.parse(readFileSync(process.env.MULTIPI_CONFIG || path.join(cfg.root, ".devloop.json"), "utf8")); } catch { /* reported above */ }
+  const rawVars = rawCfg.vars && typeof rawCfg.vars === "object" && !Array.isArray(rawCfg.vars) ? rawCfg.vars : {};
+  const now = resolveVars(cfg).values;
+  for (const [name, def] of Object.entries(rawVars)) {
+    if (!isVarName(name)) { console.log("problem\tvars: the name " + JSON.stringify(name) + " is invalid (use [a-z][a-z0-9_]*)"); continue; }
+    if (name === SPEC_VAR) { console.log("problem\tvars." + name + ": the name is reserved for the built-in variable"); continue; }
+    if (!Object.hasOwn(cfg.vars, name)) { console.log("problem\tvars." + name + ": neither a string nor {file: <repo path>}"); continue; }
+    const d = cfg.vars[name];
+    const problem = typeof d === "string" ? null : varFileProblem(cfg.root, d.file);
+    if (problem) console.log("problem\tvars." + name + ": " + problem + " (" + d.file + ")");
+    else if (!Object.hasOwn(now, name)) console.log("problem\tvars." + name + ": the value is not one path segment ([A-Za-z0-9][A-Za-z0-9._-]*), so the variable is unset");
+    else console.log("ok\tvars." + name + " = " + now[name] + (typeof d === "string" ? "" : " (first line of " + d.file + ")"));
+  }
+  const known = new Set([...Object.keys(cfg.vars), SPEC_VAR]);
+  const expanding = [["plan.design_direction", [cfg.plan.designDirection || ""]]];
+  for (const st of cfg.stages) expanding.push(["stages[" + st.name + "].paths", st.paths || []], ["stages[" + st.name + "].trusted_paths", st.trustedPaths || []]);
+  for (const [key, texts] of expanding) {
+    for (const name of new Set(texts.flatMap(placeholders))) {
+      if (!known.has(name)) console.log("problem\t" + key + " names {{" + name + "}}, which is no known variable (known: " + [...known].sort().join(", ") + ")");
+    }
+  }
+  // A placeholder anywhere else is literal text: say so once per key.
+  const literal = [];
+  const walk = (v, key) => {
+    if (typeof v === "string") { if (placeholders(v).length > 0) literal.push(key); }
+    else if (Array.isArray(v)) v.forEach((x, i) => walk(x, key + "[" + i + "]"));
+    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, key ? key + "." + k : k);
+  };
+  walk(rawCfg, "");
+  for (const key of literal) {
+    if (key === "plan.design_direction" || /^stages\[\d+\]\.(paths|trusted_paths)\[\d+\]$/.test(key) || key.startsWith("vars.")) continue;
+    console.log("note\t" + key + " holds a {{name}} placeholder, but this key does not expand variables: the text is literal" + (/\.prepare$/.test(key) ? " (a prepare command reads the MULTIPI_VAR_<NAME> exports)" : ""));
+  }
+  const wantImage = roles.filter((r) => r.inputs === "image");
+  if (wantImage.length > 0) {
+    const file = path.join(process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent"), "models.json");
+    let image = 0;
+    const walk = (v) => {
+      if (Array.isArray(v)) v.forEach(walk);
+      else if (v && typeof v === "object") {
+        if (Array.isArray(v.input) && v.input.includes("image")) image += 1;
+        Object.values(v).forEach(walk);
+      }
+    };
+    try { walk(JSON.parse(readFileSync(file, "utf8"))); } catch { /* no models.json: zero listed */ }
+    if (image === 0) console.log("note\t" + wantImage.map((r) => r.name).join(", ") + " wants images, and models.json lists no model with image input: it will run in text mode unless a built-in provider model can see");
+    else console.log("ok\timage input: " + image + " model(s) in models.json for " + wantImage.map((r) => r.name).join(", "));
+  }
+}' 2>/dev/null
+    ) || roles_out=""
+    if [ -z "$roles_out" ]; then
+      optional "role report unavailable (the extension modules did not load)"
+    else
+      while IFS=$'\t' read -r kind msg; do
+        case $kind in
+          ok) ok "$msg" ;;
+          problem) problem "$msg" ;;
+          note) optional "$msg" ;;
+        esac
+      done <<<"$roles_out"
+    fi
+  fi
+fi
+
 # Extension runtime: the installed extension imports typebox and the pi package at load time;
 # a repo missing either dies inside pi with an inscrutable load error, so doctor catches it here.
 # Resolution is probed with Node's own resolver FROM THE EXTENSION DIRECTORY — the same lookup

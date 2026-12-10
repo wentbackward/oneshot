@@ -45,11 +45,37 @@ and act on them.
 
 `devloop_dispatch {role: "analyst", spec: <spec path>}` — the analyst reads the spec and the
 existing code, and returns an ordered ticket plan (also written to the plan file named in its
-report). Then, for each planned ticket IN PLAN ORDER:
+report).
+
+**The plan loop — raise NO ticket before the plan is APPROVED.** The tool lints the plan
+when the analyst finishes and appends `## Plan loop (decided by the tool)` to the analyst
+report; its `Next:` line is your next call, and `devloop_status` repeats it under `## Plan`.
+Follow it, nothing else:
+
+- lint RED (`plan-invalid`) or a stage asked for changes → re-dispatch the analyst with the
+  SAME `spec` (or `focus`). Its brief already carries the errors and the findings.
+- `devloop_dispatch {stage: "ticket-review"}` → one reviewer per planned ticket, in the
+  background. Poll `devloop_status` until all have reported.
+- `devloop_dispatch {stage: "plan-review"}` → one reviewer for the whole plan.
+- `plan.max_rounds … STOP` → raise nothing. Tell the user what the plan still owes and wait.
+- APPROVED → raise the tickets (below).
+
+While the plan is drafted, the tool refuses every implementer dispatch (`plan-pending`).
+You do not decide that a plan is good enough; the tool does. To abandon a plan, delete its
+plan file (or dispatch the analyst on another spec): the tool drops the record and starts
+fresh. After a restart, `devloop_status` shows where the plan loop stands.
+
+When the plan has a `## Design direction` section, its first ticket is the design
+foundation. Raise it first like any ticket; every visual ticket depends on it.
+
+Once the plan is APPROVED, for each planned ticket IN PLAN ORDER (when the plan's tickets
+end with a `<!-- multipi:vars … -->` line, copy the `multipi:vars` line from the brief into
+every ticket body, unchanged — the loop reads the ticket's variables from it):
 
 1. `gh issue create` with the planned title and a body carrying the plan's `Why`, the acceptance
    criteria as `- [ ]` checkboxes, `Depends on #<numbers>` (resolve titles to the numbers as you
-   create, in order) and a `Size: S|M` line. Keep the body verbatim from the plan — no rewriting.
+   create, in order), the `Size: S|M` line and the `Visual: yes|no` line. Keep the body verbatim
+   from the plan — no rewriting.
 2. Collect the new numbers; `gh issue list` to confirm the board matches the plan.
 3. Comment the plan's **Out of scope** list on the FIRST ticket (scope transparency for humans).
 
@@ -192,6 +218,30 @@ the implementer. Never skip it; never merge on the implementer's self-review.
       the polish converges.
   - Must-fix findings are NEVER subject to the budget: they re-dispatch until APPROVE-clean
     regardless of depth (correctness is not negotiable).
+
+### 4.1 Review stages (after APPROVE, before `dl/approved`)
+
+A project may configure review stages (`.devloop.json` `stages`, `at: "review"`): extra judges —
+a design review of screenshots, an accessibility check — that run per ticket after the code
+review. `devloop_status` lists them under "Stages (in-review tickets)". For each configured
+stage, once the code review is APPROVE:
+
+- `devloop_dispatch {stage: "<name>", ticket: <n>}` — the role comes from the stage; pass no
+  `role`. The tool decides the rest: `skipped` (the branch changes nothing the stage looks at)
+  and `already approved` return at once; otherwise it runs the stage's `prepare` command and
+  the judge in the background, and the report lands like any other.
+- The stored report ends with the tool's own `## Stage result` and a `VERDICT:` line.
+  `CHANGES REQUIRED`: comment the findings on the issue and re-dispatch the implementer — the
+  brief states the stage findings as its mission, and the collect checks of §4 apply (head
+  moved, findings cited). After the fix round dispatch the code-reviewer again, THEN the
+  stages; a stage whose files did not change answers `already approved`.
+- Label `dl/approved` only when every REQUIRED stage reads `approve` or `skipped`. The gate
+  enforces it: `devloop_gate` refuses with `stage-pending` and names the branch and the stages.
+- A stage in `text mode — no vision model` judged without seeing images: say so when you
+  report the ticket.
+- Budget: after `max_rounds` CHANGES rounds a required stage sets `dl/blocked` itself, with the
+  findings in a comment — move on to other work. A non-required stage parks its findings as a
+  comment and the ticket proceeds.
 
 ## 5. Gate the train (batch, never per-branch)
 

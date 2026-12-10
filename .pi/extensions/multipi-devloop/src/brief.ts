@@ -44,6 +44,8 @@ export interface ImplementerBriefInput {
 	reviewNote?: string;
 	/** The stored review report of this ticket when its verdict is outstanding (#172). */
 	outstandingReview?: OutstandingReview;
+	/** Repo path of the design direction file, when it exists on the base (spec 2026-12-09 §4.4). */
+	designDirection?: string;
 }
 
 /** The review-mission state of a stored review report (#172): an outstanding non-APPROVE
@@ -54,6 +56,10 @@ export interface OutstandingReview {
 	verdict: string | null;
 	/** Path of the stored review report — the child must read its findings from here. */
 	path: string;
+	/** Further stored reports with outstanding findings (more than one stage asked for changes). */
+	also?: string[];
+	/** Set when the outstanding findings come from review STAGES (their names), not the code review. */
+	stages?: string[];
 }
 
 /**
@@ -93,7 +99,9 @@ ${i.reviewNote}
 	const verdictLine = rv
 		? rv.verdict === null
 			? `No parsable review verdict found in ${rv.path} — the review of this ticket is OUTSTANDING.`
-			: `Review verdict: ${rv.verdict} — the reviewer's findings are in ${rv.path}.`
+			: rv.stages
+				? `Stage verdict: ${rv.verdict} — the review stage(s) ${rv.stages.join(", ")} asked for changes; the findings are in ${[rv.path, ...(rv.also ?? [])].join(" and ")}.`
+				: `Review verdict: ${rv.verdict} — the reviewer's findings are in ${rv.path}.`
 		: "";
 	const reviewMission = rv && rv.verdict !== "APPROVE"
 		? `
@@ -111,7 +119,7 @@ ${review}${reviewMission}
 ## Grounds you were given (from the orchestrator — authoritative)
 - Worktree: ${i.worktree}   (branch ${i.branch}, based on ${base})
 - Notes file (outside git, do NOT commit): ${i.notes}
-  Line 1: plain title, NO leading "#", e.g. "feat(scope): what changed (#${i.ticket})". Then a blank line,
+${i.designDirection ? `- Design: ${designDirectionLine(i.designDirection)}\n` : ""}  Line 1: plain title, NO leading "#", e.g. "feat(scope): what changed (#${i.ticket})". Then a blank line,
   ## Summary, "Closes #${i.ticket}", ## Decisions (if any), ## Test evidence (exact commands + pass counts).
 - Ports for any server you start: ${i.portRange[0]}..${i.portRange[1]} (the gate's range is yours to never touch)
 - Fast check: ${i.fastCheck}
@@ -339,6 +347,8 @@ export function buildScenarioComment(ticket: number, lines: ScenarioLine[]): str
 
 // ---- analyst --------------------------------------------------------------
 export interface AnalystBriefInput {
+	/** The exact `multipi:vars` line every ticket must carry (config-variables spec §4.2). */
+	stamp?: string;
 	/** Absolute path of the spec to decompose (spec mode). */
 	spec?: string;
 	/** Operator feedback to turn into tickets (steering mode). */
@@ -347,17 +357,67 @@ export interface AnalystBriefInput {
 	planPath: string;
 	/** `owner/name` to pin on every gh call (gh defaults to the PARENT tracker in forks). */
 	repoSlug?: string;
+	/** `plan.design_direction` (a repo path): the plan must decide the look (spec 2026-12-09 §4.4). */
+	designDirection?: string;
+	/** A later round of the plan loop: what the previous plan owes (spec §4.3). */
+	round?: PlanRoundMission;
+}
+
+/** The mission of a re-dispatched analyst: fix the previous plan, keep what was accepted. */
+export interface PlanRoundMission {
+	/** This round's number and the limit (`plan.max_rounds`). */
+	round: number;
+	maxRounds: number;
+	/** The lint errors of the previous plan. */
+	lint: string[];
+	/** Stored review reports with outstanding findings. */
+	reports: string[];
 }
 
 export function assembleAnalystBrief(i: AnalystBriefInput): string {
 	const assignment = i.spec
 		? `Turn the spec at \`${i.spec}\` (relative to ${i.repoRoot}) into a complete implementation ticket plan.`
 		: `Turn the following operator feedback into 1–3 implementation tickets (1 for a bug report, up to 3 if the feedback implies distinct work):\n\n"""\n${i.focus}\n"""`;
+	const coverage = i.spec
+		? `
+## Coverage
+- <EVERY \`##\` and \`###\` heading of the spec, verbatim> → <ticket title>[, <ticket title>…]
+- <a heading no ticket covers> → out of scope: <reason>
+(one line per heading; every ticket must appear in at least one line)
+`
+		: "";
+	const design = i.designDirection
+		? `
+## Design direction
+<The look of the product, decided by YOU now, once: the look in a few lines; the design tokens
+(named colours, type sizes, spacing); what a reference screen must show. Where the spec gives
+guidance or specifics (a palette, a brand, a reference), follow it and cite the spec line; for
+the rest, choose and give a one-line reason. Ask no one.>
+
+Design rules (linted): if ANY ticket is \`Visual: yes\`, the FIRST ticket of the plan is titled
+"Design foundation …" and its acceptance criteria commit (1) this direction text, verbatim, to
+\`${i.designDirection}\`; (2) ONE token file that holds every colour, type size and spacing
+value; (3) a reference page that shows the tokens in use; (4) a project check that fails on a
+literal colour value outside the token file, added to the project's checks. Every other
+\`Visual: yes\` ticket depends on that ticket, directly or through its dependencies.
+`
+		: "";
+	const r = i.round;
+	const roundBlock = r
+		? `
+## Plan round ${r.round}/${r.maxRounds} — the previous plan IS the starting point
+Your previous plan is at \`${i.planPath}\`. It was not accepted. Fix exactly what is listed here
+and write the corrected FULL plan to the same path.
+${r.lint.length > 0 ? `\nLint errors (the machine):\n${r.lint.map((e) => `- ${e}`).join("\n")}\n` : ""}${r.reports.length > 0 ? `\nReview findings — read each report and act on every finding:\n${r.reports.map((p) => `- ${p}`).join("\n")}\n` : ""}
+Keep the text of every OTHER ticket byte-for-byte: an unchanged ticket keeps its acceptance,
+a changed one is reviewed again. Change a ticket only where a finding or a lint error needs it.
+`
+		: "";
 	return `Work at ${i.repoRoot}.
 
 ## Assignment
 ${assignment}
-
+${roundBlock}
 Before planning:
 1. Read the project's AGENTS.md and the material above in full.
 2. Skim the existing code enough to use its real vocabulary (module names, APIs, test layout).
@@ -375,12 +435,18 @@ Acceptance criteria:
 - [ ] <falsifiable: a test or a command proves it>
 Depends on: <earlier ticket title in this plan, or "none">
 Size: S|M   (S = one focused implementer pass)
-
+Visual: yes|no   (yes = the ticket changes what a user sees)
+${i.stamp ? `${i.stamp}\n` : ""}
 After the tickets:
 
 ## Out of scope
 - <spec/feedback item deliberately not ticketed, and why>
-
+${coverage}${design}
+A machine lints this plan before anyone reads it: a ticket with no criterion, no Size or no
+Visual line, a duplicate title, a \`Depends on\` that names no EARLIER ticket title (verbatim),
+a missing section${i.spec ? ", a spec heading the coverage omits, a ticket no coverage line names" : ""} — each
+sends the plan back to you. Then a reviewer scores every ticket alone, then the whole plan.
+${i.stamp ? `\nEVERY ticket ends with this exact line, unchanged (the loop reads it; the lint fails a ticket without it):\n${i.stamp}\n` : ""}
 Rules:
 - Falsifiable acceptance criteria only — "improve"/"clean up"/"robust" are not criteria.
 - Vertical slices, not horizontal layers.
@@ -393,4 +459,94 @@ Rules:
 STATUS: DONE
 STATUS: BLOCKED — <one-line reason>
 `;
+}
+
+// ---- generic role (project roles; spec 2026-12-09 §1.4) --------------------
+
+/** The terminal-line contract of a role, stated verbatim in its brief. */
+export function contractText(contract: "status" | "verdict" | "score", rubric: readonly string[] = []): string {
+	if (contract === "verdict") {
+		return `End with EXACTLY one of these as the LAST line:
+VERDICT: APPROVE
+VERDICT: CHANGES REQUIRED`;
+	}
+	if (contract === "score") {
+		const items = rubric.length > 0 ? rubric.map((r) => `"${r}":<0..1>`).join(",") : `"<item>":<0..1>`;
+		return `End with EXACTLY ONE JSON line as the LAST line (one line, no code fence):
+{"scores":{${items}},"findings":[{"where":"<file or screen and element>","problem":"<what is wrong>","fix":"<what to change>"}]}
+Each score is a number from 0 to 1. You report the scores; the tool decides the result. An
+item you leave out counts as 0. Every finding names the place, the problem and the fix in
+words — the reader may not be able to see an image.`;
+	}
+	return `End with EXACTLY one of these as the LAST line:
+STATUS: DONE
+STATUS: BLOCKED — <one-line reason>`;
+}
+
+export interface RoleBriefInput {
+	role: string;
+	contract: "status" | "verdict" | "score";
+	/** The child's working directory (the repo root or the ticket's worktree). */
+	cwd: string;
+	baseBranch: string;
+	ticket?: { number: number; title: string; body: string };
+	branch?: string;
+	task?: string;
+	spec?: string;
+	focus?: string;
+	/** The stage's rubric (a `score` role scores exactly these items). */
+	rubric?: readonly string[];
+	/** Rubric items that only an image can prove — not scored in text mode. */
+	needsImage?: readonly string[];
+	/** The stage input directory and the files in it (spec §2.2). */
+	stageOut?: string;
+	stageFiles?: readonly string[];
+	/** The role wants images but runs on a model that cannot see (spec §1.7). */
+	textMode?: boolean;
+	/** Repo path of the design direction file, when it exists on the base (spec §4.4). */
+	designDirection?: string;
+}
+
+/** The design-direction rule every brief states once the file exists on the base (spec §4.4). */
+export function designDirectionLine(p: string): string {
+	return `Follow the design direction at \`${p}\`; take every colour, size and spacing value from the token file; write no literal value.`;
+}
+
+/**
+ * The brief of a role with no dedicated assembler: the ticket, branch, base, working dir,
+ * the task / spec / focus text, the stage inputs, and the role's terminal-line contract
+ * stated verbatim. The role file's body stays the system prompt.
+ */
+export function assembleRoleBrief(i: RoleBriefInput): string {
+	const out: string[] = [`You are the ${i.role} role of an autonomous dev loop. Work at ${i.cwd}.`, ""];
+	if (i.ticket) {
+		out.push(`## Ticket #${i.ticket.number}: ${i.ticket.title}`, i.ticket.body.trim() || "(no body)", "");
+	}
+	const grounds: string[] = [];
+	if (i.branch) grounds.push(`- Branch: ${i.branch}`);
+	grounds.push(`- Base branch: ${i.baseBranch}`);
+	if (i.spec) grounds.push(`- Spec: ${i.spec}`);
+	if (i.designDirection) grounds.push(`- Design: ${designDirectionLine(i.designDirection)}`);
+	out.push("## Grounds", ...grounds, "");
+	if (i.task) out.push("## Assignment", i.task, "");
+	if (i.focus) out.push("## Focus", i.focus, "");
+	if (i.stageOut) {
+		out.push("## Stage inputs", `Directory: ${i.stageOut}`);
+		const files = i.stageFiles ?? [];
+		out.push(...(files.length > 0 ? files.map((f) => `- ${f}`) : ["(the directory is empty)"]), "");
+	}
+	const skipped = i.textMode ? (i.needsImage ?? []) : [];
+	const rubric = (i.rubric ?? []).filter((r) => !skipped.includes(r));
+	if (rubric.length > 0) out.push("## Rubric", ...rubric.map((r) => `- ${r}`), "");
+	if (i.textMode) {
+		out.push(
+			"## Text mode",
+			"You cannot see images. Judge from the source files and from the text files in the stage",
+			"inputs. Do not score what you cannot check.",
+			...(skipped.length > 0 ? [`These rubric items need an image and are NOT scored in this run: ${skipped.join(", ")}.`] : []),
+			"",
+		);
+	}
+	out.push("## Report", contractText(i.contract, rubric), "");
+	return out.join("\n");
 }

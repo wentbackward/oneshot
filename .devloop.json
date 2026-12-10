@@ -21,5 +21,46 @@
   "merge": {
     "method": "squash",
     "delete_branch": true
-  }
+  },
+  "vars": {
+    "sandbox": {
+      "file": "ACTIVE_MODEL"
+    }
+  },
+  "plan": {
+    "design_direction": "models/{{sandbox}}/docs/design/{{spec}}.md"
+  },
+  "stages": [
+    {
+      "name": "design",
+      "role": "design-reviewer",
+      "at": "review",
+      "paths": [
+        "models/{{sandbox}}/**/*.html",
+        "models/{{sandbox}}/**/*.css",
+        "models/{{sandbox}}/**/tokens.*"
+      ],
+      "trusted_paths": [
+        "scripts/capture-screens.mjs"
+      ],
+      "prepare": "node \"$MULTIPI_STAGE_TRUSTED/scripts/capture-screens.mjs\" --root \"$PWD\" --sandbox \"models/$MULTIPI_VAR_SANDBOX\" --out \"$MULTIPI_STAGE_OUT\"",
+      "rubric": [
+        "follows-direction",
+        "design-values",
+        "one-look",
+        "hierarchy",
+        "readable",
+        "responsive",
+        "finished"
+      ],
+      "needs_image": [
+        "one-look",
+        "hierarchy",
+        "readable",
+        "responsive",
+        "finished"
+      ],
+      "threshold": 0.7
+    }
+  ]
 }
