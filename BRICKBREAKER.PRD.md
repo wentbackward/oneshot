@@ -1,6 +1,6 @@
 Product Requirement Document (PRD): Brick Breaker
 
-Shared rules: `STANDARDS.md` (platform, freedom of means, graphics pipeline, HITL approval, finished-product standard §4).
+Shared rules: `STANDARDS.md` (platform, freedom of means, design direction §2, finished-product standard §4).
 
 
 1. Product Overview
@@ -85,17 +85,15 @@ The start screen holds every pre-run setting, each persisted in browser storage:
 • Performance: a stable 60 FPS, with no stutter during play, even with many balls, capsules and particles on screen.
 • Responsive Scaling: The playfield must scale dynamically to fit mobile viewports and desktop resolutions seamlessly.
 
-6. Visual Direction & Media Design
+6. Look, motion and sound
 
-Follow the graphics pipeline in STANDARDS.md §2 and the HITL approval in §3:
+The design direction follows STANDARDS.md §2. For this product it must also cover:
 
-• Decide the graphics type (pixel or illustrated) and one palette per theme before any visual work.
-• Three selectable themes — Classic, Neon and Minimal — each with its own palette and its own asset set (from the sources in STANDARDS.md §2.1): background, paddle, ball and ball trail, brick skins per tier, debris, and capsule icons. The choice persists.
-• Gameplay pieces pop, backgrounds recede. Animation direction for everything that moves (ball trail, brick wear and break debris, capsule fall, paddle expand).
-• The human approves the look and the final assets before adoption.
+• Three selectable themes — Classic, Neon and Minimal — each with its own palette and its own look for: background, paddle, ball and ball trail, brick skins per tier, debris, and capsule icons. The choice persists.
+• Gameplay pieces pop, backgrounds recede. Motion for everything that moves (ball trail, brick wear and break debris, capsule fall, paddle expand).
 
 ## Finished product (`STANDARDS.md` §4)
-This product must be a **finished product**, not only a working feature set: it meets `STANDARDS.md` §4 (start screen, pause menu, help, settings, exit link, complete experience, input quality, and a final human playtest). Where this PRD excludes a feature, §4 still applies.
+This product must be a **finished product**, not only a working feature set: it meets `STANDARDS.md` §4 (start screen, pause menu, help, settings, exit link, complete experience and input quality). Where this PRD excludes a feature, §4 still applies.
 
 - **Kind:** a game. It already has start, pause and Game Over overlays and the settings on the start screen; add the rest of §4.1.
 - **Pause menu (`Esc` or `P`):** Resume, Restart run, Help, Settings, Exit. Settings changed during a run apply to the next run, as section 4 says.

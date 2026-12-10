@@ -27,7 +27,9 @@ The picker lists every model and everything it built. Each sandbox's
 Where the rules live:
 
 - **[`STANDARDS.md`](STANDARDS.md)**: the rules shared by every product
-  (platform, graphics and media, human approval, the finished-product bar).
+  (platform, look and sound, media licences, the finished-product bar).
+- **[`design/`](design/README.md)**: the shared guide to the craft of
+  look, motion and sound. It gives methods, not a style.
 - **Each `*.PRD.md`**: everything specific to one product. A PRD can
   override a standard, but only by saying so.
 - **[`AGENTS.md`](AGENTS.md)**: how agents work in this repo (sandboxes,

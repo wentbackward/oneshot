@@ -1,6 +1,6 @@
 # Fish Tank — PRD
 
-Build a calm, living aquarium as a serverless, browser-only app in TypeScript on HTML5 Canvas: a scene you can leave running and simply watch. Fish swim the way real fish swim, everything respects gravity and buoyancy, and the user can gently interact. Shared rules: `STANDARDS.md` (platform, freedom of means, graphics pipeline, HITL approval, finished-product standard §4).
+Build a calm, living aquarium as a serverless, browser-only app in TypeScript on HTML5 Canvas: a scene you can leave running and simply watch. Fish swim the way real fish swim, everything respects gravity and buoyancy, and the user can gently interact. Shared rules: `STANDARDS.md` (platform, freedom of means, design direction §2, finished-product standard §4).
 
 **The first test of this product is a human watching it for two minutes: it must feel peaceful and natural.** Every requirement below serves that.
 
@@ -57,17 +57,17 @@ A generic flocking/swarm algorithm is **not** acceptable on its own. Steering fo
 - Unit tests for spatial grid neighbour accuracy vs. brute-force distance checks, steering force clamping, kelp spring stability, and tank JSON serialization/validation.
 - **Motion tests** for §2 and §3, over long seeded runs: heading never changes faster than the turn-rate limit; pitch stays within its band; velocity always points along the body (within a small tolerance); speed changes are continuous; no fish ever moves vertically for long; resting fish hold depth; pellets end on the substrate; rocks rest on the floor; bubbles only rise.
 - A benchmark: 1,000 fixed-timestep updates with 200 entities complete well under the real-time budget, with no NaN coordinates and no out-of-bounds escapes.
-- **Human review (HITL):** before the motion work is closed, stage a short screen recording or a sequence of screenshots of the running tank in the sandbox's `HITL/` folder, and ask the human to approve the motion and the mood (STANDARDS.md §3).
+- **Motion evidence:** the capture plan (STANDARDS.md §4.4) holds a sequence of pictures of the running tank, a few seconds apart, so a reviewer can judge the motion and the mood.
 
-## 9. Visual Direction & Media Design
-Follow the graphics pipeline in STANDARDS.md §2 and the HITL approval in §3:
-- Decide the graphics type (the natural fit is `illustrated`) and the palette per lighting phase (Day / Dusk / Night) and per element group (backdrop, substrate, plants, fish), so each occupies a deliberate contrast band.
-- Get the backdrop, substrate tiles, caustics, fish bodies, plants, rocks and bubbles from the sources in STANDARDS.md §2.1 (asset-forge, code, or open-licensed media). The backdrop is a bare tank: no fish, no plants and no glass in it, because the game draws its own.
+## 9. Look, motion and sound
+The design direction follows STANDARDS.md §2. For this product it must also cover:
+- One palette per lighting phase (Day / Dusk / Night) and per element group (backdrop, substrate, plants, fish), so each occupies a deliberate contrast band.
+- The backdrop is a bare tank: no fish, no plants and no glass in it, because the product draws its own.
 - Fish **animation** stays procedural: textured fish bodies ride the articulated spine, and the undulation follows §2.
-- Animation direction for everything that moves: tail undulation, fin sculling, kelp sway, bubble wobble, caustic drift, food sinking.
+- Motion for everything that moves: tail undulation, fin sculling, kelp sway, bubble wobble, caustic drift, food sinking.
 
 ## Finished product (`STANDARDS.md` §4)
-This product must be a **finished product**, not only a working feature set: it meets `STANDARDS.md` §4 (start screen, pause menu, help, settings, exit link, complete experience, input quality, and a final human playtest). Where this PRD excludes a feature, §4 still applies.
+This product must be a **finished product**, not only a working feature set: it meets `STANDARDS.md` §4 (start screen, pause menu, help, settings, exit link, complete experience and input quality). Where this PRD excludes a feature, §4 still applies.
 
 - **Kind:** a toy that is meant to be watched (no win state). It keeps running when the window loses focus, safely (§4.3), and the pause menu still pauses it.
 - **Start screen:** "Enter the tank", one line about the scene, and the hint "Click to drop food, tap the glass to startle the fish". After Start, the same hint shows briefly in the scene.

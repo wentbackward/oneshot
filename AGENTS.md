@@ -17,17 +17,18 @@ so the results can be compared side by side (see `README.md`).
 - A new sandbox can be empty. That is normal: build the product there from
   the PRD.
 - The PRDs at the repo root (`*.PRD.md`), the shared product standards in
-  `STANDARDS.md` and the reference data in `game-data/` are shared,
-  read-only inputs. Read `STANDARDS.md` before any product work: it sets the
-  platform (serverless, browser-only app — one file or many), the graphics
-  pipeline (decide type and palette, render with asset-forge), the HITL
-  step where a human selects and approves graphics, and **§4: every product
-  is a finished MVP** (start screen, pause menu, help, settings, exit link,
-  a complete experience, a shell ticket and a final human playtest). The
-  PRD's acceptance criteria are the minimum, not the finish line. The
-  product must work end to end before the playtest, functional tests
-  must prove it from the user's side, and work moves out of scope only
-  to a named, open ticket.
+  `STANDARDS.md`, the design guide in `design/` and the reference data in
+  `game-data/` are shared, read-only inputs. Read `STANDARDS.md` before any product work: it sets the
+  platform (serverless, browser-only app — one file or many), look, motion
+  and sound (§2: one consistent look, design values in one place, media
+  made in code first), the media sources and licences (§3), and **§4: every product is a
+  finished MVP** (an opening screen, a menu, help, settings, exit link and a
+  complete experience; games and applications alike). The PRD's acceptance criteria
+  are the minimum, not the finish line. The product must work end to
+  end, functional tests must prove it from the user's side, each key
+  screen must be captured from the real product, and work moves out of
+  scope only to a named, open ticket. `design/README.md` is the guide to
+  the craft: read the parts your task needs.
 - Per-sandbox paths: the decision log is `models/<slug>/docs/DECISIONS.md`,
   tests are `models/<slug>/tests/*.test.mjs`, the gate is
   `models/<slug>/checks.json`. Any build tooling (`package.json`, `src/`,
@@ -56,15 +57,16 @@ engineering practice:
   dependency), not the CDN.
 - **Licences must allow redistribution**; record each library in the
   sandbox's `docs/DECISIONS.md`, and each media asset in its
-  `docs/CREDITS.md` (`STANDARDS.md` §2.1).
+  `docs/CREDITS.md` (`STANDARDS.md` §3).
 - **No secrets, no tracking, no runtime backend** the static host cannot
   serve.
 - The rest of good practice still applies: tests first, readable code,
   named constants, the 60 fps budget, the sandbox gate green.
 
-`scripts/check-external-refs.mjs` enforces the first two rules, and
-`scripts/check-back-links.mjs` enforces the exit link (`STANDARDS.md` §4.1);
-new sandboxes run both in their `checks.json`.
+`scripts/check-external-refs.mjs` enforces the first two rules,
+`scripts/check-back-links.mjs` enforces the exit link (`STANDARDS.md` §4.1)
+and `scripts/check-design.mjs` checks reduced motion and contrast (§2); new
+sandboxes run all three in their `checks.json`.
 
 ## Root (factory + showcase — not model work)
 
@@ -80,6 +82,9 @@ new sandboxes run both in their `checks.json`.
   tickets, worktrees and loop reports before a new session. These are for
   the human; agents never run them.
 - `scripts/check-models.sh [slug...]` — run each sandbox's `checks.json`.
+- `scripts/capture-screens.mjs --out <dir>` — save pictures of each key
+  screen of the active sandbox's products, from a real browser
+  (`STANDARDS.md` §4.4). It closes its browser and its server itself.
 - `.devloop.json` — the root gate: picker freshness, root tests, then
   `scripts/check-models.sh` over every sandbox.
 - `.pi/`, the other `scripts/*.sh` — the dev-loop apparatus. Agents do not

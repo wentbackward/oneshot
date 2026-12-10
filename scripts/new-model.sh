@@ -5,7 +5,7 @@
 #   e.g.  scripts/new-model.sh gemma4-12b "Gemma 4 12B"
 #
 # Creates models/<slug>/ with model.json, AGENTS.md, checks.json,
-# docs/DECISIONS.md, HITL/README.md and tests/, rebuilds the root picker, and
+# docs/DECISIONS.md and tests/, rebuilds the root picker, and
 # commits exactly those (unless --no-commit). It does NOT make the new
 # sandbox active: run scripts/use-model.sh <slug> for that.
 set -euo pipefail
@@ -39,13 +39,12 @@ cat > "$dir/checks.json" <<'JSON'
     "for f in *.html; do [ -e \"$f\" ] || continue; head -c 15 \"$f\" | grep -qi '<!doctype html>' || { echo \"$f: no doctype\"; exit 1; }; done",
     "node ../../scripts/check-external-refs.mjs",
     "node ../../scripts/check-back-links.mjs",
+    "node ../../scripts/check-design.mjs",
     "for f in tests/*.test.mjs; do [ -e \"$f\" ] || continue; timeout 60 node \"$f\" || exit 1; done"
   ]
 }
 JSON
 printf '# Decision log — %s\n' "$name" > "$dir/docs/DECISIONS.md"
-mkdir -p "$dir/HITL"
-printf '# HITL — graphics decisions for %s\n\nSee ../../STANDARDS.md section 3.\n\n## Pending decisions\n\n(none)\n\n## Decided\n\n(none)\n' "$name" > "$dir/HITL/README.md"
 touch "$dir/tests/.gitkeep"
 
 node "$ROOT/scripts/build-hub.mjs"
