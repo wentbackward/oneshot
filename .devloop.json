@@ -1,6 +1,8 @@
 {
   "base_branch": "main",
   "remote": "origin",
+  "notes_dir": "~/.multipi/oneshot/notes/{{sandbox}}",
+  "reports_dir": "~/.multipi/oneshot/reports/{{sandbox}}",
   "fast_check": "",
   "checks": [
     "node scripts/build-hub.mjs --check",
