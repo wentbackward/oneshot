@@ -1,5 +1,5 @@
 # Brief
-Shared rules: `STANDARDS.md` (platform, freedom of means, finished-product standard §4). Graphics: blocks may be flat-coloured or textured; textures, if any, follow `STANDARDS.md` §2–3.
+Shared rules: `STANDARDS.md` (platform, freedom of means, finished-product standard §4). Graphics: blocks may be flat-coloured or textured; the design direction follows `STANDARDS.md` §2.
 
 Make me a small Minecraft-style sandbox as a serverless, browser-only app using Three.js (loading it from a CDN is fine). I want a small hilly world of grass, dirt and stone that I can walk around in first person with WASD and the mouse, jump in, and not fall through. Left-click breaks blocks, right-click places them, and number keys switch between a few block types. No mobs, crafting, or saving, just the sandbox. Give me the whole app in one go.
 
@@ -20,8 +20,8 @@ Make me a small Minecraft-style sandbox as a serverless, browser-only app using 
 ## Finished product (`STANDARDS.md` §4)
 The brief above is the original one-shot prompt; keep its scope. It must
 still be a **finished product**: it meets `STANDARDS.md` §4 (start screen,
-pause menu, help, settings, exit link, complete experience, input quality,
-and a final human playtest). "No mobs, crafting, or saving" removes those
+pause menu, help, settings, exit link, complete experience and input
+quality). "No mobs, crafting, or saving" removes those
 features only; it does not remove §4.
 
 - **Kind:** a sandbox (no win state). The start screen says "Explore, break

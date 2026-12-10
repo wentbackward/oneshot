@@ -1,4 +1,4 @@
-Shared rules: `STANDARDS.md` (platform, freedom of means, graphics pipeline, HITL approval, finished-product standard §4).
+Shared rules: `STANDARDS.md` (platform, freedom of means, design direction §2, finished-product standard §4).
 
 # Product Requirements Document: "The Endless Descent"
 
@@ -73,7 +73,7 @@ Design philosophy:
    (§12).
 4. Libraries (vendored or from a CDN) are allowed under the repo's
    freedom-of-means rule. Fonts, images and audio follow `STANDARDS.md`
-   §2.1: copied into the app, never loaded from another site at run time.
+   §3: copied into the app, never loaded from another site at run time.
    Emoji, CSS and Canvas shapes remain fine for icons and effects.
 5. Runtime catalogs and browser assets are checked-in deployable artifacts.
    Offline authoring/validation tools may produce them, but a player-facing
@@ -1105,27 +1105,19 @@ acceptance criteria.
    forecast comparison tools, and isolated narration-only LLM integration.
 5. **Later products:** LLM gameplay editing and authoritative shared-world/
    MMORPG services, each with a separate specification and security model.
-## 19. Visual Direction & Media Design (standing requirement)
+## 19. Look, motion and sound
 
-Before any visual work on this product starts, the digital-media-designer
-skill (asset-forge toolchain) defines and documents the overall look and feel:
+The design direction follows `STANDARDS.md` §2. For this product it must
+also cover:
 
-- Style and a one-sentence concept line for the world and mood.
-- Colour palette per theme: a named hex list per theme or biome; contrast
-  hierarchy so gameplay-critical elements (danger, affordances, party state)
-  pop against receding scenery.
-- Consistency anchors: light direction, outline policy, detail level.
-- Required assets and animation direction: for every element that moves —
-  what moves, how, frame count and cadence, easing.
-- The palette/theme definitions are part of each ticket's acceptance
-  criteria; final image assets follow the graphics pipeline and the HITL
-  approval in `STANDARDS.md` §2–3.
+- One palette per theme or biome.
+- A contrast hierarchy: elements that matter for play (danger,
+  affordances, party state) pop against scenery that recedes.
 
 ## Finished product (`STANDARDS.md` §4)
-This product must be a **finished product**, not only a working feature set: it meets `STANDARDS.md` §4 (start screen, pause menu, help, settings, exit link, complete experience, input quality, and a final human playtest). Where this PRD excludes a feature, §4 still applies.
+This product must be a **finished product**, not only a working feature set: it meets `STANDARDS.md` §4 (start screen, pause menu, help, settings, exit link, complete experience and input quality). Where this PRD excludes a feature, §4 still applies.
 
 - **Kind:** a game. Sections 3, 14 and 16 already describe most of the shell; §4 fills any gap.
 - **Playable:** from the title screen, a player can create a character, leave the Hub on an expedition, descend, fight, collect loot, die or return to the surface, come back to the Hub and set out again, with no page reload.
 - The title screen and the pause overlay link back to the hub (§4.1 item 5).
 - The pause overlay opens Help (the rules screen) and Settings, as well as Resume and Exit.
-- The last delivery increment (section 18) is the §4.4 playtest.
