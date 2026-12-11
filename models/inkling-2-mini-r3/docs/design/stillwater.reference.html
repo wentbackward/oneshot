@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stillwater — reference screen</title>
+</head>
+<body>
+<main class="panel" id="panel">
+  <h1 id="title">Stillwater</h1>
+  <p id="summary">A calm first-person walk through a valley at dusk — rolling hills, a still lake and wind-blown grass under a sliding sky.</p>
+  <ul id="control-list">
+    <li>WASD</li>
+    <li>mouse</li>
+    <li>the time slider and its arrow keys</li>
+    <li>Esc</li>
+    <li>full screen</li>
+  </ul>
+  <button id="walk-btn" type="button">Walk the valley</button>
+  <section id="palette-strips">
+    <div class="strip" data-strip="dawn"></div>
+    <div class="strip" data-strip="noon"></div>
+    <div class="strip" data-strip="dusk"></div>
+    <div class="strip" data-strip="night"></div>
+  </section>
+</main>
+<script type="module">
+import { tokens } from '../../stillwater/src/tokens.js';
+
+const ui = tokens.ui;
+const spacing = ui.spacing;
+const typeScale = ui.typeScale;
+
+// Body — the dark slate page; every value painted from the token file.
+document.body.style.margin = '0';
+document.body.style.background = ui.slate;
+document.body.style.color = ui.ink;
+document.body.style.fontFamily = 'system-ui, sans-serif';
+document.body.style.padding = String(spacing[6]) + 'px';
+
+// The quiet panel — dark slate, one soft border and one soft shadow.
+const panel = document.getElementById('panel');
+panel.style.boxSizing = 'border-box';
+panel.style.display = 'flex';
+panel.style.flexDirection = 'column';
+panel.style.gap = String(spacing[4]) + 'px';
+panel.style.background = ui.slate;
+panel.style.border = String(ui.border.width) + 'px solid ' + ui.border.color;
+panel.style.borderRadius = String(ui.radius) + 'px';
+panel.style.boxShadow = ui.shadow;
+panel.style.padding = String(spacing[6]) + 'px';
+
+// Title — serif, large, ink.
+const title = document.getElementById('title');
+title.style.margin = '0';
+title.style.fontFamily = 'Georgia, serif';
+title.style.fontSize = String(typeScale[4]) + 'px';
+title.style.fontWeight = '600';
+title.style.lineHeight = '1.2';
+title.style.color = ui.ink;
+
+// Summary — quiet text.
+const summary = document.getElementById('summary');
+summary.style.margin = '0';
+summary.style.fontFamily = 'system-ui, sans-serif';
+summary.style.fontSize = String(typeScale[1]) + 'px';
+summary.style.lineHeight = '1.5';
+summary.style.color = ui.quiet;
+
+// Control list — quiet text, one row each.
+const controlList = document.getElementById('control-list');
+controlList.style.margin = '0';
+controlList.style.padding = '0';
+controlList.style.listStyle = 'none';
+controlList.style.display = 'flex';
+controlList.style.flexDirection = 'column';
+controlList.style.gap = String(spacing[1]) + 'px';
+for (const item of controlList.children) {
+  item.style.fontFamily = 'system-ui, sans-serif';
+  item.style.fontSize = String(typeScale[0]) + 'px';
+  item.style.lineHeight = '1.4';
+  item.style.color = ui.quiet;
+}
+
+// Accent Walk button — gold background, deep slate text.
+const walkButton = document.getElementById('walk-btn');
+walkButton.style.margin = '0';
+walkButton.style.alignSelf = 'flex-start';
+walkButton.style.padding = String(spacing[2]) + 'px ' + String(spacing[4]) + 'px';
+walkButton.style.fontFamily = 'system-ui, sans-serif';
+walkButton.style.fontSize = String(typeScale[1]) + 'px';
+walkButton.style.fontWeight = '600';
+walkButton.style.lineHeight = '1.4';
+walkButton.style.color = ui.slate;
+walkButton.style.background = ui.gold;
+walkButton.style.border = 'none';
+walkButton.style.borderRadius = String(ui.radius) + 'px';
+walkButton.style.cursor = 'pointer';
+
+// Palette strips — one gradient per time of day, read from the token file.
+const paletteStrips = document.getElementById('palette-strips');
+paletteStrips.style.display = 'grid';
+paletteStrips.style.gridTemplateColumns = 'repeat(4, 1fr)';
+paletteStrips.style.gap = String(spacing[2]) + 'px';
+for (const strip of paletteStrips.children) {
+  const name = strip.getAttribute('data-strip');
+  const palette = tokens.palettes[name];
+  strip.style.height = String(spacing[5]) + 'px';
+  strip.style.borderRadius = String(ui.radius) + 'px';
+  strip.style.border = String(ui.border.width) + 'px solid ' + ui.border.color;
+  strip.style.background = 'linear-gradient(180deg, ' + palette.skyTop + ', ' + palette.skyHorizon + ')';
+}
+</script>
+</body>
+</html>
