@@ -1,8 +1,14 @@
+# Decision log — Inkling 2 mini
 
-## 2026-12-11 — Reference page deferred to its own ticket
-- Decision: no `docs/design/stillwater.reference.html` (and no product HTML) ships in this ticket; the check gate glob covers it and simply matches nothing until the ticket that builds it lands.
-- Reason: the ticket splits the reference page into its own ticket ("Build reference page with tokens"). Out of scope for this ticket is the reference page itself.
-- Alternatives: shipping a minimal page now (rejected — it is its own ticket, and a half-built page is not a finish).
+## 2026-12-11 — Reference page ships in the reference-page ticket
+- Decision: `docs/design/stillwater.reference.html` ships in this ticket ("Build reference page with tokens", #238), importing `stillwater/src/tokens.js` as an ES module via a relative path from `docs/design/`. Until this ticket lands, no `docs/design/stillwater.reference.html` ships; the gate's reference-page branch simply matches nothing.
+- Reason: the foundation ticket (#237) lands the tokens and the check gate first; the reference page is the design foundation's only user-observable artifact and gets its own observable slice ("the page is pinned here; the serve+open browser verification is the next ticket").
+- Alternatives: shipping a minimal page inside the foundation ticket (rejected — a half-built page is not a finish); deferring the page entirely (superseded — it ships in this ticket).
+
+## 2026-12-11 — check-tokens vendor exclusion guard (stacked #237 portion)
+- Decision: `scripts/check-tokens.mjs` now excludes `stillwater/vendor/**` in the file branch as well as the directory branch — the walk previously only matched the vendor directory rel without a trailing separator, so a vendored file would fail the gate on first landing.
+- Reason: the documented exclusion was broken; the gate must be correct now, not the day three.js is vendored.
+- Alternatives: hand-editing the script once the vendor lands (rejected — the gate must be correct now). NOTE: the identical fix is owed on the foundation branch (#237, still in flight) when it unblocks; this entry records the requirement so the defect cannot be lost.
 
 ## 2026-12-11 — Direction file copied verbatim from the ticket
 - Decision: `docs/design/stillwater.md` holds the ticket's direction paragraphs, contrast lines and `Tokens: stillwater/src/tokens.js` line with no edits, no additions and no removals.
