@@ -2,7 +2,7 @@
 // ================================================================
 // Unit tests — the design-token gate (scripts/check-tokens.mjs)
 //
-// Guards the two exclusions the gate makes at the scan boundary, and the
+// Guards the two exclusions the gate makes at the scan boundary plus the
 // failures the guard must keep firing:
 //   - stillwater/vendor/**  (the vendored three.js) — literal colours/sizes
 //     inside it are not findings;
@@ -10,12 +10,16 @@
 //     spec-derived shadow/color strings by design, so it must never turn
 //     the gate red;
 //   - a non-vendored product file with a literal colour still fails the
-//     gate — the exclusions are scoped and the guard still fires.
+//     gate — the exclusions are scoped and the guard still fires;
+//   - semi-transparent (rgba/hsla) and extended (4/8-digit hex) colour
+//     literals also fail the gate — a future product file must not
+//     green-light on them.
 //
 // Hermetic: no network, no wall clock. Every probe builds a scratch tree
 // under os.tmpdir() and removes it afterwards — the vendor probe writes one
 // probe file at stillwater/vendor/probe.js, the token probe one at
-// stillwater/src/tokens.js, the non-vendored probe one at
+// stillwater/src/tokens.js, the non-vendored probe and
+// the extended-literal probes each one at
 // stillwater/src/app.js — so the committed token file, an existing
 // stillwater/vendor/ and the rest of the tree are never touched and no
 // scratch output lands in the tree.
@@ -96,6 +100,16 @@ check("a literal colour in a non-vendored product file fails the gate", () => {
     1,
     `gate should fail on a literal colour — ${result.stdout}${result.stderr}`
   );
+});
+
+check("rgba/hsla and 4/8-digit hex literals fail the gate", () => {
+  for (const literal of ["rgba(1, 2, 3, 0.5)", "hsla(120, 50%, 50%, 0.5)", "#abcd", "#aabbccdd"]) {
+    const res = runGate({
+      "stillwater/src/tokens.js": "export const tokens = {};\n",
+      "stillwater/src/app.js": `const colour = "${literal}";\n`,
+    });
+    assert.equal(res.status, 1, `gate should fail on colour literal '${literal}' — ${res.stdout}${res.stderr}`);
+  }
 });
 
 console.log(`check-tokens: ${passed} passed, ${failed} failed`);
