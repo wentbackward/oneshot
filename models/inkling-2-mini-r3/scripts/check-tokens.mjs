@@ -24,14 +24,19 @@ const SIZE = /\d+(?:\.\d+)?(?:px|rem|em)/i;
 
 const TEXT_EXT = new Set([".html", ".css", ".js", ".mjs"]);
 const TOKEN_REL = path.join("stillwater", "src", "tokens.js");
-const VENDOR_PREFIX = path.join("stillwater", "vendor") + path.sep;
+const VENDOR_REL = path.join("stillwater", "vendor");
+const VENDOR_PREFIX = VENDOR_REL + path.sep;
+
+function vendored(rel) {
+  return rel === VENDOR_REL || rel.startsWith(VENDOR_PREFIX);
+}
 
 function collect(dir, out = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, entry.name);
     const rel = path.relative(sandbox, p);
+    if (vendored(rel)) continue;
     if (entry.isDirectory()) {
-      if (rel.startsWith(VENDOR_PREFIX)) continue;
       collect(p, out);
     } else if (TEXT_EXT.has(path.extname(entry.name))) {
       out.push(p);
