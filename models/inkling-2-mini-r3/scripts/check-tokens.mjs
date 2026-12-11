@@ -39,8 +39,7 @@ function collect(dir, out = []) {
     const p = path.join(dir, entry.name);
     if (isExcluded(path.relative(sandbox, p))) continue;
     if (entry.isDirectory()) collect(p, out);
-    else if (TEXT_EXT.has(path.extname(entry.name))) out.push(p);
-  }
+    else if (TEXT_EXT.has(path.extname(entry.name))) out.push(p);  }
   return out;
 }
 
