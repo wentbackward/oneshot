@@ -1,7 +1,7 @@
 # Decision log — Inkling 2 mini
 
 ## 2026-12-11 — Reference page ships in the reference-page ticket
-- Decision: `docs/design/stillwater.reference.html` ships in this ticket ("Build reference page with tokens", #238), importing `stillwater/src/tokens.js` as an ES module via a relative path from `docs/design/`. Until this ticket lands, no `docs/design/stillwater.reference.html` ships; the gate's reference-page branch simply matches nothing.
+- Decision: `docs/design/stillwater.reference.html` ships in this ticket ("Build reference page with tokens", #238), importing `stillwater/src/tokens.js` as an ES module via a relative path from `docs/design/`. Until this ticket lands, no `docs/design/stillwater.reference.html` ships; the gate's reference-page guard simply matches nothing.
 - Reason: the foundation ticket (#237) lands the tokens and the check gate first; the reference page is the design foundation's only user-observable artifact and gets its own observable slice ("the page is pinned here; the serve+open browser verification is the next ticket").
 - Alternatives: shipping a minimal page inside the foundation ticket (rejected — a half-built page is not a finish); deferring the page entirely (superseded — it ships in this ticket).
 
