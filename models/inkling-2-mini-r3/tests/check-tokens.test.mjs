@@ -2,25 +2,26 @@
 // ================================================================
 // Unit tests — the design-token gate (scripts/check-tokens.mjs)
 //
-// Guards the single failure mode the gate exists for: the vendored
-// three.js tree (stillwater/vendor/**) is excluded from the scan, so
-// literal colours/sizes inside it are not findings. A token file or
-// vendored file must never turn the gate red.
+// Proves the gate's documented contract:
+//  1. a vendored file under stillwater/vendor/ is excluded from the
+//     scan — a literal colour or size in it must NOT fail the gate
+//     (the vendored three.js ships with the product and must not
+//     fail a product gate);
+//  2. a non-vendored product file with a literal colour still fails
+//     the gate — the exclusion is scoped and the guard still fires.
 //
-// Hermetic: no network, no wall clock. Creates one throwaway probe
-// file inside stillwater/vendor/ and removes it (and the vendor
-// directory, only if this test created it) afterwards.
+// Hermetic: no network, no wall clock, temp trees under os.tmpdir().
 // Run: node tests/check-tokens.test.mjs
 // ================================================================
 import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const vendorDir = path.join(root, "stillwater", "vendor");
-const vendorProbe = path.join(vendorDir, "probe.js");
+const script = path.join(root, "scripts", "check-tokens.mjs");
 
 let passed = 0;
 let failed = 0;
@@ -35,30 +36,35 @@ function check(name, fn) {
   }
 }
 
-function runGate() {
-  return spawnSync(process.execPath, [path.join(root, "scripts", "check-tokens.mjs")], {
-    cwd: root,
-    encoding: "utf8",
-  });
+function runGate(files) {
+  const dir = mkdtempSync(path.join(tmpdir(), "check-tokens-"));
+  try {
+    for (const [rel, text] of Object.entries(files)) {
+      const p = path.join(dir, rel);
+      mkdirSync(path.dirname(p), { recursive: true });
+      writeFileSync(p, text);
+    }
+    return spawnSync(process.execPath, [script], { cwd: dir, encoding: "utf8" });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
-// The vendored three.js lands later (by design); the gate must never scan it.
-check("the gate excludes vendored three.js literals from the scan", () => {
-  const vendorExisted = fs.existsSync(vendorDir);
-  if (!vendorExisted) fs.mkdirSync(vendorDir, { recursive: true });
-  fs.writeFileSync(vendorProbe, "const colour = '#ff0000';\nconst size = '10px';\n");
-  try {
-    const result = runGate();
-    assert.equal(
-      result.status,
-      0,
-      `gate must exit 0 on a vendored file carrying literals — got status ${result.status}:\n${result.stderr}`
-    );
-  } finally {
-    fs.rmSync(vendorProbe, { force: true });
-    if (!vendorExisted) fs.rmSync(vendorDir, { force: true, recursive: true });
-  }
+check("a vendored file under stillwater/vendor/ is excluded from the scan", () => {
+  const res = runGate({
+    "stillwater/src/tokens.js": "export const tokens = {};\n",
+    "stillwater/vendor/three.js": 'const colour = "#ffffff";\nconst size = "1px";\n',
+  });
+  assert.equal(res.status, 0, `gate should pass with vendored file ignored — ${res.stderr}`);
 });
 
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+check("a literal colour in a non-vendored product file fails the gate", () => {
+  const res = runGate({
+    "stillwater/src/tokens.js": "export const tokens = {};\n",
+    "stillwater/src/app.js": 'const colour = "#ffffff";\n',
+  });
+  assert.equal(res.status, 1, `gate should fail on a literal colour — ${res.stdout}${res.stderr}`);
+});
+
+console.log(`check-tokens: ${passed} passed, ${failed} failed`);
+process.exit(failed === 0 ? 0 : 1);
