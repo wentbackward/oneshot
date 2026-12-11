@@ -1,0 +1,127 @@
+// Stillwater — design tokens.
+//
+// One place for every design value the product uses: UI colours and type,
+// the four time-of-day palettes, the world/lake bounds, the sun path, fog
+// distances, wind, wave size, walker defaults, quality tiers, durations and
+// sound peaks. Product code reads from this module and nothing else — a
+// loose colour, size or count in a product source file fails the sandbox
+// gate (scripts/check-tokens.mjs).
+//
+// Values pinned by docs/design/stillwater.md are exact; the rest are chosen
+// defaults recorded in docs/DECISIONS.md. The export is frozen (including
+// the nested objects and arrays) so a token cannot be mutated at run time.
+
+function freezeDeep(node) {
+  if (node === null || typeof node !== "object" || Object.isFrozen(node)) return node;
+  for (const value of Object.values(node)) freezeDeep(value);
+  return Object.freeze(node);
+}
+
+const internal = {
+  // UI — serif titles (Georgia), system-sans body, scale 14/16/20/25/31/39 px
+  // (ratio 1.25), 1.25 spacing steps, corner radius 10 px.
+  ui: {
+    ink: "#f2ecdd",
+    quiet: "#b8bfae",
+    gold: "#e6c07b",
+    slate: "#202937",
+    typeScale: [14, 16, 20, 25, 31, 39],
+    spacing: [4, 8, 12, 16, 24, 32, 48, 64],
+    radius: 10,
+    border: { width: 1, color: "#46566e" },
+    shadow: "0 10px 30px rgba(8, 12, 22, 0.35)",
+  },
+
+  // One palette per time of day. skyTop, skyHorizon, fog, sun, water,
+  // terrain and grass all come from the same set, so the scene moves as one.
+  palettes: {
+    dawn: {
+      skyTop: "#5f7a96",
+      skyHorizon: "#e3c194",
+      fog: "#cbb49a",
+      sun: "#f2d9a4",
+      water: "#6f7f8e",
+      terrain: "#66704f",
+      grass: "#7d8461",
+    },
+    noon: {
+      skyTop: "#3c6a96",
+      skyHorizon: "#b7c9bb",
+      fog: "#9db3a2",
+      sun: "#f7e8b0",
+      water: "#3e5d72",
+      terrain: "#5f6c45",
+      grass: "#6f8449",
+    },
+    dusk: {
+      skyTop: "#29264a",
+      skyHorizon: "#dd8450",
+      fog: "#87584a",
+      sun: "#efa15e",
+      water: "#3b3350",
+      terrain: "#37304b",
+      grass: "#50432c",
+    },
+    night: {
+      skyTop: "#0b1126",
+      skyHorizon: "#1d2a45",
+      fog: "#131c30",
+      sun: "#e8e4d4",
+      water: "#0d1524",
+      terrain: "#131a29",
+      grass: "#1b2433",
+    },
+  },
+
+  // Slider position t in [0, 1]: dawn at t=0, noon at t=0.5, dusk at t=0.75,
+  // night at t=1; the dawn band (closer to dawn than to noon) ends at t=0.25.
+  time: { dawn: 0, noon: 0.5, dusk: 0.75, night: 1, dawnBandMax: 0.25 },
+
+  // World bounds — a 360 by 320 m walkable island. The lake sits strictly
+  // inside them (see DECISIONS.md).
+  world: { minX: -180, maxX: 180, minZ: -160, maxZ: 160 },
+
+  // Lake — a still basin, strictly inside the world bounds.
+  lake: { minX: -60, maxX: 60, minZ: -46, maxZ: 40, waterLevel: 1.0 },
+
+  // Sun path — angles in radians. Elevation goes negative at night.
+  sun: {
+    dawn: { azimuth: 0.35, elevation: 0.12 },
+    noon: { azimuth: -0.15, elevation: 1.15 },
+    dusk: { azimuth: 2.85, elevation: 0.10 },
+    night: { azimuth: 3.4, elevation: -0.30 },
+  },
+
+  // Distance fog, in metres, near before far at every stop.
+  fog: {
+    dawn: { near: 70, far: 240 },
+    noon: { near: 110, far: 340 },
+    dusk: { near: 55, far: 210 },
+    night: { near: 35, far: 150 },
+  },
+
+  // Wind and the size of the soft moving ripples (metres).
+  windSpeed: (2 * Math.PI) / 3,
+  waveSize: 0.08,
+
+  // Walker — speed and eye height pinned by the design direction;
+  // sensitivity and pitchLimit are chosen defaults.
+  walker: { speed: 2.5, eyeHeight: 1.6, sensitivity: 0.0025, pitchLimit: 1.4 },
+
+  // Quality tiers — grass count, reflection size and draw distance each
+  // strictly low < medium < high.
+  tiers: {
+    low: { grassCount: 800, reflectionSize: 128, drawDistance: 150 },
+    medium: { grassCount: 2000, reflectionSize: 256, drawDistance: 250 },
+    high: { grassCount: 4000, reflectionSize: 512, drawDistance: 400 },
+  },
+
+  // Durations (ms). The 3 s grass sway is the wind period.
+  durations: { fast: 100, normal: 200, slow: 400, grassSway: 3000 },
+
+  // Sound peaks — ambience and the dawn bird bed stay low, effects cap at 0.2.
+  // The one shared reverb is a routing fact recorded in docs/DECISIONS.md, not a number.
+  sound: { ambiencePeak: 0.1, birdPeak: 0.1, effectCeiling: 0.2 },
+};
+
+export const tokens = freezeDeep(internal);
