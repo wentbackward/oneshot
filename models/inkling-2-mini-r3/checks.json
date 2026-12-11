@@ -5,6 +5,7 @@
     "node ../../scripts/check-external-refs.mjs",
     "node ../../scripts/check-back-links.mjs",
     "node ../../scripts/check-design.mjs",
+    "node scripts/check-tokens.mjs",
     "for f in tests/*.test.mjs; do [ -e \"$f\" ] || continue; timeout 60 node \"$f\" || exit 1; done"
   ]
 }
