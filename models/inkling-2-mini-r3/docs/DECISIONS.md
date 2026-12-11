@@ -10,6 +10,11 @@
 - Reason: the documented exclusion was broken; the gate must be correct now, not the day three.js is vendored.
 - Alternatives: hand-editing the script once the vendor lands (rejected — the gate must be correct now). NOTE: the identical fix is owed on the foundation branch (#237, still in flight) when it unblocks; this entry records the requirement so the defect cannot be lost.
 
+## 2026-12-11 — check-tokens colour literal guard (stacked #237 portion)
+- Decision: `scripts/check-tokens.mjs` now matches rgba/hsla alongside rgb/hsl, and 4/8-digit hexes alongside 3/6-digit (`/#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b/i`) — the previous regexes green-lit natural semi-transparent colours like `rgba(8,12,22,0.35)` and 4/8-digit hexes.
+- Reason: the gate's whole job is to catch literal colours in product source files; a missed literal is a silent green light. `tests/check-tokens.test.mjs` pins rgba/hsla/4-hex/8-hex as failures.
+- Alternatives: a single `/#[0-9a-f]{3,8}\b/i` (rejected — it also matches 5/7-digit strings that are not valid colours, adding false positives); leaving the gate permissive (rejected — the defect the reviewer found). NOTE: the identical fix is owed on the foundation branch (#237, still in flight) when it unblocks; this entry records the requirement so the defect cannot be lost.
+
 ## 2026-12-11 — Direction file copied verbatim from the ticket
 - Decision: `docs/design/stillwater.md` holds the ticket's direction paragraphs, contrast lines and `Tokens: stillwater/src/tokens.js` line with no edits, no additions and no removals.
 - Reason: the acceptance criterion requires the file to be an exact copy. The reference screen line ("A reference screen shows…") is quoted as-is; it describes the later ticket's scope, not this one's.
