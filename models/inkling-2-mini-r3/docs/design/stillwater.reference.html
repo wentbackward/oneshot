@@ -104,7 +104,10 @@ paletteStrips.style.gridTemplateColumns = 'repeat(4, 1fr)';
 paletteStrips.style.gap = String(spacing[2]) + 'px';
 for (const strip of paletteStrips.children) {
   const name = strip.getAttribute('data-strip');
-  const palette = tokens.palettes[name];
+  const palette = name ? tokens.palettes[name] : undefined;
+  if (!palette) {
+    throw new Error(`palette-strips: no palette in the token file for data-strip "${name}"`);
+  }
   strip.style.height = String(spacing[5]) + 'px';
   strip.style.borderRadius = String(ui.radius) + 'px';
   strip.style.border = String(ui.border.width) + 'px solid ' + ui.border.color;
