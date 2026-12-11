@@ -8,7 +8,10 @@
 //     (the vendored three.js ships with the product and must not
 //     fail a product gate);
 //  2. a non-vendored product file with a literal colour still fails
-//     the gate — the exclusion is scoped and the guard still fires.
+//     the gate — the exclusion is scoped and the guard still fires;
+//  3. semi-transparent (rgba/hsla) and extended (4/8-digit hex)
+//     colour literals also fail the gate — a future product file
+//     must not green-light on them.
 //
 // Hermetic: no network, no wall clock, temp trees under os.tmpdir().
 // Run: node tests/check-tokens.test.mjs
@@ -64,6 +67,16 @@ check("a literal colour in a non-vendored product file fails the gate", () => {
     "stillwater/src/app.js": 'const colour = "#ffffff";\n',
   });
   assert.equal(res.status, 1, `gate should fail on a literal colour — ${res.stdout}${res.stderr}`);
+});
+
+check("rgba/hsla and 4/8-digit hex literals fail the gate", () => {
+  for (const literal of ["rgba(1, 2, 3, 0.5)", "hsla(120, 50%, 50%, 0.5)", "#abcd", "#aabbccdd"]) {
+    const res = runGate({
+      "stillwater/src/tokens.js": "export const tokens = {};\n",
+      "stillwater/src/app.js": `const colour = "${literal}";\n`,
+    });
+    assert.equal(res.status, 1, `gate should fail on colour literal '${literal}' — ${res.stdout}${res.stderr}`);
+  }
 });
 
 console.log(`check-tokens: ${passed} passed, ${failed} failed`);
