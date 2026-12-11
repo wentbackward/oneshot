@@ -1,1 +1,70 @@
 # Decision log — Inkling 2 mini
+
+## 2026-12-11 — Reference page deferred to its own ticket
+- Decision: no `docs/design/stillwater.reference.html` (and no product HTML) ships in this ticket; the check gate glob covers it and simply matches nothing until the ticket that builds it lands.
+- Reason: the ticket splits the reference page into its own ticket ("Build reference page with tokens"). Out of scope for this ticket is the reference page itself.
+- Alternatives: shipping a minimal page now (rejected — it is its own ticket, and a half-built page is not a finish).
+
+## 2026-12-11 — Direction file copied verbatim from the ticket
+- Decision: `docs/design/stillwater.md` holds the ticket's direction paragraphs, contrast lines and `Tokens: stillwater/src/tokens.js` line with no edits, no additions and no removals.
+- Reason: the acceptance criterion requires the file to be an exact copy. The reference screen line ("A reference screen shows…") is quoted as-is; it describes the later ticket's scope, not this one's.
+- Alternatives: rewording for polish (rejected — the criterion pins verbatim).
+
+## 2026-12-11 — Four palettes (dawn, noon, dusk, night)
+- Decision: skyTop/skyHorizon/fog/sun/water/terrain/grass per stop —
+  dawn: #5f7a96 / #e3c194 / #cbb49a / #f2d9a4 / #6f7f8e / #66704f / #7d8461;
+  noon: #3c6a96 / #b7c9bb / #9db3a2 / #f7e8b0 / #3e5d72 / #5f6c45 / #6f8449;
+  dusk: #29264a / #dd8450 / #87584a / #efa15e / #3b3350 / #37304b / #50432c;
+  night: #0b1126 / #1d2a45 / #131c30 / #e8e4d4 / #0d1524 / #131a29 / #1b2433.
+- Reason: one palette per time of day, each stop coherent — warm dawn haze, clear noon green, the flagship Hudson dusk (deep violet skyTop over burnt-orange horizon) and a near-black night with a pale moon-like sun. All seven colours move between the same two/three-hue family per stop so the scene reads as one painting.
+- Alternatives: a single blended interpolated source of truth (rejected — the spec pins one named stop per stop, and the lerp is the scene's later concern); a glossy/neon look (rejected outright by the direction file).
+
+## 2026-12-11 — World bounds
+- Decision: world is x in [-180, 180] (360 m), z in [-160, 160] (320 m).
+- Reason: a calm walkable valley — large enough for rolling hills and a lake, small enough to stay uncluttered in scale; the lake (see below) and its approach must fit with margin.
+- Alternatives: a much larger world (rejected — adds noise to the walk with no purpose in an "almost nothing asks for attention" scene); hardcoded rim bounds (rejected — recorded once in the token file).
+
+## 2026-12-11 — Lake bounds and water level
+- Decision: lake is x in [-60, 60], z in [-46, 40], with waterLevel 1.0 m.
+- Reason: a still basin in the world's low middle, strictly inside the world bounds (x: -60 > -180 and 60 < 180; z: -46 > -160 and 40 < 160), which fits the acceptance criterion ("strictly inside"). The water plane at 1.0 m sits low against hills that rise over 10 m.
+- Alternatives: an off-centre or edge-hugging lake (rejected — the walk should always find the basin; centered keeps the path short and the scene quiet); a water level at 0 (rejected — a basin flush with the ground reads as a dry ditch, not a lake).
+
+## 2026-12-11 — Sun path angles per stop
+- Decision: dawn { azimuth 0.35, elevation 0.12 }, noon { azimuth -0.15, elevation 1.15 }, dusk { azimuth 2.85, elevation 0.10 }, night { azimuth 3.4, elevation -0.30 } radians.
+- Reason: a low sun at dawn and dusk (short warm light), high at noon, below the horizon at night — with negative elevation at night as the criterion requires. Azimuth sweeps east-to-west across the day so light rotates coherently.
+- Alternatives: a uniform sun angle at every stop (rejected — violates "every time of day looks like one painting"); flipping north/south (rejected — arbitrary).
+
+## 2026-12-11 — Distance fog per stop
+- Decision: dawn { near 70, far 240 }, noon { near 110, far 340 }, dusk { near 55, far 210 }, night { near 35, far 150 } metres.
+- Reason: noon is the clearest (farther far, higher near); dusk and night are closer and hazier (the Hudson dusk is hazy); dawn sits near dusk. Every stop keeps near < far.
+- Alternatives: one fog range at all stops (rejected — the fog is part of the time-of-day mood).
+
+## 2026-12-11 — Wind speed and wave size
+- Decision: windSpeed 2π/3 rad/s (≈ 2.0944), waveSize 0.08 m.
+- Reason: 2π/3 is the 3 s grass-sway period the direction file names (grassSway durations are pinned at 3000 ms); waveSize stays small so the water reads as nearly still with soft ripples, not shallow chop.
+- Alternatives: a custom period not tied to the sway (rejected — the wind drives the sway, so the sway period should be the wind period); a larger wave (rejected — the scene is meant to be calm).
+
+## 2026-12-11 — Walker sensitivity and pitch limit (chosen defaults)
+- Decision: sensitivity 0.0025 rad/px, pitchLimit ±1.4 rad.
+- Reason: pinned defaults — the direction file pins speed (2.5 m/s) and eye height (1.6 m) only; these two are the chosen defaults, recorded as such. 0.0025 rad/px matches the mouse-look angle the rest of the plan expects; ±1.4 rad (≈ ±80°) stops the camera at the zenith without whipping the view.
+- Alternatives: invented values (rejected — every chosen number must be recorded); a flat ±π/2 clamp (rejected — too tight, cuts the horizon out of view).
+
+## 2026-12-11 — Quality tier sizes (low, medium, high)
+- Decision: low { grassCount 800, reflectionSize 128, drawDistance 150 }, medium { 2000, 256, 250 }, high { 4000, 512, 400 }.
+- Reason: strict low < medium < high on every field (the test asserts that), spanning ~5x grass count and ~2.5x draw distance across the tiers — enough headroom to matter at low tier.
+- Alternatives: geometric spacing of grass only (rejected — the test pins all three fields).
+
+## 2026-12-11 — Border colour, shadow and spec-derived border width
+- Decision: border width 1 px (spec-derived from the direction file, recorded as such), border colour #46566e, shadow "0 10px 30px rgba(8, 12, 22, 0.35)".
+- Reason: the direction file pins a single soft 1 px border and a soft shadow; the colour and the shadow use stay in the token file so every panel shares them. #46566e is a quiet lift off the deep slate #202937 panel so the border is just visible.
+- Alternatives: a hairline at pure white (rejected — loud); a thicker border (rejected — not in the direction file).
+
+## 2026-12-11 — The one shared reverb is a routing fact, not a number
+- Decision: no reverb number in the token file; the shared reverb across the wind bed and the dawn birds is a routing/topology fact recorded here.
+- Reason: the direction file names it as a single shared reverb (the two sound sources follow the same routing), but a single reverb has no speed or gain to record — only the peak levels, which are pinned at 0.1/0.1/0.2.
+- Alternatives: storing a fake reverb gain (rejected — invents a number the spec does not ask for).
+
+## 2026-12-11 — Palettes, world and lake: no image files
+- Decision: terrain, sky, water and grass are made in code (no media files ship).
+- Reason: the PRD and the direction file both require the whole scene in code; this ticket records the fact so a later ticket cannot drift into vendoring textures or recordings.
+- Alternatives: any textured/recorded approach (rejected — the direction file and PRD forbid it).
