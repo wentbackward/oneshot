@@ -1,4 +1,3 @@
-# Decision log — Inkling 2 mini
 
 ## 2026-12-11 — Reference page deferred to its own ticket
 - Decision: no `docs/design/stillwater.reference.html` (and no product HTML) ships in this ticket; the check gate glob covers it and simply matches nothing until the ticket that builds it lands.
@@ -68,6 +67,11 @@
 - Decision: terrain, sky, water and grass are made in code (no media files ship).
 - Reason: the PRD and the direction file both require the whole scene in code; this ticket records the fact so a later ticket cannot drift into vendoring textures or recordings.
 - Alternatives: any textured/recorded approach (rejected — the direction file and PRD forbid it).
+
+## 2026-12-11 — Reference page layout choices
+- Decision: title at typeScale[4] (31 px), summary and Walk button at typeScale[1] (16 px), control list at typeScale[0] (14 px), strips at spacing[5] (32 px) tall in a four-column grid with spacing[2] (12 px) gaps; body padding, panel padding/gap and button padding from tokens.ui.spacing; border width/colour from tokens.ui.border.width/color, radius from tokens.ui.radius and shadow from tokens.ui.shadow; background/ink/quiet from tokens.ui (slate/ink/quiet). Panel is a full-width quiet block (no width token exists, so no width is set).
+- Reason: every value on the page must come from the token file (the gate forbids literals); the spec is silent on layout, so these are the chosen defaults. The palette strips are painted from tokens.palettes[<strip>].skyTop -> skyHorizon and the Walk button's background from tokens.ui.gold.
+- Alternatives: inventing a width token (not allowed — the token file is the foundation ticket's deliverable); shipping untokenized literals (forbidden by the gate). The panel is intentionally content-light: it is a design reference, not a product screen.
 
 ## 2026-12-11 — Distinct-palettes guard is a sanity check, not a spec pin
 - Decision: the four-palettes test asserts no colour is shared within a stop and across stops (exactly 28 distinct colours, 7 × 4 stops).
