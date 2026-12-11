@@ -178,7 +178,7 @@ check("the sound peaks are pinned to 0.1/0.1/0.2", () => {
 });
 
 // 4. Chosen entries, loose presence + consistency ---------------------------
-check("the sky, fog, sun, water, terrain and grass colours are named per stop", () => {
+check("the four palette stops carry distinct colours (no stop reuses every colour)", () => {
   requireTokens();
   const seen = new Set();
   for (const stop of ["dawn", "noon", "dusk", "night"]) {
