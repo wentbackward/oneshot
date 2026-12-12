@@ -13,7 +13,7 @@
 // the star visibility, all read from timeOfDay(t).
 import * as THREE from "../vendor/three.module.js";
 import { tokens } from "./tokens.js";
-import { heightAt, slopeAt, colorRamp } from "./terrain.js";
+import { heightAt, slopeAt, relativeShade } from "./terrain.js";
 import { timeOfDay, START_TIME } from "./timeOfDay.js";
 import { createFog, applyFog } from "./fog.js";
 import { buildSkyDome, applySky } from "./sky.js";
@@ -23,9 +23,9 @@ const TERRAIN_SEGMENTS_Z = 90;
 const STAR_COUNT = 380;
 const STAR_RADIUS = 820;
 const SUN_LIGHT_DISTANCE = 250;
-const SUN_INTENSITY_BASE = 0.35;
-const SUN_INTENSITY_PEAK = 1.25;
-const SKY_THIN_SKY = 0.7; // hemisphere fill intensity
+const SUN_INTENSITY_BASE = 0.5;
+const SUN_INTENSITY_PEAK = 1.45;
+const SKY_THIN_SKY = 1.0; // hemisphere fill intensity
 
 // sRGB → linear (vertex colours are stored in linear space)
 function linearise(s) {
@@ -50,10 +50,10 @@ function buildTerrain() {
     const x = position.getX(i);
     const y = position.getY(i);
     const z = position.getZ(i);
-    const c = colorRamp(y, slopeAt(x, z));
-    colours[i * 3] = linearise(c[0]);
-    colours[i * 3 + 1] = linearise(c[1]);
-    colours[i * 3 + 2] = linearise(c[2]);
+    const s = relativeShade(y, slopeAt(x, z));
+    colours[i * 3] = linearise(s);
+    colours[i * 3 + 1] = linearise(s);
+    colours[i * 3 + 2] = linearise(s);
   }
   geometry.setAttribute("color", new THREE.BufferAttribute(colours, 3));
   geometry.computeVertexNormals();
@@ -127,6 +127,12 @@ export function createScene() {
   return moduleStage;
 }
 
+function paletteBrightness(hex) {
+  // Rough perceptual luminance of the palette terrain colour, linear space.
+  const c = new THREE.Color(hex);
+  return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+}
+
 export function applyTime(t) {
   if (!moduleStage) return;
   const stage = moduleStage;
@@ -138,8 +144,10 @@ export function applyTime(t) {
   stage.scene.background.set(o.skyHorizon);
   applySky(stage.skyDome, o.skyTop, o.skyHorizon);
 
-  stage.hemiLight.color.set(o.skyTop);
+  stage.hemiLight.color.set(o.skyHorizon);  // warm fill: the horizon haze, not the zenith
   stage.hemiLight.groundColor.set(o.terrainColour);
+  // Brighten the fill with time so the dark dusk palette stays readable.
+  stage.hemiLight.intensity = Math.max(1.15, Math.min(8.0, 0.30 / Math.max(0.012, paletteBrightness(o.terrainColour))));
 
   const [sx, sy, sz] = o.sunPosition;
   stage.sunLight.position.set(sx * SUN_LIGHT_DISTANCE, sy * SUN_LIGHT_DISTANCE, sz * SUN_LIGHT_DISTANCE);

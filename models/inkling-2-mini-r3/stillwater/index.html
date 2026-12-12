@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stillwater</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  #container { position: fixed; inset: 0; }
+  #container canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<div id="container"></div>
+<a id="exit-link" href="../../../index.html">Site</a>
+<script type="module">
+  import * as THREE from "./vendor/three.module.js";
+  import { tokens } from "./src/tokens.js";
+  import { createTimeOfDay } from "./src/timeOfDay.js";
+  import { heightAt } from "./src/terrain.js";
+  import { createScene, applyTime } from "./src/scene.js";
+
+  // The exit link is a small pill in the corner; its design values come
+  // from the token file, not from the page.
+  const link = document.getElementById("exit-link");
+  Object.assign(link.style, {
+    position: "fixed",
+    top: "0",
+    right: "0",
+    margin: `${tokens.ui.spacing[3]}px`,
+    padding: `${tokens.ui.spacing[1]}px ${tokens.ui.spacing[2]}px`,
+    background: tokens.ui.slate,
+    color: tokens.ui.ink,
+    border: `${tokens.ui.border.width}px solid ${tokens.ui.border.color}`,
+    borderRadius: `${tokens.ui.radius}px`,
+    fontFamily: "system-ui, sans-serif",
+    fontSize: `${tokens.ui.typeScale[0]}px`,
+    textDecoration: "none",
+    zIndex: 10,
+  });
+
+  // The renderer is created here — the entry page — never in the scene
+  // modules. The scene is a plain-node-importable assembly; the browser
+  // owns the canvas.
+  const container = document.getElementById("container");
+  const stage = createScene();
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 2000);
+
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  container.appendChild(renderer.domElement);
+  document.body.style.background = tokens.palettes.dusk.skyHorizon;
+
+  // A quiet establishing view: the walker stands on the ground at the
+  // southern shore and looks at the lake and the far hills.
+  const walkerHeight = heightAt(0, 60);
+  camera.position.set(0, walkerHeight + 1.6, 60);
+  camera.lookAt(0, 1.0, -30);
+
+  // Reduced motion — injected by the entry page. The scene never reads
+  // matchMedia and never sees a live-world source.
+  const controller = createTimeOfDay({
+    reducedMotion: () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  });
+
+  let lastNow = performance.now();
+  let frames = 0;
+  function tick(now) {
+    const dt = Math.min(0.05, (now - lastNow) / 1000);
+    lastNow = now;
+    controller.update(dt);
+    applyTime(controller.value);
+    renderer.render(stage.scene, camera);
+    frames += 1;
+    window.__frames = frames;
+    window.__time = controller.value;
+    window.__terrain = stage.terrain;
+    window.requestAnimationFrame(tick);
+  }
+  window.requestAnimationFrame(tick);
+
+  window.addEventListener("resize", () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+</script>
+</body>
+</html>
