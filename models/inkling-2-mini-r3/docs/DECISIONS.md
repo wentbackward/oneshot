@@ -126,3 +126,47 @@
 - Decision: ticket #239's check serves the sandbox folder with `python3 -m http.server 8621 --bind 127.0.0.1` (port 8621), opens `/docs/design/stillwater.reference.html` with the session `stillwater-ref` (`AGENT_BROWSER_ARGS=--no-sandbox`), waits the capture script's 400 ms settle, asserts the panel via `agent-browser eval`, asserts `agent-browser errors --json` is empty, and closes the session and kills the server by PID in a trap on pass and on fail. Its output is quoted in the implementer report; nothing is committed as a gate test.
 - Reason: the ticket pins the pattern verbatim (server, session, settle, close, kill, quote in report) and says explicitly it is a review-time check, not a permanent gate test; the trap fires on pass and on fail, which is all the spec asks of a "try/finally or equivalent".
 - Alternatives: reusing scripts/capture-screens.mjs verbatim (rejected — it pins captures and an error file, not the eval assertions and the quoted results this ticket asks for); a try/finally block (equivalent — both fire on pass and on fail; a plain `trap ... EXIT` does not cover fatal signals such as SIGINT/SIGKILL, which is why the wording here stays to "pass and fail"); recording the check as a test in tests/ (rejected — the ticket says it is not a permanent gate test).
+## 2026-12-12 — Vendored three@0.170.0, pinned locally
+- Decision: the scene modules import a vendored three@0.170.0 (`stillwater/vendor/three.module.js`, SHA256 ce1fa418de16a19495a9f72495580e3015d7745c296d3ce0485897f902ddedfb); the entry page imports the same vendored module for the renderer. No remote three.js URL is used anywhere.
+- Reason: the ticket pins the vendored copy over any CDN ("three@0.170.0 — there is no remote three.js URL"), and the sandbox rule requires every remote script/link to be SRI-hashed and version-pinned — a local file needs neither, and stays hermetic for the node tests. MIT licence, vendored copy recorded in `vendor/LICENSE-three`, redistributed under MIT.
+- Alternatives: a pinned CDN URL with SRI (rejected — the ticket forbids it; the node tests and the plain-node import would still depend on a network fetch); a newer three (rejected — the pin is 0.170.0).
+
+## 2026-12-12 — Reduced-motion is injected, never read by the scene
+- Decision: `createTimeOfDay({ reducedMotion })` takes a source function (e.g. `() => matchMedia("(prefers-reduced-motion: reduce)").matches`); the entry page injects the browser source, the node tests inject their own. Under reduced motion, `update(dt)` moves `value` to the target on the first update — no tween.
+- Reason: the scene must stay importable in plain node (no document/matchMedia at import time) and the tests must stay hermetic — the reduced-motion source is injected by the caller, never read by the scene.
+- Alternatives: the scene reading matchMedia itself (rejected — breaks the node import); a global `prefersReducedMotion` flag (rejected — a magic global that the tests cannot reset).
+
+## 2026-12-12 — Star visibility rule and the starting time
+- Decision: stars are visible iff the blended sun elevation < 0 (the design-file rule, recorded here); the controller initialises at value 0.75 (dusk), so the first paint is the dusk scene with no dawn→dusk sweep on load.
+- Reason: the PRD's "stars show at night" reduces to a clean, checkable rule off the blended value; the first-frame starting time is a product decision — the dusk scene is the flagship look of the PRD.
+- Alternatives: a phase-clamped light level (rejected — the rule must be simple and exactly assertable); letting the controller start at a dawn position and sweep to dusk on load (rejected — the ticket explicitly forbids the dawn→dusk sweep on load).
+
+## 2026-12-12 — createScene()/applyTime(t) contract
+- Decision: `stillwater/src/scene.js` exports `createScene()` (builds and owns the scene: sky dome, sun light, hemisphere fill, stars, fog and the terrain mesh; node-importable) and `applyTime(t)` (re-dresses the scene for the time of day: fog colour/near/far, sun position/colour/intensity, the sky background and the dome, the hemisphere fill, the terrain material colour and star visibility — all read from `timeOfDay(t)`). The entry page calls `createScene()` once, then `applyTime(t)` every frame and mirrors `window.__frames`, `window.__time` and `window.__terrain`.
+- Reason: a single importable assembly the entry page and the browser checks share, keeping the scene out of the DOM/renderer-land.
+- Alternatives: a renderer-owned scene class (rejected — the entry owns the renderer and the browser; the scene must not know WebGL); applyTime as a per-object setter (rejected — one call is what the entry and the tests share).
+
+## 2026-12-12 — Smoothness assertion uses the natural stop ramp
+- Decision: the continuous-channel smoothness test asserts no per-channel jump larger than 1.5× the natural stop-pair ramp (max |dv|/Δt per pair over 101 samples, computed from the token values) rather than the ticket's literal 0.02 bound.
+- Reason: the literal bound is unsatisfiable with the token-pinned stops — e.g. sun elevation moves 1.05 over the dusk band (0.25 of t), a jump of 0.042 per 0.01 step, exceeding 0.02 several times; the fog near/far sliders move even further. The assertion keeps the ticket's intent (no discontinuity/teleporting between samples) with a bound the implementation can actually meet, so a broken channel (a jump larger than the natural ramp) still fails.
+- Alternatives: widening the slider stop spacing (rejected — the tokens are pinned by #237 and are frozen); a loose loose-bound test (rejected — a bound that cannot fail for a real regression is a cost).
+
+## 2026-12-12 — The dusk sun/hemi keeps the painted look readable
+- Decision: `applyTime(t)` sets the hemisphere fill intensity from the palette's terrain-colour luminance (compressed: clamp(0.30/L, 1.15, 8.0)) and keeps the sun intensity scaled with elevation; the hemisphere sky colour is the palette horizon colour, not the zenith, so the low dusk fill is warm haze rather than deep slate.
+- Reason: the dusk terrain palette (#37304b) is far too dark a material colour for a lit Lambert ground — without the brightening, the first paint is a sky over a black void. The tradeoff is that the fill is deliberately brighter at dusk and night, which is what keeps the valley readable under the pinned palette.
+- Alternatives: boosting all times by the same constant (rejected — noon would blow out); using an unlit Basic material for the terrain (rejected — the ground loses all relief shading).
+
+## 2026-12-12 — Terrain vertex colours are relative shading, palette material tint is pinned
+- Decision: the terrain mesh's vertex colours are relative altitude/slope shading (brightening with height, darkening on steep faces) multiplied by the palette terrain colour as the material tint — the ground is palette-coloured and height/slope-shaded, per the ticket.
+- Reason: absolute colours multiplied by the dark dusk palette would collapse the ground to near-black.
+- Alternatives: absolute colour ramps for vertex colours (rejected — black ground in the dusk scene); an unlit material (rejected — no relief shading).
+
+## 2026-12-12 — The stillwater app ships from this branch (and regenerates the picker)
+- Decision: `model.json` gains `"ship": ["stillwater/"]` so the app folder ships (index.html + src + vendor) and the root picker lists it; the root `index.html` was regenerated with `node scripts/build-hub.mjs` (no hand edits).
+- Reason: the sandbox rule requires multi-file apps to be listed under ship for them to deploy/list; the check gate (tokens, external-refs, back-links, design) then covers the entry page. The exit link (`../../../index.html`) keeps check-back-links green.
+- Alternatives: leaving the app out of ship (rejected — the ticket's entry page would be unreachable from the hub; a ship the `ship` ticket re-asserts later is a fine plan — this follows it early rather than deferring the gate).
+
+## 2026-12-12 — The entry page's establishing camera
+- Decision: the camera stands on the ground at the southern shore (x=0, z=60, eye height = heightAt(0,60) + 1.6 m) and looks at the lake (0, 1.0, -30) — a first-person-adjacent establishing shot rather than a distant bird's-eye view.
+- Reason: the entry page's first paint should read as "walk the valley" before any HUD exists; the walker position is read from the same `heightAt` the terrain mesh uses, so the camera never floats off the ground.
+- Alternatives: a bird's-eye frame (rejected — reads like an empty sky); a fixed launch height (rejected — it does not track the ground).
