@@ -31,9 +31,13 @@ function clamp(value, lo, hi) {
 }
 
 export function createWalker(options = {}) {
+  // The last position whose ground is at or above the water level. The
+  // walker never leaves it — the lake clamp restores it on a rejected move.
+  let lastLand = { x: options.x ?? 0, z: options.z ?? 60 };
+
   const walker = {
-    x: options.x ?? 0,
-    z: options.z ?? 60,
+    x: lastLand.x,
+    z: lastLand.z,
     yaw: options.yaw ?? 0,
     pitch: options.pitch ?? 0,
     sensitivity: options.sensitivity ?? tokens.walker.sensitivity,
@@ -98,10 +102,6 @@ export function createWalker(options = {}) {
       };
     },
   };
-
-  // The last position whose ground is at or above the water level. The
-  // walker never leaves it — the lake clamp restores it on a rejected move.
-  let lastLand = { x: walker.x, z: walker.z };
 
   return walker;
 }
