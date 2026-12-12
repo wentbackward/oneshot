@@ -178,13 +178,23 @@ check("the sound peaks are pinned to 0.1/0.1/0.2", () => {
 });
 
 // 4. Chosen entries, loose presence + consistency ---------------------------
-check("the four palette stops carry distinct colours (no stop reuses every colour)", () => {
+const COLOURS_PER_STOP = 7;
+const STOPS = ["dawn", "noon", "dusk", "night"];
+
+check("the four palette stops carry distinct colours (no colour is shared across, or within, stops)", () => {
   requireTokens();
   const seen = new Set();
-  for (const stop of ["dawn", "noon", "dusk", "night"]) {
-    for (const colour of Object.values(tokens.palettes[stop])) seen.add(colour.toLowerCase());
+  for (const stop of STOPS) {
+    const perStop = new Set();
+    for (const colour of Object.values(tokens.palettes[stop])) {
+      const key = colour.toLowerCase();
+      assert.ok(!perStop.has(key), `palettes.${stop} reuses ${colour} within the stop`);
+      assert.ok(!seen.has(key), `palettes.${stop} reuses ${colour} from another stop`);
+      perStop.add(key);
+      seen.add(key);
+    }
   }
-  assert.ok(seen.size >= 8, "the four stops share at most a few colours only — palettes must carry distinct stops");
+  assert.equal(seen.size, STOPS.length * COLOURS_PER_STOP, `the four stops must carry ${STOPS.length * COLOURS_PER_STOP} distinct colours, got ${seen.size}`);
 });
 
 check("the world bounds are sane and strictly contain the lake", () => {
