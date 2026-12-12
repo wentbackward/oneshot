@@ -8,12 +8,12 @@
 ## 2026-12-11 — check-tokens vendor exclusion guard (stacked #237 portion)
 - Decision: `scripts/check-tokens.mjs` now excludes `stillwater/vendor/**` in the file branch as well as the directory branch — the walk previously only matched the vendor directory rel without a trailing separator, so a vendored file would fail the gate on first landing.
 - Reason: the documented exclusion was broken; the gate must be correct now, not the day three.js is vendored.
-- Alternatives: hand-editing the script once the vendor lands (rejected — the gate must be correct now). NOTE: the identical fix is owed on the foundation branch (#237, still in flight) when it unblocks; this entry records the requirement so the defect cannot be lost.
+- Alternatives: hand-editing the script once the vendor lands (rejected — the gate must be correct now). NOTE: the identical fix has since landed on the foundation branch (#237).
 
 ## 2026-12-11 — check-tokens colour literal guard (stacked #237 portion)
 - Decision: `scripts/check-tokens.mjs` now matches rgba/hsla alongside rgb/hsl, and 4/8-digit hexes alongside 3/6-digit (`/#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b/i`) — the previous regexes green-lit natural semi-transparent colours like `rgba(8,12,22,0.35)` and 4/8-digit hexes.
 - Reason: the gate's whole job is to catch literal colours in product source files; a missed literal is a silent green light. `tests/check-tokens.test.mjs` pins rgba/hsla/4-hex/8-hex as failures.
-- Alternatives: a single `/#[0-9a-f]{3,8}\b/i` (rejected — it also matches 5/7-digit strings that are not valid colours, adding false positives); leaving the gate permissive (rejected — the defect the reviewer found). NOTE: the identical fix is owed on the foundation branch (#237, still in flight) when it unblocks; this entry records the requirement so the defect cannot be lost.
+- Alternatives: a single `/#[0-9a-f]{3,8}\b/i` (rejected — it also matches 5/7-digit strings that are not valid colours, adding false positives); leaving the gate permissive (rejected — the defect the reviewer found). NOTE: the identical fix has since landed on the foundation branch (#237).
 
 ## 2026-12-11 — Direction file copied verbatim from the ticket
 - Decision: `docs/design/stillwater.md` holds the ticket's direction paragraphs, contrast lines and `Tokens: stillwater/src/tokens.js` line with no edits, no additions and no removals.
@@ -89,10 +89,10 @@
 - Reason: the spec leaves palettes chosen; this guard exists to catch a copy-paste regression that flattens the four stops into one palette, not to forbid a future ticket from intentionally sharing a colour.
 - Alternatives: retitle-only (rejected — the title must not overclaim and a weak assertion under it was the review finding); a loose `>= N distinct` count (rejected — a guard that can't fail for a real regression is a cost).
 
-## 2026-12-12 — Rebase-on-approval (rule-resolved-only)
-- Decision: `feat/237-design-foundation-tokens` was rebased onto origin/main after the factory amendment (7331505) moved the base; the branch sits on the new base and replays cleanly (no file overlap — the amendment touches only root files). The review record (`review-237`, VERDICT: APPROVE, 5 non-blocking should-fixes parked) covers the pre-rebase tree, which is content-identical to the post-rebase tree — reviewed pre-rebase; rebase was rule-resolved only.
-- Reason: the skill's rebase-on-approval permits keeping the pre-rebase review when the rebase is rule-resolved only; no content changed (tree identical, tests 16/16 + 1/1 green, gate exit 0).
-- Alternatives: a fresh rebase-round dispatch (rejected — would re-run an APPROVE branch with zero content change; the reviewer's evidence stays valid; the should-fix tail remains parked for the polish budget).
+## 2026-12-11 — Typography tokens and DOM-derived strip grid
+- Decision: `ui` tokens now carry typography — `fonts` (serif "Georgia, serif", sans "system-ui, sans-serif"; both spec-pinned), `weights` ({ emphasis: 600, body: 400 }), `lineHeights` ({ title: 1.2, summary: 1.5, body: 1.4 }) — and the reference page reads them instead of using literals: the body and every element inherit the sans family from the page once (title alone takes the serif), the title and button use the emphasis weight, the summary and list items use the body weight and body/summary line-heights. The strips' grid columns now derive from the number of `<div class="strip">` elements in the section.
+- Reason: the reference page was the one design surface still carrying typography literals scattered across it, which violates the one-place rule for design values; the fix is offered by the review as adding the weights/line-heights to the ui tokens and reading them via tokens.ui.*. Deriving the column count keeps "one strip per palette" honest without inventing a count token. Supersedes the "four-column grid" wording in the "Reference page layout choices" entry (the page now sizes the grid from the DOM).
+- Alternatives: naming the strip count in the token file (rejected — duplicates the DOM count, which is already the source of truth); keeping literal weights/line-heights in the page (rejected — violates the one-place rule); extending the check-tokens gate to fail on bare numbers (rejected — the review asks for values in the token file, not a new gate rule; weights/line-heights are not colour/size literals).
 
 ## 2026-12-11 — AC check (a) wording vs the reference-page deferral (parked, operator decision)
 - Decision: no resolution recorded here. The ticket's review-time check (a) reads "the token file stillwater/src/tokens.js present but excluded by its glob, **the reference page present-and-clean**", while the same ticket declares "the reference page is its own ticket" and the 2026-12-11 deferral record at the top of this file keeps the page out of this ticket. Both readings are defensible:
@@ -101,6 +101,11 @@
   The resolution is parked with the acceptance review / operator, not with this tree. If the acceptance review confirms reading (a), the deferral record above must be superseded to record that the reference page ships in this ticket. If reading (b) stands, this entry is the durable record that the tension exists.
 - Reason: the design-stage review (round 2/3, CHANGES) flags this conflict and assigns the decision to the acceptance review; silently picking one reading here would falsify the record either way.
 - Alternatives: silently keeping the current deferral record without noting the conflict (rejected — the conflict is real and the reviewer flagged it); re-scoping the ticket to ship the page now (rejected — that changes the plan, and the ticket's scope statement and the downstream plan both assign the page to #238).
+
+## 2026-12-12 — Rebase-on-approval (rule-resolved-only)
+- Decision: `feat/237-design-foundation-tokens` was rebased onto origin/main after the factory amendment (7331505) moved the base; the branch sits on the new base and replays cleanly (no file overlap — the amendment touches only root files). The review record (`review-237`, VERDICT: APPROVE, 5 non-blocking should-fixes parked) covers the pre-rebase tree, which is content-identical to the post-rebase tree — reviewed pre-rebase; rebase was rule-resolved only.
+- Reason: the skill's rebase-on-approval permits keeping the pre-rebase review when the rebase is rule-resolved only; no content changed (tree identical, tests 16/16 + 1/1 green, gate exit 0).
+- Alternatives: a fresh rebase-round dispatch (rejected — would re-run an APPROVE branch with zero content change; the reviewer's evidence stays valid; the should-fix tail remains parked for the polish budget).
 
 ## 2026-12-12 — Token-file exclusion is pinned by a one-probe test
 - Decision: `tests/check-tokens.test.mjs` asserts the gate excludes `stillwater/src/tokens.js` — a scratch tree under the temp directory holding the real gate script plus one probe file at the excluded path (carrying a literal hex colour), asserting the gate exits 0.
