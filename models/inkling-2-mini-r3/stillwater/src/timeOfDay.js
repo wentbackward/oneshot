@@ -21,7 +21,7 @@ const STOP_T = tokens.time;
 
 // The starting time: dusk. The first paint is the dusk scene — there is no
 // dawn→dusk sweep on load.
-const START_TIME = 0.75;
+export const START_TIME = 0.75;
 
 // Normal-mode easing: the time constant in seconds (value approaches the
 // target exponentially — ~63% of the remaining distance each time constant).

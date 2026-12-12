@@ -1,0 +1,152 @@
+// Stillwater — scene: the importable assembly of the whole valley.
+//
+// createScene() — builds and owns the Three.js scene: the sky dome, the
+// sun light, the hemisphere fill, the stars, the distance fog and the
+// terrain mesh (a height/slope-coloured ground built from heightAt(x, z),
+// spanning the token-file world bounds, with the lake basin below the
+// water level). Plain node-importable — no document, WebGL, matchMedia or
+// clock at import time; the renderer is created by the entry page only.
+//
+// applyTime(t) — re-dresses the scene for the time of day: the fog
+// colour/near/far, the sun light position/colour/intensity, the sky
+// background and the dome, the hemi fill, the terrain material colour and
+// the star visibility, all read from timeOfDay(t).
+import * as THREE from "../vendor/three.module.js";
+import { tokens } from "./tokens.js";
+import { heightAt, slopeAt, colorRamp } from "./terrain.js";
+import { timeOfDay, START_TIME } from "./timeOfDay.js";
+import { createFog, applyFog } from "./fog.js";
+import { buildSkyDome, applySky } from "./sky.js";
+
+const TERRAIN_SEGMENTS_X = 110;
+const TERRAIN_SEGMENTS_Z = 90;
+const STAR_COUNT = 380;
+const STAR_RADIUS = 820;
+const SUN_LIGHT_DISTANCE = 250;
+const SUN_INTENSITY_BASE = 0.35;
+const SUN_INTENSITY_PEAK = 1.25;
+const SKY_THIN_SKY = 0.7; // hemisphere fill intensity
+
+// sRGB → linear (vertex colours are stored in linear space)
+function linearise(s) {
+  return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+}
+
+function hash01(n) {
+  const s = Math.sin(n * 12.9898) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+function buildTerrain() {
+  const { minX, maxX, minZ, maxZ } = tokens.world;
+  const geometry = new THREE.PlaneGeometry(maxX - minX, maxZ - minZ, TERRAIN_SEGMENTS_X, TERRAIN_SEGMENTS_Z);
+  geometry.rotateX(-Math.PI / 2);
+  const position = geometry.attributes.position;
+  for (let i = 0; i < position.count; i += 1) {
+    position.setY(i, heightAt(position.getX(i), position.getZ(i)));
+  }
+  const colours = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i += 1) {
+    const x = position.getX(i);
+    const y = position.getY(i);
+    const z = position.getZ(i);
+    const c = colorRamp(y, slopeAt(x, z));
+    colours[i * 3] = linearise(c[0]);
+    colours[i * 3 + 1] = linearise(c[1]);
+    colours[i * 3 + 2] = linearise(c[2]);
+  }
+  geometry.setAttribute("color", new THREE.BufferAttribute(colours, 3));
+  geometry.computeVertexNormals();
+  const material = new THREE.MeshLambertMaterial({
+    vertexColors: true,
+    color: new THREE.Color(tokens.palettes.dusk.terrain),
+  });
+  const terrain = new THREE.Mesh(geometry, material);
+  terrain.name = "terrain";
+  return terrain;
+}
+
+function buildStars() {
+  const positions = new Float32Array(STAR_COUNT * 3);
+  for (let i = 0; i < STAR_COUNT; i += 1) {
+    const theta = hash01(i * 2 + 1) * Math.PI * 2;
+    const y = 0.06 + hash01(i * 2 + 2) * 0.9; // upper hemisphere, above the horizon line
+    const rr = Math.sqrt(Math.max(0, 1 - y * y));
+    positions[i * 3] = rr * Math.cos(theta) * STAR_RADIUS;
+    positions[i * 3 + 1] = y * STAR_RADIUS;
+    positions[i * 3 + 2] = rr * Math.sin(theta) * STAR_RADIUS;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  const material = new THREE.PointsMaterial({
+    size: 2,
+    sizeAttenuation: false,
+    transparent: true,
+    opacity: 0.9,
+    fog: false,
+  });
+  const stars = new THREE.Points(geometry, material);
+  stars.name = "stars";
+  return stars;
+}
+
+let moduleStage = null;
+
+export function createScene() {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(tokens.palettes.dusk.skyHorizon);
+
+  const terrain = buildTerrain();
+  scene.add(terrain);
+
+  const skyDome = buildSkyDome();
+  scene.add(skyDome);
+
+  const sunLight = new THREE.DirectionalLight(
+    new THREE.Color(tokens.palettes.dusk.sun),
+    SUN_INTENSITY_PEAK
+  );
+  scene.add(sunLight);
+
+  const hemiLight = new THREE.HemisphereLight(
+    new THREE.Color(tokens.palettes.dusk.skyTop),
+    new THREE.Color(tokens.palettes.dusk.terrain),
+    SKY_THIN_SKY
+  );
+  scene.add(hemiLight);
+
+  const stars = buildStars();
+  stars.visible = false;
+  scene.add(stars);
+
+  const fog = createFog(tokens.palettes.dusk.fog, tokens.fog.dusk.near, tokens.fog.dusk.far);
+  scene.fog = fog;
+
+  moduleStage = { scene, skyDome, sunLight, hemiLight, stars, terrain, fog };
+  applyTime(START_TIME); // the first paint is the dusk scene
+  return moduleStage;
+}
+
+export function applyTime(t) {
+  if (!moduleStage) return;
+  const stage = moduleStage;
+  const o = timeOfDay(t);
+
+  applyFog(stage.fog, o.fogColour, o.fogNear, o.fogFar);
+  stage.scene.fog = stage.fog;
+
+  stage.scene.background.set(o.skyHorizon);
+  applySky(stage.skyDome, o.skyTop, o.skyHorizon);
+
+  stage.hemiLight.color.set(o.skyTop);
+  stage.hemiLight.groundColor.set(o.terrainColour);
+
+  const [sx, sy, sz] = o.sunPosition;
+  stage.sunLight.position.set(sx * SUN_LIGHT_DISTANCE, sy * SUN_LIGHT_DISTANCE, sz * SUN_LIGHT_DISTANCE);
+  stage.sunLight.color.set(o.sunColour);
+  stage.sunLight.intensity = SUN_INTENSITY_BASE + (SUN_INTENSITY_PEAK - SUN_INTENSITY_BASE) * Math.max(0, o.sunElevation / 1.15);
+
+  stage.terrain.material.color.set(o.terrainColour);
+
+  stage.stars.visible = o.starVisible;
+}
