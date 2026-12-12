@@ -152,6 +152,7 @@
 - Alternatives: widening the slider stop spacing (rejected — the tokens are pinned by #237 and are frozen); a loose loose-bound test (rejected — a bound that cannot fail for a real regression is a cost).
 
 ## 2026-12-12 — The dusk sun/hemi keeps the painted look readable
+- **Superseded** by the 2026-12-12 "Dusk scene reads as a painting: sun disc, skyTop band, readable terrain" entry below — its hemiFill token (ratio 1.2, clamped to [1.15, 32.0]) is the formula the scene reads now; this entry is kept verbatim for the record. Its horizon-sky-colour observation survives: the hemisphere sky colour is the palette horizon colour, not the zenith.
 - Decision: `applyTime(t)` sets the hemisphere fill intensity from the palette's terrain-colour luminance (compressed: clamp(0.30/L, 1.15, 8.0)) and keeps the sun intensity scaled with elevation; the hemisphere sky colour is the palette horizon colour, not the zenith, so the low dusk fill is warm haze rather than deep slate.
 - Reason: the dusk terrain palette (#37304b) is far too dark a material colour for a lit Lambert ground — without the brightening, the first paint is a sky over a black void. The tradeoff is that the fill is deliberately brighter at dusk and night, which is what keeps the valley readable under the pinned palette.
 - Alternatives: boosting all times by the same constant (rejected — noon would blow out); using an unlit Basic material for the terrain (rejected — the ground loses all relief shading).
