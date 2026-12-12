@@ -9,12 +9,11 @@
 //     spec-derived shadow/color strings by design, so it must never turn
 //     the gate red.
 //
-// Hermetic: no network, no wall clock. The vendor probe writes one
-// throwaway file inside stillwater/vendor/ and removes it (and the
-// vendor directory, only if this test created it) afterwards. The token
-// probe runs the real gate against a scratch tree under the temp
-// directory — a copy of the check script plus one probe file at
-// stillwater/src/tokens.js — so the committed token file is never
+// Hermetic: no network, no wall clock. Both probes run the real gate
+// against a scratch tree under the temp directory — the vendor probe
+// writes one probe file at stillwater/vendor/probe.js, the token probe
+// one at stillwater/src/tokens.js — so the committed token file, an
+// existing stillwater/vendor/ and the rest of the tree are never
 // touched and no scratch output lands in the tree.
 // Run: node tests/check-tokens.test.mjs
 // ================================================================
@@ -26,8 +25,6 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const vendorDir = path.join(root, "stillwater", "vendor");
-const vendorProbe = path.join(vendorDir, "probe.js");
 
 let passed = 0;
 let failed = 0;
@@ -51,19 +48,21 @@ function runGate(cwd) {
 
 // The vendored three.js lands later (by design); the gate must never scan it.
 check("the gate excludes vendored three.js literals from the scan", () => {
-  const vendorExisted = fs.existsSync(vendorDir);
-  if (!vendorExisted) fs.mkdirSync(vendorDir, { recursive: true });
-  fs.writeFileSync(vendorProbe, "const colour = '#ff0000';\nconst size = '10px';\n");
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "check-tokens-vendor-probe-"));
   try {
-    const result = runGate(root);
+    fs.mkdirSync(path.join(scratch, "stillwater", "vendor"), { recursive: true });
+    fs.writeFileSync(
+      path.join(scratch, "stillwater", "vendor", "probe.js"),
+      "const colour = '#ff0000';\nconst size = '10px';\n"
+    );
+    const result = runGate(scratch);
     assert.equal(
       result.status,
       0,
       `gate must exit 0 on a vendored file carrying literals — got status ${result.status}:\n${result.stderr}`
     );
   } finally {
-    fs.rmSync(vendorProbe, { force: true });
-    if (!vendorExisted) fs.rmSync(vendorDir, { force: true, recursive: true });
+    fs.rmSync(scratch, { force: true, recursive: true });
   }
 });
 
