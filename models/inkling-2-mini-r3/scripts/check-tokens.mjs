@@ -70,4 +70,8 @@ if (problems.length) {
   for (const p of problems) console.error(`  - ${p}`);
   process.exit(1);
 }
-console.log(`check-tokens: ok (${targets.length} file(s) scanned, token file excluded)`);
+if (targets.length === 0) {
+  console.log("check-tokens: ok (0 file(s) scanned — nothing beyond the exclusions was checked: tree absent, present-but-empty, or token-file-/vendor-only)");
+} else {
+  console.log(`check-tokens: ok (${targets.length} file(s) scanned)`);
+}
