@@ -136,7 +136,7 @@ check("strafe left/right moves along the facing perpendicular", () => {
   const beforeLeft = { x: left.x, z: left.z };
   step(left, { forward: false, back: false, strafeLeft: true, strafeRight: false }, dt);
   assert.ok(Math.abs((left.x - beforeLeft.x) + speed * dt * Math.cos(yaw)) < 1e-7, "strafeLeft must reverse the perpendicular");
-  assert.ok(Math.abs((left.z - beforeLeft.z) + speed * dt * Math.sin(yaw)) < 1e-7, "strafeLeft must reverse the perpendicular");
+  assert.ok(Math.abs((left.z - beforeLeft.z) - speed * dt * Math.sin(yaw)) < 1e-7, "strafeLeft must reverse the perpendicular");
 });
 
 // 5. diagonal input stays at walking speed ──────────────────────────────────
