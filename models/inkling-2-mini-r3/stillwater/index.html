@@ -17,7 +17,7 @@
   import * as THREE from "./vendor/three.module.js";
   import { tokens } from "./src/tokens.js";
   import { createTimeOfDay } from "./src/timeOfDay.js";
-  import { heightAt } from "./src/terrain.js";
+  import { createWalker } from "./src/walk.js";
   import { createScene, applyTime } from "./src/scene.js";
 
   // The exit link is a small pill in the corner; its design values come
@@ -54,10 +54,43 @@
   document.body.style.background = tokens.palettes.dusk.skyHorizon;
 
   // A quiet establishing view: the walker stands on the ground at the
-  // southern shore and looks at the lake and the far hills.
-  const walkerHeight = heightAt(0, 60);
-  camera.position.set(0, walkerHeight + 1.6, 60);
-  camera.lookAt(0, 1.0, -30);
+  // southern shore, looking at the lake and the far hills. The walker is
+  // the source of the camera position and heading — it is the single
+  // place the walk lives.
+  const walker = createWalker({ x: 0, z: 60, yaw: 0, pitch: 0 });
+  camera.rotation.order = "YXZ";
+
+  // The WASD key state, assembled into the direction contract the walker
+  // understands — forward, back, strafe left and strafe right booleans.
+  const direction = { forward: false, back: false, strafeLeft: false, strafeRight: false };
+  const KEY_MAP = { KeyW: "forward", KeyS: "back", KeyA: "strafeLeft", KeyD: "strafeRight" };
+  window.addEventListener("keydown", (event) => {
+    const action = KEY_MAP[event.code];
+    if (action) direction[action] = true;
+  });
+  window.addEventListener("keyup", (event) => {
+    const action = KEY_MAP[event.code];
+    if (action) direction[action] = false;
+  });
+
+  // Clicking the world captures the mouse via the Pointer Lock API. If the
+  // API is missing or denied, the fallback path still tracks the mouse —
+  // every movement delta applies, and the camera is never clamped at the
+  // viewport edge.
+  renderer.domElement.addEventListener("click", () => {
+    try {
+      const request = renderer.domElement.requestPointerLock?.();
+      if (request && typeof request.catch === "function") request.catch(() => {});
+    } catch { /* the fallback path still tracks the mouse */ }
+  });
+  document.addEventListener("mousemove", (event) => {
+    walker.applyLook(event.movementX || 0, event.movementY || 0);
+  });
+
+  // The live walker mirror, updated every frame — the browser check below
+  // and the e2e ticket assert the walk is active and the walker moving.
+  const walkerMirror = { x: walker.x, z: walker.z, yaw: walker.yaw, pitch: walker.pitch };
+  window.__walker = walkerMirror;
 
   // Reduced motion — injected by the entry page. The scene never reads
   // matchMedia and never sees a live-world source.
@@ -72,6 +105,15 @@
     lastNow = now;
     controller.update(dt);
     applyTime(controller.value);
+    walker.applyMove(direction, dt);
+    const cameraPosition = walker.camera();
+    camera.position.set(cameraPosition.x, cameraPosition.y, cameraPosition.z);
+    camera.rotation.x = walker.pitch;
+    camera.rotation.y = walker.yaw;
+    walkerMirror.x = walker.x;
+    walkerMirror.z = walker.z;
+    walkerMirror.yaw = walker.yaw;
+    walkerMirror.pitch = walker.pitch;
     renderer.render(stage.scene, camera);
     frames += 1;
     window.__frames = frames;
