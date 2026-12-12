@@ -30,10 +30,10 @@ import * as childreg from "./childreg.ts";
 import { spawnPi, parentModelArg, type ChildResult } from "./child.ts";
 import { contractOfName, discoverRoles, findRole, type BaseRoleSource, type RoleContract, type RoleDef } from "./roles.ts";
 import { decideScore, parseScore } from "./score.ts";
-import { baseRef, branchRef, labelsApply, putStageRecord, readStageRecords, stageEntryKey, stageFingerprint, stageKey, stageSatisfied, stageState, stagesAt, type Fingerprint, type StageRecord, type StageState } from "./stages.ts";
+import { OVERRULE_REASON_MIN, putReviewOverrule, reportHash, reviewOverruled, baseRef, branchRef, labelsApply, putStageRecord, readStageRecords, stageEntryKey, stageFingerprint, stageKey, stageSatisfied, stageState, stagesAt, type Fingerprint, type StageRecord, type StageState } from "./stages.ts";
 import { freshDir, listFiles, materializeTrusted, runPrepare } from "./stageprep.ts";
 import { resolveRoleModel, selectRoleModel, TEXT_MODE_MARK, type RegistryModel } from "./modelselect.ts";
-import { listOpenIssues, listClosedIssueNumbers, setLifecycleLabel, latestComment, issueComments, addComment, type Issue } from "./issues.ts";
+import { ticketDeps, listOpenIssues, listClosedIssueNumbers, setLifecycleLabel, latestComment, issueComments, addComment, type Issue } from "./issues.ts";
 import { countShouldFixRounds, acceptTailDue } from "./polish.ts";
 import { scanStore, coveredTicketsFromScan } from "./scenarios.ts";
 import {
@@ -45,8 +45,8 @@ import {
 	writeCounter,
 	resetCounter,
 	driveStatePath,
-	readDriveState,
-	writeDriveState,
+	readClauseBlocks,
+	writeClauseBlocks,
 	resetDriveState,
 	readLoopHolds,
 	readGatePipeline,
@@ -86,6 +86,16 @@ export interface ToolContext {
 /** DEFAULT when no config resolves at all (spec 2026-11-15 §2: absent ⇒ 45). */
 const DEFAULT_TOOL_TIMEOUT_MINUTES = 45;
 
+/** Soft per-role duration hints for the receipt (a hint, not a timer — the child's silence
+ * watchdog, the board's OVER BOUND tag and devloop_cancel are the real net for a stuck child). */
+const EXPECTED_MINUTES: Record<string, number> = {
+	implementer: 45,
+	"code-reviewer": 15,
+	verifier: 20,
+	analyst: 15,
+	"scenario-writer": 15,
+};
+
 /**
  * Explicit test seam (tools.test.ts single-construction pin): counts buildContext calls.
  * The bound probe and the guarded run historically constructed the context TWICE per
@@ -95,6 +105,9 @@ const DEFAULT_TOOL_TIMEOUT_MINUTES = 45;
 export const testSeams = {
 	/** buildContext invocations (the single-construction pin counts deltas of this). */
 	contextBuilds: 0,
+	/** The per-role duration table: the unit test pins that each built-in role has its OWN
+	 * key (a mistyped key falls back to 15 with no error). Read-only to callers. */
+	expectedMinutes: EXPECTED_MINUTES,
 };
 
 export function buildContext(cwd: string): ToolContext {
@@ -169,6 +182,7 @@ function storedOutstandingReview(ctx: ToolContext, ticket: number): OutstandingR
 	}
 	const verdict = parseReviewVerdict(report);
 	if (verdict === "APPROVE") return undefined;
+	if (reviewOverruled(ctx.stateDir, ticket, report)) return undefined; // set aside by the orchestrator (#185)
 	return { verdict, path: p };
 }
 
@@ -178,10 +192,11 @@ function storedOutstandingReview(ctx: ToolContext, ticket: number): OutstandingR
  * 2026-12-09 §2.1) — an outstanding stage result is treated exactly like an outstanding
  * review verdict. A parked (non-required, budget-exhausted) stage is not a mission.
  */
-/** True when the stored code review of the ticket ends in APPROVE. */
+/** True when the stored code review of the ticket ends in APPROVE, or the orchestrator overruled it (#185). */
 function storedReviewApproved(ctx: ToolContext, ticket: number): boolean {
 	try {
-		return parseReviewVerdict(readFileSync(reportFilePath(ctx, `review-${ticket}`), "utf8")) === "APPROVE";
+		const report = readFileSync(reportFilePath(ctx, `review-${ticket}`), "utf8");
+		return parseReviewVerdict(report) === "APPROVE" || reviewOverruled(ctx.stateDir, ticket, report);
 	} catch {
 		return false;
 	}
@@ -204,16 +219,6 @@ export function noteFilePath(ctx: ToolContext, branch: string): string {
 
 /** Abort controllers for children this session spawned (session-lifetime registry). */
 const controllers = new Map<string, AbortController>();
-
-/** Soft per-role duration hints for the receipt (a hint, not a timer — the child's silence
- * watchdog, the board's OVER BOUND tag and devloop_cancel are the real net for a stuck child). */
-const EXPECTED_MINUTES: Record<string, number> = {
-	implementer: 45,
-	"code-reviewer": 15,
-	verifier: 20,
-	nalyst: 15,
-	"scenario-writer": 15,
-};
 
 /** The child's full report file (the receipt names it; written on completion). */
 export function reportFilePath(ctx: ToolContext, key: string): string {
@@ -351,11 +356,20 @@ async function implementerCompletion(ctx: ToolContext, key: string, entry: Dispa
 	}
 	if (verdict === "done") {
 		try {
-			execFileSync("bash", [path.join(ctx.scriptsDir, "open-pr.sh"), branch], {
+			const prOut = execFileSync("bash", [path.join(ctx.scriptsDir, "open-pr.sh"), branch], {
 				cwd: ctx.cfg.root,
 				env: process.env,
 				stdio: ["ignore", "pipe", "pipe"],
-			});
+			}).toString();
+			// The report file is the record of the run: it names the PR that this step opened
+			// (or found). The line is the script's own, so the two cannot differ.
+			const prLine = prOut.split("\n").find((l) => l.startsWith("opened PR for ") || /^PR for .* exists$/.test(l));
+			if (prLine) {
+				updateState(ctx.stateDir, (st) => {
+					const e = st[key];
+					if (e && e.status !== "running") e.report = `${(e.report ?? "").replace(/\n+$/, "")}\n\nPR: ${prLine}`.replace(/^\n+/, "");
+				});
+			}
 			// The try covers BOTH the PR open and the lifecycle label set; the warn names the
 			// step neutrally (ticket #143 review round 2: a label failure after a successful
 			// PR open must not read as a PR failure).
@@ -745,6 +759,7 @@ export function pendingStageLines(ctx: ToolContext, branches: readonly string[])
 function stageStateText(v: StageView): string {
 	const mode = v.record?.textMode && (v.state === "approve" || v.state === "changes") ? ` · ${TEXT_MODE_MARK}` : "";
 	if (v.state === "changes") return `changes (round ${v.record?.round ?? 1}/${v.stage.maxRounds})${mode}`;
+	if (v.state === "overruled") return `overruled (was changes, round ${v.record?.round ?? 1}/${v.stage.maxRounds})`;
 	return `${v.state}${mode}`;
 }
 
@@ -808,6 +823,9 @@ async function dispatchStage(ctx: ToolContext, stage: StageSpec, role: SpawnRole
 	}
 	if (prev?.result === "APPROVE" && prev.fingerprint === fp.fingerprint) {
 		return text(`STAGE ${stage.name} #${ticket}: already approved for this content (judged at ${prev.sha.slice(0, 9)}). No child was spawned.`);
+	}
+	if (prev?.result === "OVERRULED" && prev.fingerprint === fp.fingerprint) {
+		return text(`STAGE ${stage.name} #${ticket}: overruled by the orchestrator for this content (judged at ${prev.sha.slice(0, 9)}). No child was spawned; the stage is satisfied until the content changes.`);
 	}
 
 	const entry: DispatchEntry = {
@@ -1822,6 +1840,66 @@ function canSignal(pid: number): boolean {
 	return pid > 0;
 }
 
+/**
+ * Overrule a reviewer (ticket #185): the orchestrator sets aside a CHANGES REQUIRED verdict
+ * of the code review (no `stage`) or of one review stage, with a reason. It needs a verdict
+ * to overrule — it never pre-empts a review that did not run — and it leaves one comment on
+ * the ticket BEFORE it records anything (no audit trail, no overrule). It sets no label and
+ * it cannot touch the batch gate, the scenario stage or the plan loop.
+ */
+export async function overruleImpl(ctx: ToolContext, params: { ticket: number; stage?: string; reason: string }): Promise<AgentToolResult<undefined>> {
+	const err = (m: string): AgentToolResult<undefined> => ({ ...text(m), isError: true });
+	const ticket = params.ticket;
+	const reason = (params.reason ?? "").replace(/\s+/g, " ").trim();
+	if (reason.length < OVERRULE_REASON_MIN) return err(`OVERRULE REFUSED — the reason is too short (${reason.length} of at least ${OVERRULE_REASON_MIN} characters). Say why the verdict is set aside.`);
+	const state = reconcileState(ctx.stateDir).state;
+	if (state[String(ticket)]?.status === "running") return err(`OVERRULE REFUSED — the implementer of #${ticket} is running. Wait for its report.`);
+	if (state[`review-${ticket}`]?.status === "running") return err(`OVERRULE REFUSED — the code review of #${ticket} is running. Wait for its report.`);
+	const comment = (what: string, report: string | undefined): string | null => {
+		try {
+			addComment(ctx.repoSlug, ticket, `devloop: OVERRULED — the orchestrator set aside the CHANGES REQUIRED verdict of ${what}.\n\nReason: ${reason}\n\nThe report that was set aside: ${report ?? "(no report file)"}`);
+			return null;
+		} catch (e) {
+			return e instanceof Error ? e.message.split("\n")[0] : String(e);
+		}
+	};
+	if (params.stage === undefined) {
+		const p = reportFilePath(ctx, `review-${ticket}`);
+		let report: string;
+		try {
+			report = readFileSync(p, "utf8");
+		} catch {
+			return err(`OVERRULE REFUSED — #${ticket} has no stored code review. There is no verdict to overrule; dispatch the code-reviewer.`);
+		}
+		const verdict = parseReviewVerdict(report);
+		if (verdict === "APPROVE") return err(`OVERRULE REFUSED — the code review of #${ticket} is APPROVE. There is nothing to overrule.`);
+		if (verdict === null) return err(`OVERRULE REFUSED — the stored code review of #${ticket} has no verdict. Dispatch the code-reviewer again.`);
+		if (reviewOverruled(ctx.stateDir, ticket, report)) return text(`OVERRULED already: the code review of #${ticket}. Nothing was changed.`);
+		const failed = comment("the code review", p);
+		if (failed) return err(`OVERRULE REFUSED — the ticket comment could not be written (${failed}). An overrule needs its record on the ticket; nothing was changed.`);
+		putReviewOverrule(ctx.stateDir, { ticket, reportHash: reportHash(report), reason, at: Date.now() });
+		return text(`OVERRULED: the code review of #${ticket} (${verdict}). It counts as passed until a new review of the ticket lands. The reason is on the ticket. Next: run the required stages, if any, then label dl/approved.`);
+	}
+	const stage = stagesAt(ctx.cfg.stages, "review").find((s) => s.name === params.stage);
+	if (!stage) return err(`OVERRULE REFUSED — no review stage named '${params.stage}'. Known: ${stagesAt(ctx.cfg.stages, "review").map((s) => s.name).join(", ") || "(none)"}. The plan stages and the gate cannot be overruled.`);
+	if (state[stageEntryKey(stage.name, ticket)]?.status === "running") return err(`OVERRULE REFUSED — stage '${stage.name}' for #${ticket} is running. Wait for its report.`);
+	const branch = state[String(ticket)]?.branch;
+	if (!branch) return err(`OVERRULE REFUSED — no known branch for ticket #${ticket}.`);
+	const issue = await findOpenTicket(ctx.repoSlug, ticket);
+	if (!issue) return err(`OVERRULE REFUSED — ticket #${ticket} not found among open issues (already merged/closed?)`);
+	const records = readStageRecords(ctx.stateDir);
+	const view = reviewStageViews(ctx, branch, ticket, issue.labels, state, records, issue.body).find((v) => v.stage.name === stage.name);
+	if (!view) return err(`OVERRULE REFUSED — stage '${stage.name}' has no state for #${ticket}.`);
+	if (view.state === "overruled") return text(`OVERRULED already: stage ${stage.name} of #${ticket}, for this content. Nothing was changed.`);
+	if (view.state !== "changes" || !view.record) {
+		return err(`OVERRULE REFUSED — stage '${stage.name}' of #${ticket} is ${view.state}, not changes. Only a CHANGES result for the current content can be overruled${view.state === "pending" ? `; run it first: devloop_dispatch {stage: "${stage.name}", ticket: ${ticket}}` : ""}.`);
+	}
+	const failed = comment(`the review stage \`${stage.name}\` (round ${view.record.round}/${stage.maxRounds})`, view.record.report);
+	if (failed) return err(`OVERRULE REFUSED — the ticket comment could not be written (${failed}). An overrule needs its record on the ticket; nothing was changed.`);
+	putStageRecord(ctx.stateDir, { ...view.record, result: "OVERRULED", reason, at: Date.now() });
+	return text(`OVERRULED: stage ${stage.name} of #${ticket}. The stage is satisfied for this content; a change of the content makes it pending again. The reason is on the ticket. Next: if this stage set the ticket dl/blocked, set it back to dl/in-review; when every required stage is satisfied, label dl/approved.`);
+}
+
 export function cancelImpl(ctx: ToolContext, key: string): AgentToolResult<undefined> {
 	const state = readState(ctx.stateDir);
 	pruneDead(state);
@@ -2043,10 +2121,10 @@ export async function evaluateSettle(cwd: string): Promise<{ entries: { type: "c
 		// clause, and a done entry with no RUNNING review drives the review clause (the #121/
 		// #124 shapes, now owned by the classification in stopgate.ts).
 		const storeOn = scenariosOn(cfg);
-		// Repeat-breaker state (ticket #147): persisted next to the bounded counter file (it
-		// survives session restarts; any change to the drive state resets the count).
+		// Repeat-breaker state (tickets #147, #184): one count for each drive clause, persisted
+		// next to the bounded counter file. A new orchestrator session clears it.
 		const dpath = driveStatePath(ctx.cfg.root);
-		const dstate = readDriveState(dpath);
+		const dcounts = readClauseBlocks(dpath);
 		// Declared orchestrator holds (ticket #164): the raw registry read (missing/corrupt ⇒
 		// []) plus the expiry facts — every ticket whose dispatch entry is terminal. Expiry is
 		// evaluated inside the gate, BEFORE any suppression (the anti-masking invariant).
@@ -2080,6 +2158,7 @@ export async function evaluateSettle(cwd: string): Promise<{ entries: { type: "c
 				}
 			}
 		}
+		const depsOf = ticketDeps(ctx.repoSlug);
 		const decision = evaluateStopGate({
 			fastCheckPassed: fc.passed,
 			fastCheckTail: fc.tail,
@@ -2092,7 +2171,7 @@ export async function evaluateSettle(cwd: string): Promise<{ entries: { type: "c
 				return {
 					number: i.number,
 					blocked: i.labels.includes("dl/blocked"),
-					deps: [...i.body.matchAll(/Depends on #(\d+)/g)].map((m) => Number(m[1])),
+					deps: depsOf(i),
 					labels: i.labels,
 					implementer: impl?.role === "implementer" ? impl.status : undefined,
 					reviewRunning: state[`review-${i.number}`]?.status === "running",
@@ -2107,8 +2186,8 @@ export async function evaluateSettle(cwd: string): Promise<{ entries: { type: "c
 			cap: cfg.heavy.slots,
 			scenariosOn: storeOn,
 			covered: storeOn ? coveredTicketsFromScan(scanStore(ctx.paths.scenariosDir)) : [],
-			lastDriveFingerprint: dstate?.fp,
-			driveBlocks: dstate?.n ?? 0,
+			clauseBlocks: dcounts,
+			now: Date.now(),
 			holds: readLoopHolds(ctx.stateDir),
 			holdBlockersTerminal,
 			// The gate pipeline (ticket #176): APPROVE'd reviews + train-record riders read
@@ -2117,33 +2196,29 @@ export async function evaluateSettle(cwd: string): Promise<{ entries: { type: "c
 			stageWork,
 			planWork,
 		});
+		// The clause counts that stay: only the keys that exist now (ticket #184). A clause
+		// whose tickets changed has a new key, so its count starts again.
+		const keep = (live: string[]): Record<string, number> => Object.fromEntries(Object.entries(dcounts).filter(([k]) => live.includes(k)));
 		if (decision.action === "pass") {
 			if (decision.gaveUp) {
-				// The exhausted red-fast-check/dirty clause gives up BEFORE classifying the
-				// drive: that settle never evaluated the drive state, so its repeat file
-				// survives — a green return under the identical fingerprint CONTINUES the
-				// K-cycle (n=K → release) instead of re-burning a full 3-block cycle (ticket
-				// #147 review round 2).
+				// The exhausted red-fast-check/dirty clause gives up BEFORE the drive is read:
+				// the clause counts stay as they are.
 				resetCounter(counterPath(ctx.cfg.root));
 			} else {
-				// A passed settle that DID evaluate the drive (the K-cycle release or a
-				// settle where no clause drives) ends the repeat state: a drive state that
-				// vanishes and later returns must restart the K-cycle from block 1, not
-				// inherit a stale (fingerprint, K) — the audit line's "any change re-blocks"
-				// promise (ticket #147 review follow-up). The non-gaveUp pass is the only
-				// path that clears the file.
-				resetDriveState(dpath);
+				writeClauseBlocks(dpath, keep(decision.liveKeys ?? []));
 			}
-			// The K-repeat release audit rides the console — never the bounded-counter file.
+			// The audit line rides the console — never the bounded-counter file.
 			if (decision.audit) console.error(decision.audit);
 			return undefined; // let the agent settle
 		}
 		if (decision.bumpCounter) {
 			const cp = counterPath(ctx.cfg.root);
 			writeCounter(cp, readCounter(cp) + 1);
-		} else if (decision.fingerprint) {
-			// A drive block: advance the repeat state (a fresh fingerprint restarts the count).
-			writeDriveState(dpath, decision.fingerprint, (dstate && dstate.fp === decision.fingerprint ? dstate.n : 0) + 1);
+		} else if (decision.keys) {
+			// A drive block: each clause in the message has one more nudge.
+			const next = keep(decision.liveKeys ?? []);
+			for (const k of decision.keys) next[k] = (next[k] ?? 0) + 1;
+			writeClauseBlocks(dpath, next);
 		}
 		return {
 			entries: [{ type: "custom_message", customType: "devloop-stop-gate", content: decision.message, display: true }],
@@ -2153,6 +2228,16 @@ export async function evaluateSettle(cwd: string): Promise<{ entries: { type: "c
 		// A broken gate must never wedge the agent: fail open, report loudly.
 		console.error(`devloop stop-gate error (settling anyway): ${(e as Error).message}`);
 		return undefined;
+	}
+}
+
+/** A new orchestrator session gets every drive instruction again (ticket #184): the
+ * clause counts of the session before it are cleared. Best effort. */
+export function resetDriveRepeat(root: string): void {
+	try {
+		resetDriveState(driveStatePath(root));
+	} catch {
+		/* not a git repository, or no state: nothing to clear */
 	}
 }
 
@@ -2259,7 +2344,7 @@ export function makeTools(instructions?: string): Array<ToolDefinition<TSchema, 
 				if (pending.length > 0) {
 					const tail = pending.join("\n");
 					return {
-						...text(`GATE REFUSED — stage-pending: a required review stage is not satisfied for the current content of these branches. Nothing was checked.\n${tail}\nRun devloop_dispatch {stage, ticket} for each pending stage (a "changes" stage first needs the implementer's fix round), then gate again.`),
+						...text(`GATE REFUSED — stage-pending: a required review stage is not satisfied for the current content of these branches. Nothing was checked.\n${tail}\nRun devloop_dispatch {stage, ticket} for each pending stage (a "changes" stage first needs the implementer's fix round, or devloop_overrule when its findings give no path forward), then gate again.`),
 						details: { status: "error", tail, exitCode: 0, refusal: "stage-pending" } as GateOutcome,
 						isError: true,
 					};
@@ -2326,6 +2411,7 @@ export function makeTools(instructions?: string): Array<ToolDefinition<TSchema, 
 					.map(([k, e]) => `| #${k} | ${e.role} | ${e.branch ?? "-"} | ${e.status}${e.textMode ? ` (${TEXT_MODE_MARK})` : ""} | ${new Date(e.startedAt).toISOString().slice(0, 16).replace("T", " ")} |`)
 					.join("\n");
 				const openIssues = listOpenIssues(ctx.repoSlug);
+				const depsOf = ticketDeps(ctx.repoSlug);
 				// Review stages (spec 2026-12-09 §3.2 rule 3): per in-review ticket, each applicable
 				// stage and its state. The section exists only when a review stage is configured.
 				const stageRows: string[] = [];
@@ -2347,7 +2433,7 @@ export function makeTools(instructions?: string): Array<ToolDefinition<TSchema, 
 					.map((i) => {
 						const labels = i.labels.filter((l) => l.startsWith("dl/"));
 						const labelNames = labels.join(", ") || "-";
-						const deps = [...i.body.matchAll(/Depends on #(\d+)/g)].map((m) => `#${m[1]}`).join(" ");
+						const deps = depsOf(i).map((d) => `#${d}`).join(" ");
 						// Polish depth (ticket #105): only a ticket in the review window can accrue
 						// should-fix rounds; a tracker blip there degrades to "-" (status never fails
 						// on an auxiliary probe) and an at-cap depth is flagged for the accept-tail branch.
@@ -2393,7 +2479,21 @@ export function makeTools(instructions?: string): Array<ToolDefinition<TSchema, 
 		execute: (_id, _params, _s, _u, toolCtx) => runBounded(TOOL_NAMES.pause, toolCtx, (c) => pauseImpl(c)),
 	});
 
-	return [dispatch, cancel, pause, gate, merge, status];
+	const overruleSchema = Type.Object({
+		ticket: Type.Number({ description: "Ticket whose reviewer verdict is overruled" }),
+		stage: Type.Optional(Type.String({ description: "Name of the review stage to overrule; omit to overrule the code review" })),
+		reason: Type.String({ description: "Why the verdict is set aside (at least 20 characters; it is recorded on the ticket)" }),
+	});
+	const overrule = defineTool({
+		name: TOOL_NAMES.overrule,
+		label: "Overrule a reviewer",
+		description:
+			"Overrule a CHANGES REQUIRED verdict of the code review (no stage) or of one review stage (stage) for a ticket, with a reason. Use it when the findings give no path forward (nothing to fix, or the content belongs to another ticket) or are not critical. Never use it for a correctness or security finding, or to save time. Needs an existing CHANGES verdict for the current content; records the reason as a comment on the ticket; the result reads OVERRULED and counts as passed until the content (stage) or the review report (code review) changes. Cannot overrule the batch gate, the scenario stage or the plan loop. Sets no label.",
+		parameters: overruleSchema,
+		execute: (_id, params: Params<typeof overruleSchema>, _s, _u, toolCtx) => runBounded(TOOL_NAMES.overrule, toolCtx, (c) => overruleImpl(c, params)),
+	});
+
+	return [dispatch, cancel, pause, gate, merge, status, overrule];
 }
 
 // Re-export for index.ts and tests.

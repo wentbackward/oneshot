@@ -249,10 +249,12 @@ hrows() {
       | select((.reason | type) == "string")
       | select((.heldAt | type) == "number" and (.heldAt >= 0))
       | select(.blocker | posint)
+      | select((has("until") | not) or .until == "closed")
       | [((.tickets | map(tostring) | join(","))),
          (.reason | gsub("[\n\r|]"; " ")),
          ((.heldAt | if floor == . then floor else . end) | tostring),
-         (.blocker | tostring)]
+         (.blocker | tostring),
+         (.until // "")]
       | join("|")' "$f" 2>/dev/null
   else
     python3 -I -c 'import json, math, sys
@@ -279,9 +281,12 @@ for e in d:
     b = e.get("blocker")
     if not posint(b):
         continue
+    u = e.get("until", "")
+    if u not in ("", "closed"):
+        continue
     r = r.replace("\n", " ").replace("\r", " ").replace("|", " ")
     hs = str(int(h)) if isinstance(h, int) or h.is_integer() else repr(h)
-    print(",".join(str(x) for x in t) + "|" + r + "|" + hs + "|" + str(b))' "$f" 2>/dev/null
+    print(",".join(str(x) for x in t) + "|" + r + "|" + hs + "|" + str(b) + "|" + u)' "$f" 2>/dev/null
   fi
 }
 
@@ -433,21 +438,15 @@ for i in $idx_other; do
   has_lbl dl/in-progress "$lbls" && cnt_prog=$((cnt_prog + 1))
 done
 
-# bd_question I: the first line of the blocking question of ticket index I. The report
-# lands as the NEWEST comment (it supersedes the body); extraction is the shared
-# dl_blocked_question (lib/common.sh) — the watch's blocked-nudge (ticket #104) uses the
-# same rule, so both operator surfaces show the same question.
+# bd_question I: the first line of the blocking question of ticket index I. The comments
+# are read from the newest to the oldest, then the body (ticket #183); extraction is the
+# shared dl_blocked_question_thread (lib/common.sh) — the watch's blocked-nudge (ticket
+# #104) uses the same rule, so both operator surfaces show the same question.
 bd_question() {
-  local i=$1 n ctext="" cview cc
+  local i=$1 n cview=""
   n=${T_NUM[i]}
-  if [ "$have_gh" -eq 1 ]; then
-    if cview=$(gh issue view "$n" --json comments 2>/dev/null); then
-      cc=$(( $(printf '%s\n' "$cview" | grep -oE '"body"[[:space:]]*:' | wc -l) ))
-      # issue view's top level is an OBJECT (unlike the issue-list array): comments.N.body
-      [ "$cc" -gt 0 ] && ctext=$(json_get "comments.$((cc - 1)).body" <<<"$cview")
-    fi
-  fi
-  dl_blocked_question "${ctext:-${T_BODY[i]}}"
+  [ "$have_gh" -eq 1 ] && cview=$(gh issue view "$n" --json comments 2>/dev/null || true)
+  dl_blocked_question_thread "$cview" "${T_BODY[i]}"
 }
 # bd_branch_for N: the branch of ticket N, from the LOCAL remote refs (no fetch). A
 # candidate is a branch whose slug starts with "<N>[-_.]"; the candidate carrying an
@@ -550,7 +549,7 @@ done
 # machine-verifiable wait (its genuinely-stuck shape expires into the gate's nudge on its
 # own), so this section is visibility, never a gate.
 hf="$DL_STATE/loop-holds.json"
-while IFS='|' read -r htk hrsn hhda hblk; do
+while IFS='|' read -r htk hrsn hhda hblk huntil; do
   [ -n "$htk" ] && [ -n "$hblk" ] || continue
   # Expiry 1: the blocker is CLOSED — only on POSITIVE closed knowledge (the closed-issue
   # list). Absence from the open-issue list is {closed} ∪ {untracked}, and reading it as
@@ -563,8 +562,9 @@ while IFS='|' read -r htk hrsn hhda hblk; do
   fi
   # Expiry 2: the blocker's dispatch entry exists and is terminal (no entry = unverifiable
   # = active). A "running" entry whose pid is dead counts as terminal — the same reclaim
-  # reconcileState persists for the gate (review #164 round 1 nit 2).
-  if [ "$h_expired" -eq 0 ] && [ -f "$df" ]; then
+  # reconcileState persists for the gate (review #164 round 1 nit 2). A hold
+  # `until: closed` (ticket #184) has no expiry 2: only the closed blocker ends it.
+  if [ "$h_expired" -eq 0 ] && [ "$huntil" != closed ] && [ -f "$df" ]; then
     h_bst=$(djf "$df" "$hblk" status)
     if [ -n "$h_bst" ] && [ "$h_bst" != running ]; then
       h_expired=1
@@ -585,7 +585,8 @@ while IFS='|' read -r htk hrsn hhda hblk; do
     [ "$hold_ms" -gt 0 ] && [ "$h_d" -gt "$hold_ms" ] && h_stale=1
     ;;
   esac
-  printf 'holds: %s held %s — %s (blocker #%s)\n' "$h_tl" "$h_age" "${hrsn:--}" "$hblk"
+  h_un=""; [ "$huntil" = closed ] && h_un=", until it is closed"
+  printf 'holds: %s held %s — %s (blocker #%s%s)\n' "$h_tl" "$h_age" "${hrsn:--}" "$hblk" "$h_un"
   [ "$h_stale" -eq 1 ] && printf '  └─ Q: HOLD %s held %s — %s — the blocker #%s is still the right constraint?\n' "$h_tl" "$h_age" "${hrsn:--}" "$hblk"
 done < <(hrows "$hf" || true)
 

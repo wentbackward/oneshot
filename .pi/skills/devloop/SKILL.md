@@ -37,8 +37,8 @@ and act on them.
 
 ## 1. Tickets
 
-- One GitHub issue per work item: acceptance criteria as a checklist, `Depends on #n` lines in the
-  body for dependencies, sensible labels. You create issues mechanically (`gh issue create`); the
+- One GitHub issue per work item: acceptance criteria as a checklist, a `Depends on #n` line in the
+  body for dependencies (several: `Depends on #n, #m`), sensible labels. You create issues mechanically (`gh issue create`); the
   CONTENT comes from the analyst (§1.1) or from the user's steer (§8). You do not invent scope
   yourself.
 
@@ -75,10 +75,14 @@ end with a `<!-- multipi:vars … -->` line, copy the `multipi:vars` line from t
 every ticket body, unchanged — the loop reads the ticket's variables from it):
 
 1. `gh issue create` with the planned title and a body carrying the plan's `Why`, the acceptance
-   criteria as `- [ ]` checkboxes, `Depends on #<numbers>` (resolve titles to the numbers as you
-   create, in order), the `Size: S|M` line and the `Visual: yes|no` line. Keep the body verbatim
-   from the plan — no rewriting.
-2. Collect the new numbers; `gh issue list` to confirm the board matches the plan.
+   criteria as `- [ ]` checkboxes, the dependency line, the `Size: S|M` line and the
+   `Visual: yes|no` line. Keep the body verbatim from the plan — no rewriting — with ONE
+   exception: in the plan's `Depends on: <titles>` line, replace each title with the number of
+   its ticket (resolve as you create, in order): `Depends on: #12, #13`. `Depends on: none`
+   stays as it is.
+2. Collect the new numbers; `gh issue list` to confirm the board matches the plan. Then set the
+   tracker's native dependencies from the body lines: `scripts/ticket-deps.sh <every new number>`
+   (rc 0 = done; rc 7 = the tracker refused — the body lines still hold the tickets, continue).
 3. Comment the plan's **Out of scope** list on the FIRST ticket (scope transparency for humans).
 
 Then dispatch implementers per the normal rules. If the analyst came back `STATUS: BLOCKED`
@@ -139,6 +143,16 @@ Then dispatch implementers per the normal rules. If the analyst came back `STATU
   expiry runs BEFORE the suppression, so a stale hold never masks a startable ticket) — still,
   CLEAR the entry when the condition ends (rewrite the file; `[]` = no holds). A hold is for
   genuinely-blocked-on work, never for skipping the queue you should be driving.
+  A hold as above stops only the DISPATCH nudge. For a ticket that is past dispatch (the
+  review, stage, gate or merge nudge), add `"until": "closed"` to the entry: it withholds the
+  ticket from every nudge, and it ends only when the blocker ticket is closed.
+- **A nudge that you cannot follow:** each stop-gate line starts with `[n/3]` — how many times the
+  loop gave this same instruction. After 3 it stops asking until the named tickets change. If you
+  cannot do the instruction now, do NOT act against your own judgement to satisfy it (for example:
+  never gate a branch that holds work which is not approved). Record a hold, or set `dl/blocked`
+  with the question for the operator. Give the reason one time, in a few lines, and end the turn.
+  Do not repeat an earlier answer. The gate nudge names an approved ticket only when each of its
+  dependencies is closed, approved or gated; if not, the ticket waits and no nudge names it.
 - After every report, gate or merge, dispatch the next startable ticket in the SAME turn. Continuous
   work is the norm; stopping to narrate is not.
 - **Cycle cleanup (only when `.devloop.json` sets `"factory": "dark"`):** once per loop cycle —
@@ -169,6 +183,25 @@ On the child's report (the report tail under "Late reports", once per child):
   with what you know and re-dispatch.
 
 ## 4. Review loop (every branch, before the gate)
+
+**You judge the reviewers (ticket #185).** A reviewer gives a verdict; you decide what the loop
+does with it. `devloop_overrule {ticket, reason}` sets aside a `CHANGES REQUIRED` code review;
+`devloop_overrule {ticket, stage: "<name>", reason}` sets aside a `CHANGES` stage result. The
+reason goes on the ticket as a comment, and the result reads `overruled`.
+- Overrule when there is NO PATH FORWARD: the verdict has no finding to fix; the findings are
+  about content of a different ticket (a branch built on its dependency); the stage could not
+  judge (for example: no pictures for a ticket with no visual work); the same finding comes
+  back after a correct fix.
+- Overrule when the findings are NOT CRITICAL and the reviewer keeps asking: names, style,
+  taste. Park them in the reason; the work goes on.
+- Do NOT overrule a finding about correctness, security or lost data. Do NOT overrule to save
+  time, or before you read the report. Do not overrule a verdict that does not exist: run the
+  review first.
+- Overrule early. Do not use the review rounds on a verdict that you already know is wrong;
+  after `max_rounds` the ticket goes to `dl/blocked` and waits for a human.
+- After an overrule: if the stage set the ticket `dl/blocked`, set it back to `dl/in-review`.
+  Then continue as after an APPROVE (the stages, then `dl/approved`).
+- You cannot overrule the batch gate, the scenario stage or the plan loop.
 
 `devloop_dispatch {role: "code-reviewer", ticket: <n>}` reviews the ticket's branch independently of
 the implementer. Never skip it; never merge on the implementer's self-review.
@@ -237,7 +270,7 @@ stage, once the code review is APPROVE:
   brief states the stage findings as its mission, and the collect checks of §4 apply (head
   moved, findings cited). After the fix round dispatch the code-reviewer again, THEN the
   stages; a stage whose files did not change answers `already approved`.
-- Label `dl/approved` only when every REQUIRED stage reads `approve` or `skipped`. The gate
+- Label `dl/approved` only when every REQUIRED stage reads `approve`, `overruled` or `skipped`. The gate
   enforces it: `devloop_gate` refuses with `stage-pending` and names the branch and the stages.
 - A stage in `text mode — no vision model` judged without seeing images: say so when you
   report the ticket.

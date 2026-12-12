@@ -283,6 +283,34 @@ dl_gate_dir() {
   fi
 }
 
+# dl_deps_from_text < TEXT -> the dependency numbers of the FIRST reference cluster after
+# each "Depends on" marker (deduped, one per line, order preserved). The marker is read in
+# any case, with an optional colon ("Depends on: #2" — ticket #182). The cluster is the
+# run of "#<n>" refs that follows — separated by whitespace, commas or "and" only; the
+# first other token (a paren, prose, a sentence break) ends it, so
+# "Depends on #2 (see #3 for the related note)" yields #2 ALONE: a parenthetical mention
+# is context, not a dependency, and claiming it risks the false "now resumable". The
+# consumer decides what the list earns: with MORE THAN 10 distinct dependencies the
+# watcher refuses the resumable claim (an unverifiable list — see bl_check). The
+# extension's depsFromBody (extension/src/issues.ts) reads by the same rule.
+dl_deps_from_text() {
+  awk '
+    tolower($0) ~ /depends on/ {
+      s = substr($0, index(tolower($0), "depends on") + 10)
+      if (match(s, /^[[:space:]]*:/)) s = substr(s, RSTART + RLENGTH)
+      for (;;) {
+        if (match(s, /^[[:space:],]+/)) { s = substr(s, RSTART + RLENGTH); continue }
+        if (match(s, /^[Aa][Nn][Dd][[:space:]]+#/)) { s = substr(s, RSTART + RLENGTH - 1); continue }
+        if (match(s, /^#[0-9]+/)) {
+          print substr(s, 2, RLENGTH - 1)
+          s = substr(s, RSTART + RLENGTH)
+          continue
+        }
+        break
+      }
+    }' | awk '!seen[$0]++'
+}
+
 # dl_note_file BRANCH: the PR notes file of a branch (slashes become underscores).
 # rc 1 (nothing printed) when the notes folder does not resolve.
 dl_note_file() {
@@ -291,27 +319,63 @@ dl_note_file() {
   printf '%s/pr-%s.md\n' "$d" "${1//\//_}"
 }
 
-# dl_blocked_question TEXT -> the blocking-question line of an implementer's BLOCKED
-# report: the first non-empty line of the "## Questions" section, else the
-# "STATUS: BLOCKED — reason" line, else the first line ending in "?", else
-# '(no question found in issue)'. Shared by the operator surfaces (multipi-board.sh's
-# "└─ Q:" line, multipi-watch.sh's blocked-nudge, ticket #104) — one implementation,
-# no drift.
-dl_blocked_question() {
+# The blocking question of a dl/blocked ticket. Shared by the operator surfaces
+# (multipi-board.sh's "└─ Q:" line, multipi-watch.sh's blocked-nudge, ticket #104) — one
+# implementation, no drift.
+#
+# dl_question_marked TEXT -> the question that a MARKER names: the first non-empty line of
+# the "## Questions" section, else the text after "STATUS: BLOCKED". rc 1 (nothing printed)
+# when the text holds no marker.
+dl_question_marked() {
   local q
   q=$(printf '%s\n' "$1" | awk '
     /^## Questions[[:space:]]*$/ {f = 1; next}
     f {sub(/^[[:space:]]+/, ""); if (length($0) > 0) {print; exit}}')
   [ -n "$q" ] && { printf '%s' "$q"; return 0; }
   q=$(printf '%s\n' "$1" | grep -m1 -E '^STATUS:[[:space:]]*BLOCKED' || true)
-  if [ -n "$q" ]; then
-    printf '%s\n' "$q" \
-      | sed -E 's/^STATUS:[[:space:]]*BLOCKED[[:space:]]*[-—–][[:space:]]*//' \
-      | sed -E 's/^STATUS:[[:space:]]*BLOCKED[[:space:]]*//'
-    return 0
-  fi
+  [ -n "$q" ] || return 1
+  printf '%s\n' "$q" \
+    | sed -E 's/^STATUS:[[:space:]]*BLOCKED[[:space:]]*[-—–][[:space:]]*//' \
+    | sed -E 's/^STATUS:[[:space:]]*BLOCKED[[:space:]]*//'
+}
+
+# dl_question_plain TEXT -> the first line ending in "?". rc 1 when there is none.
+dl_question_plain() {
+  local q
   q=$(printf '%s\n' "$1" | grep -m1 -E '\?[[:space:]]*$' || true)
-  [ -n "$q" ] && { printf '%s' "$q"; return 0; }
+  [ -n "$q" ] || return 1
+  printf '%s' "$q"
+}
+
+# dl_blocked_question TEXT -> the question of ONE text: the marker rule, else the plain
+# rule, else '(no question found in issue)'.
+dl_blocked_question() {
+  dl_question_marked "$1" && return 0
+  dl_question_plain "$1" && return 0
+  printf '(no question found in issue)'
+}
+
+# dl_blocked_question_thread VIEWJSON BODY -> the question of a ticket THREAD (ticket #183).
+# VIEWJSON is the output of `gh issue view <n> --json comments` (may be empty); BODY is the
+# ticket body. The texts are read from the newest comment to the oldest, then the body:
+# the newest text with a marker wins; with no marker in any text, the newest text with a
+# line ending in "?" wins. A later comment with no question does not hide the question.
+# At most the 50 newest comments are read.
+dl_blocked_question_thread() {
+  local view=$1 body=$2 cc=0 i lo t
+  local -a texts=()
+  [ -n "$view" ] && cc=$(( $(printf '%s\n' "$view" | grep -oE '"body"[[:space:]]*:' | wc -l) ))
+  lo=$((cc > 50 ? cc - 50 : 0))
+  i=$((cc - 1))
+  while [ "$i" -ge "$lo" ]; do
+    # issue view's top level is an OBJECT (unlike the issue-list array): comments.N.body
+    t=$(json_get "comments.$i.body" <<<"$view")
+    [ -n "$t" ] && texts+=("$t")
+    i=$((i - 1))
+  done
+  texts+=("$body")
+  for t in "${texts[@]}"; do dl_question_marked "$t" && return 0; done
+  for t in "${texts[@]}"; do dl_question_plain "$t" && return 0; done
   printf '(no question found in issue)'
 }
 
