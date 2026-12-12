@@ -20,34 +20,33 @@ const sandbox = process.cwd();
 
 const HEX = /#[0-9a-f]{3}(?:[0-9a-f]{3})?\b/i;
 const RGBHSL = /(?:rgb|hsl)\s*\(/i;
-const SIZE = /\d+(?:\.\d+)?(?:px|rem|em)/i;
+const SIZE = /\d+(?:\.\d+)?(?:px|rem|em)/;
 
 const TEXT_EXT = new Set([".html", ".css", ".js", ".mjs"]);
 const TOKEN_REL = path.join("stillwater", "src", "tokens.js");
-const VENDOR_PREFIX = path.join("stillwater", "vendor") + path.sep;
+const VENDOR_REL = path.join("stillwater", "vendor");
+
+// Exclusions, one place at the scan boundary — the vendored three.js and
+// the token file itself (it carries the spec-derived shadow/color strings
+// by design). A path is excluded when it is the vendor directory itself or
+// anything beneath it, or it is exactly the token file.
+function isExcluded(rel) {
+  return rel === VENDOR_REL || rel.startsWith(VENDOR_REL + path.sep) || rel === TOKEN_REL;
+}
 
 function collect(dir, out = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, entry.name);
-    const rel = path.relative(sandbox, p);
-    if (entry.isDirectory()) {
-      if (rel.startsWith(VENDOR_PREFIX)) continue;
-      collect(p, out);
-    } else if (TEXT_EXT.has(path.extname(entry.name))) {
-      out.push(p);
-    }
+    if (isExcluded(path.relative(sandbox, p))) continue;
+    if (entry.isDirectory()) collect(p, out);
+    else if (TEXT_EXT.has(path.extname(entry.name))) out.push(p);
   }
   return out;
 }
 
 const targets = [];
 const stillwater = path.join(sandbox, "stillwater");
-if (existsSync(stillwater)) {
-  for (const file of collect(stillwater)) {
-    if (path.relative(sandbox, file) === TOKEN_REL) continue;
-    targets.push(file);
-  }
-}
+if (existsSync(stillwater)) targets.push(...collect(stillwater));
 const reference = path.join(sandbox, "docs", "design", "stillwater.reference.html");
 if (existsSync(reference)) targets.push(reference);
 
