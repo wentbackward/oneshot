@@ -35,7 +35,7 @@ const typeScale = ui.typeScale;
 document.body.style.margin = '0';
 document.body.style.background = ui.slate;
 document.body.style.color = ui.ink;
-document.body.style.fontFamily = 'system-ui, sans-serif';
+document.body.style.fontFamily = ui.fonts.sans;
 document.body.style.padding = String(spacing[6]) + 'px';
 
 // The quiet panel — dark slate, one soft border and one soft shadow.
@@ -53,18 +53,18 @@ panel.style.padding = String(spacing[6]) + 'px';
 // Title — serif, large, ink.
 const title = document.getElementById('title');
 title.style.margin = '0';
-title.style.fontFamily = 'Georgia, serif';
+title.style.fontFamily = ui.fonts.serif;
 title.style.fontSize = String(typeScale[4]) + 'px';
-title.style.fontWeight = '600';
-title.style.lineHeight = '1.2';
+title.style.fontWeight = String(ui.weights.emphasis);
+title.style.lineHeight = String(ui.lineHeights.title);
 title.style.color = ui.ink;
 
 // Summary — quiet text.
 const summary = document.getElementById('summary');
 summary.style.margin = '0';
-summary.style.fontFamily = 'system-ui, sans-serif';
 summary.style.fontSize = String(typeScale[1]) + 'px';
-summary.style.lineHeight = '1.5';
+summary.style.fontWeight = String(ui.weights.body);
+summary.style.lineHeight = String(ui.lineHeights.summary);
 summary.style.color = ui.quiet;
 
 // Control list — quiet text, one row each.
@@ -76,9 +76,9 @@ controlList.style.display = 'flex';
 controlList.style.flexDirection = 'column';
 controlList.style.gap = String(spacing[1]) + 'px';
 for (const item of controlList.children) {
-  item.style.fontFamily = 'system-ui, sans-serif';
   item.style.fontSize = String(typeScale[0]) + 'px';
-  item.style.lineHeight = '1.4';
+  item.style.fontWeight = String(ui.weights.body);
+  item.style.lineHeight = String(ui.lineHeights.body);
   item.style.color = ui.quiet;
 }
 
@@ -87,10 +87,9 @@ const walkButton = document.getElementById('walk-btn');
 walkButton.style.margin = '0';
 walkButton.style.alignSelf = 'flex-start';
 walkButton.style.padding = String(spacing[2]) + 'px ' + String(spacing[4]) + 'px';
-walkButton.style.fontFamily = 'system-ui, sans-serif';
 walkButton.style.fontSize = String(typeScale[1]) + 'px';
-walkButton.style.fontWeight = '600';
-walkButton.style.lineHeight = '1.4';
+walkButton.style.fontWeight = String(ui.weights.emphasis);
+walkButton.style.lineHeight = String(ui.lineHeights.body);
 walkButton.style.color = ui.slate;
 walkButton.style.background = ui.gold;
 walkButton.style.border = 'none';
@@ -100,7 +99,7 @@ walkButton.style.cursor = 'pointer';
 // Palette strips — one gradient per time of day, read from the token file.
 const paletteStrips = document.getElementById('palette-strips');
 paletteStrips.style.display = 'grid';
-paletteStrips.style.gridTemplateColumns = 'repeat(4, 1fr)';
+paletteStrips.style.gridTemplateColumns = 'repeat(' + paletteStrips.children.length + ', 1fr)';
 paletteStrips.style.gap = String(spacing[2]) + 'px';
 for (const strip of paletteStrips.children) {
   const name = strip.getAttribute('data-strip');

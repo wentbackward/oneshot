@@ -25,6 +25,12 @@ const internal = {
     quiet: "#b8bfae",
     gold: "#e6c07b",
     slate: "#202937",
+    // Typography — Georgia serif titles, system-sans body (spec-pinned),
+    // an emphasis weight of 600 and body weight of 400 (chosen defaults),
+    // and chosen line-heights (title 1.2, summary 1.5, body 1.4).
+    fonts: { serif: "Georgia, serif", sans: "system-ui, sans-serif" },
+    weights: { emphasis: 600, body: 400 },
+    lineHeights: { title: 1.2, summary: 1.5, body: 1.4 },
     typeScale: [14, 16, 20, 25, 31, 39],
     spacing: [4, 8, 12, 16, 24, 32, 48, 64],
     radius: 10,
