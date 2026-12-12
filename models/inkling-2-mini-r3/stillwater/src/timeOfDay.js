@@ -35,20 +35,20 @@ function lerp(a, b, u) {
   return a + (b - a) * u;
 }
 
-function hexRgb(hex) {
+function parseHex(hex) {
   const h = hex.slice(1);
   return [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255];
 }
 
-function rgbHex([r, g, b]) {
+function toHexString([r, g, b]) {
   const h = (v) => Math.round(v * 255).toString(16).padStart(2, "0");
   return `#${h(r)}${h(g)}${h(b)}`;
 }
 
 function lerpHex(h1, h2, u) {
-  const a = hexRgb(h1);
-  const b = hexRgb(h2);
-  return rgbHex([lerp(a[0], b[0], u), lerp(a[1], b[1], u), lerp(a[2], b[2], u)]);
+  const a = parseHex(h1);
+  const b = parseHex(h2);
+  return toHexString([lerp(a[0], b[0], u), lerp(a[1], b[1], u), lerp(a[2], b[2], u)]);
 }
 
 function bracket(t) {
