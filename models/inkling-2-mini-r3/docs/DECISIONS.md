@@ -68,3 +68,8 @@
 - Decision: terrain, sky, water and grass are made in code (no media files ship).
 - Reason: the PRD and the direction file both require the whole scene in code; this ticket records the fact so a later ticket cannot drift into vendoring textures or recordings.
 - Alternatives: any textured/recorded approach (rejected — the direction file and PRD forbid it).
+
+## 2026-12-11 — Distinct-palettes guard is a sanity check, not a spec pin
+- Decision: the four-palettes test asserts no colour is shared within a stop and across stops (exactly 28 distinct colours, 7 × 4 stops).
+- Reason: the spec leaves palettes chosen; this guard exists to catch a copy-paste regression that flattens the four stops into one palette, not to forbid a future ticket from intentionally sharing a colour.
+- Alternatives: retitle-only (rejected — the title must not overclaim and a weak assertion under it was the review finding); a loose `>= N distinct` count (rejected — a guard that can't fail for a real regression is a cost).
