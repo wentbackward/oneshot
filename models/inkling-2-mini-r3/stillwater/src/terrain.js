@@ -23,9 +23,9 @@ const LAKE_DIP_DEPTH = 5.6; // metres of gaussian dip at the lake centre
 
 // The low-relief octaves, in metres. Hills rise far enough above the
 // lake basin that the span measures >= 5 m (see tests/terrain.test.mjs).
-const HILL_A = 2.1;
-const HILL_B = 1.35;
-const HILL_C = 0.85;
+const HILL_A = 3.0;
+const HILL_B = 1.9;
+const HILL_C = 1.2;
 const BASE_HEIGHT = 4.9;
 
 function clamp(v, lo, hi) {
@@ -73,4 +73,15 @@ export function colorRamp(height, slope) {
   const base = RAMP_LOW.map((v, i) => v + (RAMP_HIGH[i] - v) * band);
   const steep = clamp(slope / SLOPE_FULL, 0, 1);
   return base.map((v, i) => clamp((v + (ROCK[i] - v) * steep) * (1 - 0.22 * steep), 0, 1));
+}
+
+// Relative shading for the terrain mesh: the altitude band brightens the
+// low-to-high range and steep faces darken — a [0.4, 1.0] multiplier the
+// scene seeds as the vertex colours (multiplied by the palette material
+// tint, so the ground stays palette-coloured).
+export function relativeShade(height, slope) {
+  const band = clamp((height - 0.5) / 11.5, 0, 1.2);
+  const steep = clamp(slope / SLOPE_FULL, 0, 1);
+  const altitude = 0.45 + 0.55 * Math.min(1, band);
+  return Math.max(0.4, Math.min(1, altitude * (1 - 0.22 * steep)));
 }
