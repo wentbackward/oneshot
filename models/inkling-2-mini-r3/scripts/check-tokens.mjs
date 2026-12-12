@@ -18,8 +18,8 @@ import path from "node:path";
 
 const sandbox = process.cwd();
 
-const HEX = /#[0-9a-f]{3}(?:[0-9a-f]{3})?\b/i;
-const RGBHSL = /(?:rgb|hsl)\s*\(/i;
+const HEX = /#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b/i;
+const RGBHSL = /\b(?:rgb|rgba|hsl|hsla)\s*\(/i;
 const SIZE = /\d+(?:\.\d+)?(?:px|rem|em)/;
 
 const TEXT_EXT = new Set([".html", ".css", ".js", ".mjs"]);
@@ -39,8 +39,7 @@ function collect(dir, out = []) {
     const p = path.join(dir, entry.name);
     if (isExcluded(path.relative(sandbox, p))) continue;
     if (entry.isDirectory()) collect(p, out);
-    else if (TEXT_EXT.has(path.extname(entry.name))) out.push(p);
-  }
+    else if (TEXT_EXT.has(path.extname(entry.name))) out.push(p);  }
   return out;
 }
 
