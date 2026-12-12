@@ -31,11 +31,13 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 let sceneModule = null;
 let vendored = null;
 let tokens = null;
+let timeOfDay = null;
 let loadError = null;
 try {
   vendored = await import(path.join(root, "stillwater/vendor/three.module.js"));
   sceneModule = await import(path.join(root, "stillwater/src/scene.js"));
   tokens = (await import(path.join(root, "stillwater/src/tokens.js"))).tokens;
+  timeOfDay = (await import(path.join(root, "stillwater/src/timeOfDay.js"))).timeOfDay;
 } catch (err) {
   loadError = err;
 }
@@ -221,7 +223,31 @@ check("the sun light position and colour follow the time", () => {
   assert.equal(colourNight, tokens.palettes.night.sun.slice(1), "sun light colour at t=1 must match palette night");
 });
 
-// 8. star visibility ─────────────────────────────────────────────────────────
+// 8. the visible sun disc ──────────────────────────────────────────────────────
+check("the sun disc follows the sun position and is hidden at night", () => {
+  requireModules();
+  const stage = newStage();
+  assert.ok(stage.sunDisc && typeof stage.sunDisc === "object", "stage must carry the sun disc");
+  assert.ok(stage.sunDisc.disc && typeof stage.sunDisc.disc === "object", "sun disc must carry the disc sprite");
+  assert.ok(stage.sunDisc.glow && typeof stage.sunDisc.glow === "object", "sun disc must carry the glow sprite");
+  const o = timeOfDay(0.75);
+  sceneModule.applyTime(0.75);
+  const d = tokens.sunDisc.distance;
+  const dist = Math.hypot(stage.sunDisc.position.x, stage.sunDisc.position.y, stage.sunDisc.position.z);
+  const expected = Math.hypot(o.sunPosition[0], o.sunPosition[1], o.sunPosition[2]) * d;
+  assert.ok(Math.abs(dist - expected) < 1e-3, `sun disc distance ${dist.toFixed(1)} must ride the token distance (${expected.toFixed(1)} m)`);
+  assert.ok(Math.abs(stage.sunDisc.position.x - o.sunPosition[0] * d) < 1e-3, "sun disc x must follow the sun position");
+  assert.ok(Math.abs(stage.sunDisc.position.y - o.sunPosition[1] * d) < 1e-3, "sun disc y must follow the sun position");
+  assert.equal(stage.sunDisc.visible, true, "sun disc must be visible at dusk (t = 0.75)");
+  assert.equal(stage.sunDisc.disc.material.color.getHexString(), o.sunColour.slice(1), "disc colour must follow the palette sun colour");
+  assert.equal(stage.sunDisc.glow.material.color.getHexString(), o.sunColour.slice(1), "glow colour must follow the palette sun colour");
+  sceneModule.applyTime(1);
+  assert.equal(stage.sunDisc.visible, false, "sun disc must be hidden at night (t = 1)");
+  sceneModule.applyTime(0);
+  assert.equal(stage.sunDisc.visible, true, "sun disc must be visible at dawn (t = 0)");
+});
+
+// 9. star visibility ─────────────────────────────────────────────────────────
 check("the stars are visible at night and hidden by day", () => {
   requireModules();
   const stage = newStage();

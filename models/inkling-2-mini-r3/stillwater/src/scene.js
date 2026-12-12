@@ -23,8 +23,9 @@ const TERRAIN_SEGMENTS_Z = 90;
 const STAR_COUNT = 380;
 const STAR_RADIUS = 820;
 const SUN_LIGHT_DISTANCE = 250;
-const SUN_INTENSITY_BASE = 0.5;
+const SUN_INTENSITY_BASE = 1.0;
 const SUN_INTENSITY_PEAK = 1.45;
+const SUN_DISC = tokens.sunDisc;
 
 // sRGB → linear (vertex colours are stored in linear space)
 function linearise(s) {
@@ -118,10 +119,13 @@ export function createScene() {
   stars.visible = false;
   scene.add(stars);
 
+  const sunDisc = buildSunDisc();
+  scene.add(sunDisc);
+
   const fog = createFog(tokens.palettes.dusk.fog, tokens.fog.dusk.near, tokens.fog.dusk.far);
   scene.fog = fog;
 
-  moduleStage = { scene, skyDome, sunLight, hemiLight, stars, terrain, fog };
+  moduleStage = { scene, skyDome, sunLight, hemiLight, sunDisc, stars, terrain, fog };
   applyTime(START_TIME); // the first paint is the dusk scene
   return moduleStage;
 }
@@ -132,10 +136,68 @@ function paletteBrightness(hex) {
   return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 }
 
-// Brighten the hemisphere fill with time so the dark dusk palette stays
-// readable — noon palettes run near one, dusk/night palettes run up to 8.
+// Brighten the hemisphere fill with the palette's terrain luminance so the
+// dark dusk palette stays readable — noon palettes run near one, dusk/night
+// palettes run up to the token cap.
 function hemiIntensityFor(hex) {
-  return Math.max(1.15, Math.min(8.0, 0.30 / Math.max(0.012, paletteBrightness(hex))));
+  const fill = tokens.hemiFill;
+  return Math.max(fill.min, Math.min(fill.max, fill.ratio / Math.max(0.012, paletteBrightness(hex))));
+}
+
+// A canvas-free radial alpha map — a node-importable gradient texture so
+// the sun is a billboard disc and a soft glow, no document required.
+function radialTexture(size, alpha) {
+  const data = new Uint8Array(size * size * 4);
+  const half = size / 2;
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const d = Math.hypot(x - half, y - half) / half;
+      const a = Math.round(alpha(d) * 255);
+      const i = (y * size + x) * 4;
+      data[i] = 255;
+      data[i + 1] = 255;
+      data[i + 2] = 255;
+      data[i + 3] = a;
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.needsUpdate = true;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  return tex;
+}
+
+function buildSunDisc() {
+  const discTex = radialTexture(128, (d) => (d < 0.42 ? 1 : d < 0.5 ? (0.5 - d) / 0.08 : 0));
+  const glowTex = radialTexture(128, (d) => Math.pow(Math.max(0, 1 - d), 1.6));
+  const disc = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: discTex,
+    color: new THREE.Color(tokens.palettes.dusk.sun),
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+  }));
+  disc.scale.set(SUN_DISC.radius * 2, SUN_DISC.radius * 2, 1);
+  disc.renderOrder = 2;
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTex,
+    color: new THREE.Color(tokens.palettes.dusk.sun),
+    transparent: true,
+    opacity: SUN_DISC.glowOpacity,
+    depthWrite: false,
+    fog: false,
+  }));
+  glow.scale.set(SUN_DISC.glowRadius * 2, SUN_DISC.glowRadius * 2, 1);
+  glow.renderOrder = 1;
+  const sun = new THREE.Group();
+  sun.name = "sunDisc";
+  sun.add(glow);
+  sun.add(disc);
+  sun.disc = disc;
+  sun.glow = glow;
+  sun.visible = false; // no sun at night — same rule as the stars
+  return sun;
 }
 
 export function applyTime(t) {
@@ -157,6 +219,14 @@ export function applyTime(t) {
   stage.sunLight.position.set(sx * SUN_LIGHT_DISTANCE, sy * SUN_LIGHT_DISTANCE, sz * SUN_LIGHT_DISTANCE);
   stage.sunLight.color.set(o.sunColour);
   stage.sunLight.intensity = SUN_INTENSITY_BASE + (SUN_INTENSITY_PEAK - SUN_INTENSITY_BASE) * Math.max(0, o.sunElevation / 1.15);
+
+  // The visible sun: the disc and glow ride the same direction at the
+  // token distance, hidden when the blended sun sits below the horizon —
+  // the same rule that hides the stars at night.
+  stage.sunDisc.position.set(sx * SUN_DISC.distance, sy * SUN_DISC.distance, sz * SUN_DISC.distance);
+  stage.sunDisc.visible = !o.starVisible;
+  stage.sunDisc.disc.material.color.set(o.sunColour);
+  stage.sunDisc.glow.material.color.set(o.sunColour);
 
   stage.terrain.material.color.set(o.terrainColour);
 

@@ -5,10 +5,16 @@
 // line. The scene owns the dome; the time changes re-dress it in place.
 // Colours come from the token file — nothing here carries a literal.
 import * as THREE from "../vendor/three.module.js";
+import { tokens } from "./tokens.js";
 
 const RADIUS = 850; // metres — well outside the world, inside nothing that fogs
 const SEGMENTS_X = 48;
 const SEGMENTS_Y = 32;
+// How much of the dome radius the skyTop band reaches — the gradient
+// bottom (horizon colour) to the top (zenith skyTop) is compressed into
+// this fraction of the dome, so a band of skyTop reaches the top edge of
+// the frame (see tokens.sky.zenithScale).
+const ZENITH_SCALE = tokens.sky.zenithScale;
 
 export function buildSkyDome() {
   const geometry = new THREE.SphereGeometry(RADIUS, SEGMENTS_X, SEGMENTS_Y);
@@ -26,15 +32,16 @@ export function buildSkyDome() {
 }
 
 // Re-paint the dome for a given sky. The gradient is a plain clamp of the
-// vertex height across the sphere: zenith vertices are skyTop, everything
-// at/below the horizon line is skyHorizon, with a linear blend between.
+// vertex height across the sphere, compressed into a zenith band of the
+// dome: vertices near the zenith are skyTop, everything at/below the horizon
+// line is skyHorizon, with a linear blend between.
 export function applySky(dome, skyTop, skyHorizon) {
   const position = dome.geometry.attributes.position;
   const colours = dome.geometry.attributes.color;
   const top = new THREE.Color(skyTop);
   const horizon = new THREE.Color(skyHorizon);
   for (let i = 0; i < position.count; i += 1) {
-    const shade = Math.max(0, Math.min(1, position.getY(i) / RADIUS));
+    const shade = Math.max(0, Math.min(1, position.getY(i) / (RADIUS * ZENITH_SCALE)));
     colours.setXYZ(
       i,
       horizon.r + (top.r - horizon.r) * shade,
