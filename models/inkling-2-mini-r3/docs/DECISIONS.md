@@ -73,3 +73,8 @@
 - Decision: the four-palettes test asserts no colour is shared within a stop and across stops (exactly 28 distinct colours, 7 × 4 stops).
 - Reason: the spec leaves palettes chosen; this guard exists to catch a copy-paste regression that flattens the four stops into one palette, not to forbid a future ticket from intentionally sharing a colour.
 - Alternatives: retitle-only (rejected — the title must not overclaim and a weak assertion under it was the review finding); a loose `>= N distinct` count (rejected — a guard that can't fail for a real regression is a cost).
+
+## 2026-12-12 — Rebase-on-approval (rule-resolved-only)
+- Decision: `feat/237-design-foundation-tokens` was rebased onto origin/main after the factory amendment (7331505) moved the base; the branch sits on the new base and replays cleanly (no file overlap — the amendment touches only root files). The review record (`review-237`, VERDICT: APPROVE, 5 non-blocking should-fixes parked) covers the pre-rebase tree, which is content-identical to the post-rebase tree — reviewed pre-rebase; rebase was rule-resolved only.
+- Reason: the skill's rebase-on-approval permits keeping the pre-rebase review when the rebase is rule-resolved only; no content changed (tree identical, tests 16/16 + 1/1 green, gate exit 0).
+- Alternatives: a fresh rebase-round dispatch (rejected — would re-run an APPROVE branch with zero content change; the reviewer's evidence stays valid; the should-fix tail remains parked for the polish budget).
