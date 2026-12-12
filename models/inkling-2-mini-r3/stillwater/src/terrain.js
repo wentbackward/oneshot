@@ -59,29 +59,24 @@ export function slopeAt(x, z) {
   return Math.hypot(gx, gz);
 }
 
-// Colour stops, in sRGB-ish [0, 1] space. The low end leans muted lowland
-// green-brown; the high end leans pale rock.
-const RAMP_LOW = [0.28, 0.34, 0.20];
-const RAMP_HIGH = [0.78, 0.68, 0.54];
-// Steep faces grey toward rock and read darker, so a hillside separates
-// from its flat top by more than the altitude band does.
-const ROCK = [0.66, 0.58, 0.50];
-const SLOPE_FULL = 0.75; // slope at which the rock response is full
+// Colour stops, in sRGB-ish [0, 1] space — the low end leans muted lowland
+// green-brown, the high end leans pale rock, steep faces grey toward rock.
+const terrainTheme = tokens.terrain;
 
 export function colorRamp(height, slope) {
   const band = clamp((height - 0.5) / 11.5, 0, 1.2);
-  const base = RAMP_LOW.map((v, i) => v + (RAMP_HIGH[i] - v) * band);
-  const steep = clamp(slope / SLOPE_FULL, 0, 1);
-  return base.map((v, i) => clamp((v + (ROCK[i] - v) * steep) * (1 - 0.22 * steep), 0, 1));
+  const base = terrainTheme.rampLow.map((v, i) => v + (terrainTheme.rampHigh[i] - v) * band);
+  const steep = clamp(slope / terrainTheme.slopeFull, 0, 1);
+  return base.map((v, i) => clamp((v + (terrainTheme.rock[i] - v) * steep) * (1 - terrainTheme.slopeDarken * steep), 0, 1));
 }
 
 // Relative shading for the terrain mesh: the altitude band brightens the
-// low-to-high range and steep faces darken — a [0.4, 1.0] multiplier the
+// low-to-high range and steep faces darken — a [0.50, 1.0] multiplier the
 // scene seeds as the vertex colours (multiplied by the palette material
 // tint, so the ground stays palette-coloured).
 export function relativeShade(height, slope) {
   const band = clamp((height - 0.5) / 11.5, 0, 1.2);
-  const steep = clamp(slope / SLOPE_FULL, 0, 1);
-  const altitude = 0.45 + 0.55 * Math.min(1, band);
-  return Math.max(0.4, Math.min(1, altitude * (1 - 0.22 * steep)));
+  const steep = clamp(slope / terrainTheme.slopeFull, 0, 1);
+  const altitude = terrainTheme.altitudeBase + terrainTheme.altitudeGain * Math.min(1, band);
+  return Math.max(terrainTheme.shadeFloor, Math.min(1, altitude * (1 - terrainTheme.slopeDarken * steep)));
 }

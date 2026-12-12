@@ -2,8 +2,9 @@
 //
 // One place for every design value the product uses: UI colours and type,
 // the four time-of-day palettes, the world/lake bounds, the sun path, fog
-// distances, wind, wave size, walker defaults, quality tiers, durations and
-// sound peaks. Product code reads from this module and nothing else — a
+// distances, wind, wave size, walker defaults, quality tiers, the terrain
+// ramp and shade factors, the hemisphere fill, the visible sun disc and the
+// sky gradient, durations and sound peaks. Product code reads from this module and nothing else — a
 // loose colour, size or count in a product source file fails the sandbox
 // gate (scripts/check-tokens.mjs).
 //
@@ -121,6 +122,32 @@ const internal = {
     medium: { grassCount: 2000, reflectionSize: 256, drawDistance: 250 },
     high: { grassCount: 4000, reflectionSize: 512, drawDistance: 400 },
   },
+
+  // Terrain shading — the ramp colours and the relative-shade factors
+  // the mesh builder and colorRamp both read (src/terrain.js).
+  terrain: {
+    rampLow: [0.28, 0.34, 0.20],
+    rampHigh: [0.78, 0.68, 0.54],
+    rock: [0.66, 0.58, 0.50],
+    slopeFull: 0.75,
+    slopeDarken: 0.22,
+    altitudeBase: 0.62,
+    altitudeGain: 0.38,
+    shadeFloor: 0.50,
+  },
+
+  // Hemisphere fill — the fill brightens with the dusk palette's dark
+  // terrain colour so the ground stays readable alongside the sun.
+  hemiFill: { ratio: 1.2, min: 1.15, max: 32.0 },
+
+  // The visible sun — a billboard disc and a soft glow drawn at the sun
+  // position (src/scene.js). The distance keeps the disc inside the sky
+  // dome (radius 850 in src/sky.js) so the dome is always behind it.
+  sunDisc: { distance: 800, radius: 60, glowRadius: 200, glowOpacity: 0.22 },
+
+  // The sky dome gradient — shade reaches 1 at zenithScale of the dome
+  // radius, so the top of the frame reads as skyTop (src/sky.js).
+  sky: { zenithScale: 0.35 },
 
   // Durations (ms). The 3 s grass sway is the wind period.
   durations: { fast: 100, normal: 200, slow: 400, grassSway: 3000 },
