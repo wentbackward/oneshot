@@ -15,6 +15,10 @@
 //     and re-reads it — a saved patch re-reads back the merged values;
 //  7. save() ignores absent or invalid patches and never throws,
 //     including when the storage backend itself fails.
+//  8. load() and save() survive an absent localStorage (storage-disabled
+//     browsers) and never throw;
+//  9. a valid invertY survives a save()/load() round-trip in both
+//     directions.
 //
 // Hermetic: no network, no wall clock, no browser — localStorage is
 // faked per check. Run: node tests/settings.test.mjs
@@ -94,6 +98,19 @@ const DEFAULTS_SHAPE = ["sensitivity", "invertY", "fov", "quality", "volume", "s
 function withStorage(storage, fn) {
   const previous = globalThis.localStorage;
   globalThis.localStorage = storage;
+  try {
+    fn();
+  } finally {
+    if (previous === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = previous;
+  }
+}
+
+// Installs nothing while fn runs — globalThis.localStorage is absent,
+// as in storage-disabled browsers. Restores the previous binding after.
+function withNoLocalStorage(fn) {
+  const previous = globalThis.localStorage;
+  delete globalThis.localStorage;
   try {
     fn();
   } finally {
@@ -301,6 +318,30 @@ check("save() never throws when the storage backend fails", () => {
   }), () => {
     const returned = settings.save({ volume: 0.9 });
     assert.equal(returned.volume, 0.9, "save() must still return the merged settings when the write fails");
+  });
+});
+
+check("load() returns defaults and save() returns the merged settings when localStorage is absent", () => {
+  requireModule();
+  withNoLocalStorage(() => {
+    const result = settings.load();
+    assertDefaults(result);
+    const returned = settings.save({ volume: 0.9 });
+    assert.equal(returned.volume, 0.9, "save() must return the merged volume even with no storage");
+    assert.equal(returned.fov, 65, "an untouched fov must keep the default");
+    assert.equal(returned.invertY, false, "an untouched invertY must keep the default");
+  });
+});
+
+check("a valid invertY survives a save()/load() round-trip in both directions", () => {
+  requireModule();
+  withStorage(fakeStorage(), () => {
+    const savedTrue = settings.save({ invertY: true });
+    assert.equal(savedTrue.invertY, true, "save() must return the merged invertY: true");
+    assert.equal(settings.load().invertY, true, "a saved invertY: true must re-read back");
+    const savedFalse = settings.save({ invertY: false });
+    assert.equal(savedFalse.invertY, false, "save() must return the merged invertY: false");
+    assert.equal(settings.load().invertY, false, "a saved invertY: false must re-read back");
   });
 });
 
