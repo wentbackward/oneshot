@@ -17,6 +17,7 @@
   import * as THREE from "./vendor/three.module.js";
   import { tokens } from "./src/tokens.js";
   import { createTimeOfDay } from "./src/timeOfDay.js";
+  import { heightAt } from "./src/terrain.js";
   import { createWalker } from "./src/walk.js";
   import { createScene, applyTime } from "./src/scene.js";
 
@@ -54,10 +55,14 @@
   document.body.style.background = tokens.palettes.dusk.skyHorizon;
 
   // A quiet establishing view: the walker stands on the ground at the
-  // southern shore, looking at the lake and the far hills. The walker is
-  // the source of the camera position and heading — it is the single
-  // place the walk lives.
-  const walker = createWalker({ x: 0, z: 60, yaw: 0, pitch: 0 });
+  // southern shore and looks at the lake — the walker is the source of the
+  // camera position and heading, the single place the walk lives. yaw 0
+  // faces the lake; the establishing pitch aims at the lake centre.
+  const startPosition = { x: 0, z: 60 };
+  const establishingDistance = startPosition.z - (tokens.lake.minZ + tokens.lake.maxZ) / 2;
+  const walkerHeight = heightAt(startPosition.x, startPosition.z) + tokens.walker.eyeHeight;
+  const establishingPitch = Math.atan2(tokens.lake.waterLevel - walkerHeight, establishingDistance);
+  const walker = createWalker({ x: startPosition.x, z: startPosition.z, yaw: 0, pitch: establishingPitch });
   camera.rotation.order = "YXZ";
 
   // The WASD key state, assembled into the direction contract the walker
