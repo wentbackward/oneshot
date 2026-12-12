@@ -1,0 +1,238 @@
+#!/usr/bin/env node
+// ================================================================
+// Unit tests — the importable scene (stillwater/src/scene.js)
+//
+// Proves the scene assembles and drives the valley, in plain node —
+// no DOM, no WebGL, no matchMedia: the renderer lives in the entry
+// page only. The vendored three@0.170.0 is imported by the modules
+// that build the scene.
+//
+//  1. the vendored three@0.170.0 module is present and imports in node
+//     (and cannot drift from the pinned version);
+//  2. createScene() owns the scene, its sky dome, sun light, stars,
+//     fog and terrain mesh;
+//  3. the terrain mesh spans the token-file world bounds;
+//  4. the scene applies distance fog — colour + near/far from the
+//     token file, set when the time changes, at t = 0, 0.5, 0.75, 1;
+//  5. the terrain material colour follows the palette terrain colour;
+//  6. the sky background colour + dome colour follow the palette sky
+//     colours (zenith ≈ skyTop, background = skyHorizon);
+//  7. the sun light moves (position + colour) with the time;
+//  8. the stars are visible at night (t = 1) and hidden by day (t = 0, 0.5).
+//
+// Run: node tests/scene.test.mjs
+// ================================================================
+import assert from "node:assert/strict";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+let sceneModule = null;
+let vendored = null;
+let tokens = null;
+let loadError = null;
+try {
+  vendored = await import(path.join(root, "stillwater/vendor/three.module.js"));
+  sceneModule = await import(path.join(root, "stillwater/src/scene.js"));
+  tokens = (await import(path.join(root, "stillwater/src/tokens.js"))).tokens;
+} catch (err) {
+  loadError = err;
+}
+
+let passed = 0;
+let failed = 0;
+function check(name, fn) {
+  try {
+    fn();
+    passed += 1;
+    console.log(`ok   - ${name}`);
+  } catch (err) {
+    failed += 1;
+    console.error(`FAIL - ${name}\n       ${err.message}`);
+  }
+}
+
+function requireModules() {
+  if (loadError) throw new Error(`scene module did not load: ${loadError.message}`);
+  assert.ok(vendored && typeof vendored === "object", "vendored three.module.js did not load");
+  assert.ok(sceneModule && typeof sceneModule === "object", "scene module did not load");
+  assert.equal(typeof sceneModule.createScene, "function", "scene module must export createScene");
+  assert.equal(typeof sceneModule.applyTime, "function", "scene module must export applyTime");
+  assert.ok(tokens && typeof tokens === "object", "tokens module did not load");
+}
+
+function newStage() {
+  const stage = sceneModule.createScene();
+  return stage;
+}
+
+// 1. vendored three pinned at 170 ─────────────────────────────────────────────
+check("the vendored three@0.170.0 module is present and pinned", () => {
+  requireModules();
+  assert.equal(
+    vendored.REVISION,
+    "170",
+    `vendored three.module.js must be three@0.170.0, found REVISION "${vendored.REVISION}"`
+  );
+});
+
+// 2. the scene owns its objects ────────────────────────────────────────────────
+check("createScene() owns the scene, sky dome, sun light, fog, stars and terrain", () => {
+  requireModules();
+  const stage = newStage();
+  assert.ok(stage, "createScene() must return the stage");
+  assert.ok(stage.scene && typeof stage.scene === "object", "stage must carry the Three.js scene");
+  assert.ok(stage.skyDome && typeof stage.skyDome === "object", "stage must carry the sky dome");
+  assert.ok(stage.sunLight && typeof stage.sunLight === "object", "stage must carry the sun light");
+  assert.ok(stage.stars && typeof stage.stars === "object", "stage must carry the stars");
+  assert.ok(stage.terrain && typeof stage.terrain === "object", "stage must carry the terrain mesh");
+  assert.ok(stage.terrain.geometry && typeof stage.terrain.geometry === "object", "terrain must carry its geometry");
+  assert.ok(stage.terrain.material && typeof stage.terrain.material === "object", "terrain must carry its material");
+});
+
+// 3. terrain spans the token-file world bounds ─────────────────────────────────
+check("the terrain mesh spans the token-file world bounds", () => {
+  requireModules();
+  const stage = newStage();
+  const pos = stage.terrain.geometry.attributes.position;
+  const { minX, maxX, minZ, maxZ } = tokens.world;
+  let xMin = Infinity;
+  let xMax = -Infinity;
+  let zMin = Infinity;
+  let zMax = -Infinity;
+  let yMin = Infinity;
+  let yMax = -Infinity;
+  for (let i = 0; i < pos.count; i += 1) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    if (x < xMin) xMin = x;
+    if (x > xMax) xMax = x;
+    if (y < yMin) yMin = y;
+    if (y > yMax) yMax = y;
+    if (z < zMin) zMin = z;
+    if (z > zMax) zMax = z;
+  }
+  assert.ok(Math.abs(xMin - minX) < 1e-3 && Math.abs(xMax - maxX) < 1e-3, `terrain x extent ${xMin}..${xMax} must span ${minX}..${maxX}`);
+  assert.ok(Math.abs(zMin - minZ) < 1e-3 && Math.abs(zMax - maxZ) < 1e-3, `terrain z extent ${zMin}..${zMax} must span ${minZ}..${maxZ}`);
+  assert.ok(yMax - yMin >= 5, `terrain height span ${(yMax - yMin).toFixed(2)} m must be >= 5 m`);
+  assert.ok(yMax > tokens.lake.waterLevel, `terrain must rise above the water level (max ${yMax.toFixed(2)} m)`);
+  assert.ok(yMin < tokens.lake.waterLevel, `terrain must dip below the water level (min ${yMin.toFixed(2)} m)`);
+  // vertex colours exist — the ground is height/slope-coloured
+  assert.ok(stage.terrain.geometry.attributes.color, "terrain geometry must carry vertex colours");
+  assert.equal(stage.terrain.geometry.attributes.color.count, pos.count, "vertex colours must match the vertex count");
+});
+
+// 4. distance fog set when the time changes ─────────────────────────────────────
+check("the scene applies distance fog with the palette colour and near/far at t = 0, 0.5, 0.75, 1", () => {
+  requireModules();
+  const stage = newStage();
+  for (const [name, t] of [["dawn", 0], ["noon", 0.5], ["dusk", 0.75], ["night", 1]]) {
+    sceneModule.applyTime(t);
+    assert.ok(stage.scene.fog, `fog must be set at t=${t}`);
+    assert.ok(stage.scene.fog.near < stage.scene.fog.far, `fog near (${stage.scene.fog.near}) must be < far (${stage.scene.fog.far}) at t=${t}`);
+    assert.equal(stage.scene.fog.color.getHexString(), tokens.palettes[name].fog.slice(1), `fog colour at t=${t} must match palette ${name}`);
+    assert.equal(stage.scene.fog.near, tokens.fog[name].near, `fog near at t=${t} must match palette ${name}`);
+    assert.equal(stage.scene.fog.far, tokens.fog[name].far, `fog far at t=${t} must match palette ${name}`);
+  }
+});
+
+// 5. terrain material colour follows the palette ───────────────────────────────
+check("the terrain material colour follows the palette terrain colour", () => {
+  requireModules();
+  const stage = newStage();
+  for (const [name, t] of [["dawn", 0], ["noon", 0.5], ["dusk", 0.75], ["night", 1]]) {
+    sceneModule.applyTime(t);
+    assert.equal(
+      stage.terrain.material.color.getHexString(),
+      tokens.palettes[name].terrain.slice(1),
+      `terrain material colour at t=${t} must match palette ${name}`
+    );
+  }
+});
+
+// 6. sky follows the palette ───────────────────────────────────────────────────
+check("the sky background and dome follow the palette sky colours", () => {
+  requireModules();
+  const stage = newStage();
+  for (const [name, t] of [["dawn", 0], ["dusk", 0.75], ["night", 1]]) {
+    sceneModule.applyTime(t);
+    const bg = stage.scene.background;
+    assert.ok(bg && typeof bg === "object", `sky background must be set at t=${t}`);
+    assert.equal(bg.getHexString(), tokens.palettes[name].skyHorizon.slice(1), `sky background at t=${t} must match palette ${name} horizon`);
+    // the zenith vertex of the dome carries the skyTop colour
+    const pos = stage.skyDome.geometry.attributes.position;
+    const col = stage.skyDome.geometry.attributes.color;
+    let zenithY = -Infinity;
+    for (let i = 0; i < pos.count; i += 1) {
+      const y = pos.getY(i);
+      if (y > zenithY) zenithY = y;
+    }
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    let zenithCount = 0;
+    for (let i = 0; i < pos.count; i += 1) {
+      if (Math.abs(pos.getY(i) - zenithY) < 1e-3) {
+        r += col.getX(i);
+        g += col.getY(i);
+        b += col.getZ(i);
+        zenithCount += 1;
+      }
+    }
+    assert.ok(zenithCount > 0, `no zenith vertex at t=${t}`);
+    r /= zenithCount;
+    g /= zenithCount;
+    b /= zenithCount;
+    const top = tokens.palettes[name].skyTop;
+    const h = top.slice(1);
+    const expected = [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255];
+    // sRGB-linear conversion: vertex colours are stored in linear space;
+    // compare against the linearised palette colour.
+    const linearise = (s) => (s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4);
+    for (const [i, v] of [expected[0], expected[1], expected[2]].entries()) {
+      const stored = [r, g, b][i];
+      assert.ok(
+        Math.abs(stored - linearise(v)) < 0.05,
+        `zenith colour at t=${t} component ${i} is ${stored.toFixed(3)}, expected ≈ ${linearise(v).toFixed(3)} (palette ${name} skyTop ${top})`
+      );
+    }
+  }
+});
+
+// 7. sun light moves with the time ────────────────────────────────────────────
+check("the sun light position and colour follow the time", () => {
+  requireModules();
+  const stage = newStage();
+  sceneModule.applyTime(0);
+  const posDawn = stage.sunLight.position.clone();
+  const colourDawn = stage.sunLight.color.getHexString();
+  sceneModule.applyTime(0.5);
+  const posNoon = stage.sunLight.position.clone();
+  const colourNoon = stage.sunLight.color.getHexString();
+  sceneModule.applyTime(1);
+  const posNight = stage.sunLight.position.clone();
+  const colourNight = stage.sunLight.color.getHexString();
+  assert.ok(posDawn.distanceTo(posNoon) > 1, "sun position at dawn must differ from noon");
+  assert.ok(posNoon.distanceTo(posNight) > 1, "sun position at noon must differ from night");
+  assert.equal(colourDawn, tokens.palettes.dawn.sun.slice(1), "sun light colour at t=0 must match palette dawn");
+  assert.equal(colourNoon, tokens.palettes.noon.sun.slice(1), "sun light colour at t=0.5 must match palette noon");
+  assert.equal(colourNight, tokens.palettes.night.sun.slice(1), "sun light colour at t=1 must match palette night");
+});
+
+// 8. star visibility ─────────────────────────────────────────────────────────
+check("the stars are visible at night and hidden by day", () => {
+  requireModules();
+  const stage = newStage();
+  sceneModule.applyTime(1);
+  assert.equal(stage.stars.visible, true, "stars must be visible at night (t = 1)");
+  sceneModule.applyTime(0);
+  assert.equal(stage.stars.visible, false, "stars must be hidden by dawn (t = 0)");
+  sceneModule.applyTime(0.5);
+  assert.equal(stage.stars.visible, false, "stars must be hidden by noon (t = 0.5)");
+});
+
+// Summary ─────────────────────────────────────────────────────────────────────
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);
