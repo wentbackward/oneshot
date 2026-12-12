@@ -16,7 +16,6 @@
 // motion — no tween.
 import { tokens } from "./tokens.js";
 
-const STOPS = ["dawn", "noon", "dusk", "night"];
 const STOP_T = tokens.time;
 
 // The starting time: dusk. The first paint is the dusk scene — there is no

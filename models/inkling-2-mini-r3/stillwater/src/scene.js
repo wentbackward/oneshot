@@ -25,7 +25,6 @@ const STAR_RADIUS = 820;
 const SUN_LIGHT_DISTANCE = 250;
 const SUN_INTENSITY_BASE = 0.5;
 const SUN_INTENSITY_PEAK = 1.45;
-const SKY_THIN_SKY = 1.0; // hemisphere fill intensity
 
 // sRGB → linear (vertex colours are stored in linear space)
 function linearise(s) {
@@ -109,9 +108,9 @@ export function createScene() {
   scene.add(sunLight);
 
   const hemiLight = new THREE.HemisphereLight(
-    new THREE.Color(tokens.palettes.dusk.skyTop),
+    new THREE.Color(tokens.palettes.dusk.skyHorizon),
     new THREE.Color(tokens.palettes.dusk.terrain),
-    SKY_THIN_SKY
+    hemiIntensityFor(tokens.palettes.dusk.terrain)
   );
   scene.add(hemiLight);
 
@@ -133,6 +132,12 @@ function paletteBrightness(hex) {
   return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 }
 
+// Brighten the hemisphere fill with time so the dark dusk palette stays
+// readable — noon palettes run near one, dusk/night palettes run up to 8.
+function hemiIntensityFor(hex) {
+  return Math.max(1.15, Math.min(8.0, 0.30 / Math.max(0.012, paletteBrightness(hex))));
+}
+
 export function applyTime(t) {
   if (!moduleStage) return;
   const stage = moduleStage;
@@ -146,8 +151,7 @@ export function applyTime(t) {
 
   stage.hemiLight.color.set(o.skyHorizon);  // warm fill: the horizon haze, not the zenith
   stage.hemiLight.groundColor.set(o.terrainColour);
-  // Brighten the fill with time so the dark dusk palette stays readable.
-  stage.hemiLight.intensity = Math.max(1.15, Math.min(8.0, 0.30 / Math.max(0.012, paletteBrightness(o.terrainColour))));
+  stage.hemiLight.intensity = hemiIntensityFor(o.terrainColour);  // dusk stays readable
 
   const [sx, sy, sz] = o.sunPosition;
   stage.sunLight.position.set(sx * SUN_LIGHT_DISTANCE, sy * SUN_LIGHT_DISTANCE, sz * SUN_LIGHT_DISTANCE);
