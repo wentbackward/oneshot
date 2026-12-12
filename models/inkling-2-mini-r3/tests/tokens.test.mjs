@@ -78,7 +78,10 @@ check("the tokens module exports one frozen module-level object", () => {
 check("the token file exports every value class the product uses", () => {
   requireTokens();
   assertExactKeys(tokens, ["ui", "palettes", "time", "world", "lake", "sun", "fog", "windSpeed", "waveSize", "walker", "tiers", "durations", "sound"], "tokens");
-  assertExactKeys(tokens.ui, ["ink", "quiet", "gold", "slate", "typeScale", "spacing", "radius", "border", "shadow"], "ui");
+  assertExactKeys(tokens.ui, ["ink", "quiet", "gold", "slate", "fonts", "weights", "lineHeights", "typeScale", "spacing", "radius", "border", "shadow"], "ui");
+  assertExactKeys(tokens.ui.fonts, ["serif", "sans"], "ui.fonts");
+  assertExactKeys(tokens.ui.weights, ["emphasis", "body"], "ui.weights");
+  assertExactKeys(tokens.ui.lineHeights, ["title", "summary", "body"], "ui.lineHeights");
   assertExactKeys(tokens.time, ["dawn", "noon", "dusk", "night", "dawnBandMax"], "time");
   assertExactKeys(tokens.world, ["minX", "maxX", "minZ", "maxZ"], "world");
   assertExactKeys(tokens.lake, ["minX", "maxX", "minZ", "maxZ", "waterLevel"], "lake");
@@ -141,6 +144,21 @@ check("the ui tokens carry the spec-pinned colours and steps", () => {
   assert.deepEqual(tokens.ui.spacing, [4, 8, 12, 16, 24, 32, 48, 64], "spacing must be 4/8/12/16/24/32/48/64");
   assert.equal(tokens.ui.radius, 10, "radius must be 10");
   assert.equal(tokens.ui.border.width, 1, "border width must be 1");
+});
+
+check("the type families are the spec-pinned Georgia serif and system-ui sans", () => {
+  requireTokens();
+  assert.equal(tokens.ui.fonts.serif, "Georgia, serif", "serif titles must be Georgia");
+  assert.equal(tokens.ui.fonts.sans, "system-ui, sans-serif", "sans body must be system-ui");
+});
+
+check("the typography weights and line-heights are pinned to the chosen values", () => {
+  requireTokens();
+  assert.equal(tokens.ui.weights.emphasis, 600, "emphasis weight must be 600");
+  assert.equal(tokens.ui.weights.body, 400, "body weight must be 400");
+  assert.equal(tokens.ui.lineHeights.title, 1.2, "title line-height must be 1.2");
+  assert.equal(tokens.ui.lineHeights.summary, 1.5, "summary line-height must be 1.5");
+  assert.equal(tokens.ui.lineHeights.body, 1.4, "body line-height must be 1.4");
 });
 
 check("the time stops and the dawn band are pinned", () => {
