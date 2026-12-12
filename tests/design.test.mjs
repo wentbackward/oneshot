@@ -141,6 +141,10 @@ check("an unknown product is a usage error", () => {
   const r = runCapture({ "game.html": PAGE }, ["--dry-run", "--product", "nope"]);
   assert(r.code === 2 && r.out.includes('no product "nope"'), r.out);
 });
+check("a branch with no products is not an error (exit 0)", () => {
+  const r = runCapture({}, ["--dry-run"]);
+  assert(r.code === 0 && r.out.includes("no products"), r.out);
+});
 check("a plan with an unknown step kind is a usage error", () => {
   const plan = JSON.stringify({ screens: [{ name: "start", steps: [{ shell: "rm -rf /" }] }] });
   const r = runCapture({ "game.html": PAGE, "docs/design/game.capture.json": plan }, ["--dry-run"]);

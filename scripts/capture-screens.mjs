@@ -93,7 +93,14 @@ for (const dir of ship) {
   if (existsSync(path.join(sandbox, d, "index.html"))) products.push({ name: d, entry: `${d}/index.html` });
 }
 const wanted = opt.product ? products.filter((p) => p.name === opt.product) : products;
-if (wanted.length === 0) usage(opt.product ? `no product "${opt.product}" in ${opt.sandbox}` : `no products in ${opt.sandbox}`);
+if (wanted.length === 0) {
+  // A branch with no products (e.g. a product-less foundation/reference branch) is
+  // an acceptable state, not a failure: record it and exit 0. A named --product
+  // that matches nothing is still a usage error.
+  if (opt.product) usage(`no product "${opt.product}" in ${opt.sandbox}`);
+  console.log(`capture-screens: no products in ${opt.sandbox} — nothing to capture`);
+  process.exit(0);
+}
 
 function loadPlan(name) {
   const file = path.join(sandbox, "docs", "design", `${name}.capture.json`);
