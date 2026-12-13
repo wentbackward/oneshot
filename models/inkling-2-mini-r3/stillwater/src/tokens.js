@@ -135,7 +135,7 @@ const internal = {
     hillA: 5.5,
     hillB: 4.5,
     hillC: 2.0,
-    baseHeight: 8.5,
+    baseHeight: 11.5,
     segmentsX: 170,
     segmentsZ: 140,
     rampLow: [0.28, 0.34, 0.20],

@@ -350,3 +350,19 @@
   - Note the honest movement: bands 6–9 (the lower frame) lift ~22→45 / ~39 / ~37-40 (desktop) — the basin rim arc and the dark hollow now sit inside the lower ~40% of the frame, where they were absent before — band 4 (the mid-frame ridge) rises 88.8 → 96.5. Honest residual: the near-rise plane itself remains flat by construction (the pinned near-rise + still-dark-lake geometry and the dusk palette) — the lower ~25% of the frame (band 9, ~40 luma) is still the flat warm near rise with no new relief, and the dark centre of the lake is still small in screen space. This residual is recorded honestly, not closed; fully fixing it would need either breaking the pinned shape or a steeper camera (recorded worse in rounds 10/11/12).
 - Alternatives — the camera-only variants measured: V-b (heightOffset 27, lookAtY 0.35, posZ 80) — bottom band darker (~34.8); V-a (posZ 100) — ~38; V-a+hillB/4.5 — ~40 (kept); hillC 3.4 — measured, no gain (rejected); the glow-radius 190→165 — measured, the disc reads ~57 px (was ~69) and no longer dominates, halo edge clean (kept). Removing the smoothstep plateau was rejected in favour of the bowl because the plateau produced a staircase silhouette — the bowl removes the plateau, the silhouette and the straight seam in one move.
 - Tests — `tests/terrain.test.mjs` gains "the basin floor is reached smoothly — the height rises gently outward, no hard plateau edge" (fails on the round-13 shape: max step ~2.19 m per 2 m along the centre line; passes here, ~0.85 m per 2 m); `tests/scene.test.mjs` gains "the glow halo peaks at the sun and reaches zero well before the sprite edge" (fails on the round-13 glow: the taper never reached zero before the sprite edge; passes here); `tests/tokens.test.mjs` pins `sunDisc` minus… plus `glowFade` and gains the positivity assert; `lake` loses `edgeBand`.
+
+## baseHeight 8.5 → 11.5 and the smooth cosine basin blend (code-review round 15 SHOULD FIX)
+
+The reviewer found the world dipped below the water level well outside the
+basin (~2.6% of samples below 1.0 m, world-min −1.96 m at [175, 32]) — the
+"lake in a low basin" expectation was not met, because hollows elsewhere offshore
+were lower than the lake. Fix: baseHeight 8.5 → 11.5 so the world stays at/above
+the water level everywhere outside the pinned basin (measured: 0 below-water
+samples outside the ellipse bounds; the basin floor stays pinned at
+1.0 − 0.4 = 0.60 m and the world min is 0.62, the floor itself).
+
+The 2 m-sample step across the rim boundary failured the smooth-basin test
+(1.076 m per 2 m vs the 1.0 bound) with the quadratic parabola blend. The
+cosine blend — 0.5·(1 − cos(π·dist)) — is zero-slope at the rim, quadratic at
+the centre, and passes (9/9). The basin is still reached smoothly — no plateau,
+no kink — and the step no longer projects as a seam.

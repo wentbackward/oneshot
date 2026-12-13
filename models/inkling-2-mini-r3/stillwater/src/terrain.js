@@ -66,7 +66,13 @@ export function heightAt(x, z) {
     // centre (zero slope there, so no plateau and no staircase silhouette)
     // to the natural rim height exactly at the lake bounds.
     const floor = tokens.lake.waterLevel - tokens.lake.floorDrop;
-    const target = floor + (h - floor) * dist * dist;
+    const natur = h; // the un-blended (natural) height — may be very close to the floor
+    // Smoothly approach the natural rim instead of cliffing at the edge:
+    // blend with a cosine profile that is ~0-slope at the rim (dist -> 1)
+    // and quadratic at the centre, so the ramp is gentler everywhere near the
+    // rim where the natural slope is highest.
+    const blend = 0.5 * (1 - Math.cos(Math.PI * dist)); // 0 at centre, 1 at rim
+    const target = floor + (natur - floor) * blend;
     h = Math.min(h, target);
   }
   return h;
