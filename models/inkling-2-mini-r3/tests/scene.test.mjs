@@ -300,6 +300,27 @@ check("the stars are visible at night and hidden by day", () => {
   assert.equal(stage.stars.visible, false, "stars must be hidden by noon (t = 0.5)");
 });
 
+// 8b. the glow halo fades to zero well before the sprite edge ────────────────
+check("the glow halo peaks at the sun and reaches zero well before the sprite edge", () => {
+  requireModules();
+  const stage = newStage();
+  const tex = stage.sunDisc.glow.material.map;
+  assert.ok(
+    tex && tex.image && tex.image.data instanceof Uint8Array,
+    "glow sprite must carry a DataTexture map"
+  );
+  const { data, width, height } = tex.image;
+  const alphaAt = (d) => {
+    const px = Math.floor(width / 2 + d * (width / 2));
+    const py = Math.floor(height / 2);
+    const i = (py * width + px) * 4;
+    return data[i + 3] / 255;
+  };
+  assert.ok(alphaAt(0.1) > 0.5, `halo at the core is bright (got ${alphaAt(0.1).toFixed(2)})`);
+  assert.equal(alphaAt(0.95), 0, `halo reaches zero well before the sprite edge (got ${alphaAt(0.95).toFixed(3)})`);
+  assert.equal(alphaAt(1.0), 0, "halo is fully clear at the sprite edge");
+});
+
 // Summary ─────────────────────────────────────────────────────────────────────
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -195,6 +195,36 @@ check("the shore band reads lit across its full range — every height inside it
   }
 });
 
+// 8. the basin rim descends on a smooth path — no plateau edge ─────────────
+check("the basin floor is reached smoothly — the height rises gently outward, no hard plateau edge", () => {
+  requireModules();
+  const { minX, maxX, minZ, maxZ, waterLevel, floorDrop } = tokens.lake;
+  const cx = (minX + maxX) / 2;
+  const cz = (minZ + maxZ) / 2;
+  const floor = waterLevel - floorDrop;
+  const h0 = terrain.heightAt(cx, cz);
+  assert.ok(
+    h0 <= floor + 1e-9,
+    `the basin centre is the smooth minimum (expected ~${floor.toFixed(3)} m, got ${h0.toFixed(3)} m)`
+  );
+  // Along the centre line and the two axis diagonals — the height moves
+  // gently sample to sample; a rectangular plateau edge would jump.
+  for (const ang of [0, Math.PI / 4, Math.PI / 2]) {
+    let prev = h0;
+    let maxStep = 0;
+    for (let r = 2; r <= 55; r += 2) {
+      const h = terrain.heightAt(cx + Math.cos(ang) * r, cz + Math.sin(ang) * r);
+      const step = Math.abs(h - prev);
+      if (step > maxStep) maxStep = step;
+      prev = h;
+    }
+    assert.ok(
+      maxStep <= 1.0,
+      `height rises gently along the basin (heading ${ang.toFixed(2)} rad, max step ${maxStep.toFixed(3)} m per 2 m — a plateau-edge step would blow past this)`
+    );
+  }
+});
+
 // Summary ─────────────────────────────────────────────────────────────────────
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
