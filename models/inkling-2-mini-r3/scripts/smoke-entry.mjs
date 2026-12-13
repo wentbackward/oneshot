@@ -4,7 +4,7 @@
 // Serves the repo root on 127.0.0.1, opens stillwater/index.html in a
 // real browser (agent-browser, with AGENT_BROWSER_ARGS=--no-sandbox —
 // required in this container) and asserts:
-//   - zero console errors
+//   - zero console errors (the console buffer, plus uncaught page exceptions)
 //   - the canvas exists and is sized
 //   - window.__frames > 0 after the first frame
 //   - window.__time === 0.75 (the controller initialises at dusk — no
@@ -80,6 +80,7 @@ let frames = null;
 let time = null;
 let terrain = null;
 let errors = [];
+let consoleErrors = [];
 
 try {
   await waitForServer();
@@ -110,6 +111,8 @@ try {
   ));
 
   errors = JSON.parse(await run(["errors", "--json"])).data?.errors ?? [];
+  const consoleMessages = JSON.parse(await run(["console", "--json"])).data?.messages ?? [];
+  consoleErrors = consoleMessages.filter((m) => m && m.type === "error");
 } catch (err) {
   problems.push(err.message);
 } finally {
@@ -117,7 +120,8 @@ try {
 }
 
 // ---- assertions --------------------------------------------------------------
-if (errors.length) problems.push(`console errors: ${errors.map((e) => e.text).join(" | ")}`);
+if (consoleErrors.length) problems.push(`console errors: ${consoleErrors.map((e) => e.text).join(" | ")}`);
+if (errors.length) problems.push(`page errors: ${errors.map((e) => e.text).join(" | ")}`);
 if (!canvas) problems.push("no canvas in the page");
 else if (!(canvas.width > 0 && canvas.height > 0 && canvas.clientWidth > 0 && canvas.clientHeight > 0))
   problems.push(`canvas is not sized (width ${canvas.width} x ${canvas.height}, css ${canvas.clientWidth} x ${canvas.clientHeight})`);
