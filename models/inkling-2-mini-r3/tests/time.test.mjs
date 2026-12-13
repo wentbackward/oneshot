@@ -5,11 +5,14 @@
 // Proves the pure time-of-day readout and the controller (no WebGL,
 // no clock, no network — the reduced-motion source is injected):
 //  1. timeOfDay(t) returns the exact token-stop values at the anchors;
-//  2. timeOfDay(t) lerps between neighbouring stops (mid-pair samples);
+//  2. timeOfDay(t) lerps between neighbouring stops — two midpoints
+//     whose expected values are hand-computed from the pinned token
+//     stops (frozen literals below, never computed via the
+//     implementation's own code path);
 //  3. the continuous channels vary smoothly with t — measured over 101
-//     evenly spaced t values, per-channel jumps bounded by the natural
-//     stop-pair ramp (the pinned tokens make the ticket's literal 0.02
-//     bound unsatisfiable; see docs/DECISIONS.md);
+//     evenly spaced t values, per-channel jumps bounded by 1.5x the
+//     natural stop-pair ramp (the pinned tokens make the ticket's
+//     literal 0.02 bound unsatisfiable; see docs/DECISIONS.md);
 //  4. star visibility is driven by the blended sun elevation (< 0);
 //  5. under the injected reduced-motion source the controller moves to the
 //     target on the first update — no tween;
@@ -57,34 +60,15 @@ function requireModules() {
   assert.ok(tokens && typeof tokens === "object", "tokens module did not load");
 }
 
+// Token-file-side helpers shared by the anchors and the smoothness bounds.
+// These read the token file (the source of truth), never the implementation.
 function hexRgb(hex) {
   const h = hex.slice(1);
   return [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255];
 }
 
-function toHex([r, g, b]) {
-  const h = (v) => Math.round(v * 255).toString(16).padStart(2, "0");
-  return `#${h(r)}${h(g)}${h(b)}`;
-}
-
-function lerpHex(h1, h2, u) {
-  const a = hexRgb(h1);
-  const b = hexRgb(h2);
-  return toHex([a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u]);
-}
-
-function lerp(a, b, u) {
-  return a + (b - a) * u;
-}
-
 const STOP_T = { dawn: tokens?.time.dawn ?? 0, noon: tokens?.time.noon ?? 0.5, dusk: tokens?.time.dusk ?? 0.75, night: tokens?.time.night ?? 1 };
 const STOP_NAMES = ["dawn", "noon", "dusk", "night"];
-
-function bracket(t) {
-  if (t <= STOP_T.noon) return ["dawn", "noon", t / STOP_T.noon];
-  if (t <= STOP_T.dusk) return ["noon", "dusk", (t - STOP_T.noon) / (STOP_T.dusk - STOP_T.noon)];
-  return ["dusk", "night", (t - STOP_T.dusk) / (STOP_T.night - STOP_T.dusk)];
-}
 
 // The exact stop values for a given stop name, straight from the tokens.
 function stopValues(name) {
@@ -102,40 +86,6 @@ function stopValues(name) {
     sunAzimuth: tokens.sun[name].azimuth,
     sunElevation: tokens.sun[name].elevation,
   };
-}
-
-// Exact lerp of two stops at parameter u.
-function lerpStops(lo, hi, u) {
-  const p = stopValues(lo);
-  const q = stopValues(hi);
-  return {
-    skyTop: lerpHex(p.skyTop, q.skyTop, u),
-    skyHorizon: lerpHex(p.skyHorizon, q.skyHorizon, u),
-    fogColour: lerpHex(p.fogColour, q.fogColour, u),
-    sunColour: lerpHex(p.sunColour, q.sunColour, u),
-    terrainColour: lerpHex(p.terrainColour, q.terrainColour, u),
-    grassColour: lerpHex(p.grassColour, q.grassColour, u),
-    waterColour: lerpHex(p.waterColour, q.waterColour, u),
-    fogNear: lerp(p.fogNear, q.fogNear, u),
-    fogFar: lerp(p.fogFar, q.fogFar, u),
-    sunAzimuth: lerp(p.sunAzimuth, q.sunAzimuth, u),
-    sunElevation: lerp(p.sunElevation, q.sunElevation, u),
-  };
-}
-
-// Natural per-step bound for a single channel (scalar or per-component).
-function naturalBound(getValues) {
-  let maxSlope = 0;
-  for (let i = 0; i < STOP_NAMES.length - 1; i += 1) {
-    const a = STOP_NAMES[i];
-    const b = STOP_NAMES[i + 1];
-    const span = STOP_T[b] - STOP_T[a];
-    const va = getValues(a);
-    const vb = getValues(b);
-    const d = Math.abs(vb - va) / span; // |dv| / |dt| over the stop pair
-    if (d > maxSlope) maxSlope = d;
-  }
-  return maxSlope / 100; // Δt = 0.01 between adjacent samples
 }
 
 // 1. Exact stop values at the anchors ─────────────────────────────────────────
@@ -158,84 +108,141 @@ check("timeOfDay returns the exact token-stop values at t = 0, 0.5, 0.75, 1", ()
   }
 });
 
-// 2. exact lerp between neighbouring stops ───────────────────────────────────
-check("timeOfDay lerps between the bracketing stops — exact lerp at t = 0.25, 0.625, 0.875", () => {
+// 2. Mid-pair values — hand-computed from the pinned token stops ─────────────
+// The expected values below are frozen literals derived by hand from the
+// token stops (u = 0.4 in the dawn→noon pair and u = 0.2 in the dusk→night
+// pair — deliberately NOT u = 0.5, where a blend-direction inversion is a
+// no-op), NOT computed via the implementation's own code path — a broken
+// lerp is a failure here, not a pass.
+check("timeOfDay lerps between the bracketing stops — hand-computed samples at t = 0.20 (u = 0.4, dawn→noon) and t = 0.80 (u = 0.2, dusk→night)", () => {
   requireModules();
-  for (const t of [0.25, 0.625, 0.875]) {
-    const [lo, hi, u] = bracket(t);
-    const expected = lerpStops(lo, hi, u);
+  const EXPECTED = {
+    0.20: {
+      skyTop: "#517496",       // dawn #5f7a96 → noon #3c6a96
+      skyHorizon: "#d1c4a4",   // dawn #e3c194 → noon #b7c9bb
+      fogColour: "#b9b49d",    // dawn #cbb49a → noon #9db3a2
+      sunColour: "#f4dfa9",    // dawn #f2d9a4 → noon #f7e8b0
+      terrainColour: "#636e4b", // dawn #66704f → noon #5f6c45
+      grassColour: "#778457",   // dawn #7d8461 → noon #6f8449
+      waterColour: "#5b7183",   // dawn #6f7f8e → noon #3e5d72
+      fogNear: 86,             // 70 → 110
+      fogFar: 280,             // 240 → 340
+      sunAzimuth: 0.15,        // 0.35 → -0.15
+      sunElevation: 0.532,     // 0.12 → 1.15
+      sunPosition: [0.128785, 0.507258, 0.852117], // sin(0.15)·cos(0.532), sin(0.532), cos(0.15)·cos(0.532)
+    },
+    0.80: {
+      skyTop: "#232243",       // dusk #29264a → night #0b1126
+      skyHorizon: "#b7724e",   // dusk #dd8450 → night #1d2a45
+      fogColour: "#704c45",    // dusk #87584a → night #131c30
+      sunColour: "#eeae76",    // dusk #efa15e → night #e8e4d4
+      terrainColour: "#302c44", // dusk #37304b → night #131a29
+      grassColour: "#453d2d",   // dusk #50432c → night #1b2433
+      waterColour: "#322d47",   // dusk #3b3350 → night #0d1524
+      fogNear: 51,             // 55 → 35
+      fogFar: 134,             // 130 → 150
+      sunAzimuth: 2.96,        // 2.85 → 3.4
+      sunElevation: 0.02,      // 0.10 → -0.30
+      sunPosition: [0.180560, 0.019999, -0.983361], // sin(2.96)·cos(0.02), sin(0.02), cos(2.96)·cos(0.02)
+    },
+  };
+  for (const [tKey, expected] of Object.entries(EXPECTED)) {
+    const t = Number(tKey);
     const o = timeOfDay(t);
     assert.equal(o.skyTop, expected.skyTop, `skyTop at t=${t}`);
     assert.equal(o.skyHorizon, expected.skyHorizon, `skyHorizon at t=${t}`);
     assert.equal(o.fogColour, expected.fogColour, `fog colour at t=${t}`);
+    assert.equal(o.sunColour, expected.sunColour, `sun colour at t=${t}`);
     assert.equal(o.terrainColour, expected.terrainColour, `terrain colour at t=${t}`);
     assert.equal(o.grassColour, expected.grassColour, `grass colour at t=${t}`);
     assert.equal(o.waterColour, expected.waterColour, `water colour at t=${t}`);
-    assert.equal(o.sunColour, expected.sunColour, `sun colour at t=${t}`);
     assert.ok(Math.abs(o.fogNear - expected.fogNear) < 1e-9, `fog near at t=${t}`);
     assert.ok(Math.abs(o.fogFar - expected.fogFar) < 1e-9, `fog far at t=${t}`);
     assert.ok(Math.abs(o.sunAzimuth - expected.sunAzimuth) < 1e-9, `sun azimuth at t=${t}`);
     assert.ok(Math.abs(o.sunElevation - expected.sunElevation) < 1e-9, `sun elevation at t=${t}`);
+    for (let k = 0; k < 3; k += 1) {
+      assert.ok(
+        Math.abs(o.sunPosition[k] - expected.sunPosition[k]) < 1e-6,
+        `sun position[${k}] at t=${t}: expected ≈ ${expected.sunPosition[k].toFixed(6)}, got ${o.sunPosition[k].toFixed(6)}`
+      );
+    }
   }
 });
 
 // 3. smoothness over 101 samples ─────────────────────────────────────────────
 check("continuous channels vary smoothly — no per-channel jump beyond 1.5x the natural stop-pair ramp", () => {
   requireModules();
-  const N = 100;
+  const N = 100; // 101 samples, Δt = 0.01
   const samples = [];
   for (let i = 0; i <= N; i += 1) samples.push(timeOfDay(i / N));
 
-  // Exact natural per-step bound for the pinned piecewise-linear lerp:
-  // max over stop-pairs of |dv|/dT * 0.01, computed from the token values.
-  const colourChannels = ["skyTop", "skyHorizon", "fogColour", "sunColour", "terrainColour", "grassColour", "waterColour"];
-  const colourBounds = {};
-  for (const ch of colourChannels) {
+  // Natural stop-pair ramp (max slope |Δv|/|Δt| across the three stop pairs),
+  // derived from the token values. The bound is |Δv|/Δt over each pair — the
+  // definition of the pinned criterion, never the implementation's own code.
+  const pairBounds = (getValues) => {
     let maxSlope = 0;
     for (let i = 0; i < STOP_NAMES.length - 1; i += 1) {
-      const a = STOP_NAMES[i];
-      const b = STOP_NAMES[i + 1];
-      const span = STOP_T[b] - STOP_T[a];
-      const va = hexRgb(stopValues(a)[ch]);
-      const vb = hexRgb(stopValues(b)[ch]);
-      for (let k = 0; k < 3; k += 1) {
-        const slope = Math.abs(vb[k] - va[k]) / span;
+      const lo = STOP_NAMES[i];
+      const hi = STOP_NAMES[i + 1];
+      const span = STOP_T[hi] - STOP_T[lo];
+      const va = getValues(lo);
+      const vb = getValues(hi);
+      if (Array.isArray(va)) {
+        for (let k = 0; k < 3; k += 1) {
+          const slope = Math.abs(vb[k] - va[k]) / span;
+          if (slope > maxSlope) maxSlope = slope;
+        }
+      } else {
+        const slope = Math.abs(vb - va) / span;
         if (slope > maxSlope) maxSlope = slope;
       }
     }
-    colourBounds[ch] = maxSlope / 100;
-  }
-
-  const scalarBounds = {
-    fogNear: naturalBound((n) => tokens.fog[n].near),
-    fogFar: naturalBound((n) => tokens.fog[n].far),
-    sunAzimuth: naturalBound((n) => tokens.sun[n].azimuth),
-    sunElevation: naturalBound((n) => tokens.sun[n].elevation),
+    return maxSlope;
   };
 
-  // Sun position direction is a nonlinear function of (azimuth, elevation);
-  // derive its natural bound numerically from the same token stops, by
-  // evaluating the lerp direction at fine steps across the full t range.
-  const naturalMaxPositionSlope = [0, 0, 0];
-  for (let i = 0; i < 500; i += 1) {
-    const t1 = i / 500;
-    const t2 = (i + 1) / 500;
-    const [lo1, hi1, u1x] = bracket(t1);
-    const [lo2, hi2, u2x] = bracket(t2);
-    const az1 = lerp(tokens.sun[lo1].azimuth, tokens.sun[hi1].azimuth, u1x);
-    const el1 = lerp(tokens.sun[lo1].elevation, tokens.sun[hi1].elevation, u1x);
-    const az2 = lerp(tokens.sun[lo2].azimuth, tokens.sun[hi2].azimuth, u2x);
-    const el2 = lerp(tokens.sun[lo2].elevation, tokens.sun[hi2].elevation, u2x);
-    const p1 = [Math.sin(az1) * Math.cos(el1), Math.sin(el1), Math.cos(az1) * Math.cos(el1)];
-    const p2 = [Math.sin(az2) * Math.cos(el2), Math.sin(el2), Math.cos(az2) * Math.cos(el2)];
-    for (let k = 0; k < 3; k += 1) {
-      const slope = Math.abs(p2[k] - p1[k]) / (t2 - t1);
-      if (slope > naturalMaxPositionSlope[k]) naturalMaxPositionSlope[k] = slope;
+  const colourChannels = ["skyTop", "skyHorizon", "fogColour", "sunColour", "terrainColour", "grassColour", "waterColour"];
+  const colourBounds = {};
+  for (const ch of colourChannels) {
+    colourBounds[ch] = pairBounds((name) => hexRgb(stopValues(name)[ch]));
+  }
+
+  const scalarBounds = {};
+  for (const name of ["fogNear", "fogFar", "sunAzimuth", "sunElevation"]) {
+    scalarBounds[name] = pairBounds((n) => stopValues(n)[name]);
+  }
+
+  // Sun position is a nonlinear function of the blended (azimuth, elevation);
+  // sample the natural path per pair (t = 0.001 steps inside each pair),
+  // hand-written from the token stops.
+  let positionSlope = [0, 0, 0];
+  for (let i = 0; i < STOP_NAMES.length - 1; i += 1) {
+    const lo = STOP_NAMES[i];
+    const hi = STOP_NAMES[i + 1];
+    const tLo = STOP_T[lo];
+    const span = STOP_T[hi] - STOP_T[lo];
+    const azLo = tokens.sun[lo].azimuth;
+    const azHi = tokens.sun[hi].azimuth;
+    const elLo = tokens.sun[lo].elevation;
+    const elHi = tokens.sun[hi].elevation;
+    const steps = 250;
+    for (let j = 0; j < steps; j += 1) {
+      const u0 = j / steps;
+      const u1 = (j + 1) / steps;
+      const az0 = azLo + (azHi - azLo) * u0;
+      const el0 = elLo + (elHi - elLo) * u0;
+      const az1 = azLo + (azHi - azLo) * u1;
+      const el1 = elLo + (elHi - elLo) * u1;
+      const p0 = [Math.sin(az0) * Math.cos(el0), Math.sin(el0), Math.cos(az0) * Math.cos(el0)];
+      const p1 = [Math.sin(az1) * Math.cos(el1), Math.sin(el1), Math.cos(az1) * Math.cos(el1)];
+      for (let k = 0; k < 3; k += 1) {
+        const slope = Math.abs(p1[k] - p0[k]) / (span * (u1 - u0));
+        if (slope > positionSlope[k]) positionSlope[k] = slope;
+      }
     }
   }
 
   const assertChannel = (name, values, bound) => {
-    const limit = 1.5 * bound;
+    const limit = 1.5 * bound * 0.01; // Δt = 0.01 between adjacent samples
     for (let i = 0; i < values.length - 1; i += 1) {
       const d = Math.abs(values[i + 1] - values[i]);
       assert.ok(
@@ -254,7 +261,7 @@ check("continuous channels vary smoothly — no per-channel jump beyond 1.5x the
     assertChannel(name, samples.map((o) => o[name]), scalarBounds[name]);
   }
   for (let k = 0; k < 3; k += 1) {
-    assertChannel(`sunPosition[${k}]`, samples.map((o) => o.sunPosition[k]), naturalMaxPositionSlope[k] * 0.01);
+    assertChannel(`sunPosition[${k}]`, samples.map((o) => o.sunPosition[k]), positionSlope[k]);
   }
 });
 
