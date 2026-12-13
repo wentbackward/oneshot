@@ -58,7 +58,7 @@
   // tilts a little toward the sun's azimuth so the disc stays inside the
   // frame on narrow portrait screens too.
   const walkerHeight = heightAt(0, 60);
-  camera.position.set(0, walkerHeight + 1.6, 60);
+  camera.position.set(0, walkerHeight + tokens.walker.eyeHeight, 60);
   camera.lookAt(16, 1.0, -30);
 
   // Reduced motion — injected by the entry page. The scene never reads
