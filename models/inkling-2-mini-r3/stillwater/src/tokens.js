@@ -123,9 +123,16 @@ const internal = {
     high: { grassCount: 4000, reflectionSize: 512, drawDistance: 400 },
   },
 
-  // Terrain shading — the ramp colours and the relative-shade factors
-  // the mesh builder and colorRamp both read (src/terrain.js).
+  // Terrain — the ramp colours, the relative-shade factors, the hill
+  // amplitudes/base and the mesh segment counts the mesh builder and
+  // colorRamp both read (src/terrain.js, src/scene.js).
   terrain: {
+    hillA: 3.0,
+    hillB: 1.9,
+    hillC: 1.2,
+    baseHeight: 4.9,
+    segmentsX: 110,
+    segmentsZ: 90,
     rampLow: [0.28, 0.34, 0.20],
     rampHigh: [0.78, 0.68, 0.54],
     rock: [0.66, 0.58, 0.50],
@@ -143,11 +150,43 @@ const internal = {
   // The visible sun — a billboard disc and a soft glow drawn at the sun
   // position (src/scene.js). The distance keeps the disc inside the sky
   // dome (radius 850 in src/sky.js) so the dome is always behind it.
-  sunDisc: { distance: 800, radius: 60, glowRadius: 200, glowOpacity: 0.22 },
+  sunDisc: {
+    distance: 800,
+    radius: 60,
+    glowRadius: 200,
+    glowOpacity: 0.22,
+    textureSize: 128,
+    discInner: 0.42,
+    discOuter: 0.5,
+    discFalloff: 0.08,
+    glowExponent: 1.6,
+  },
 
-  // The sky dome gradient — shade reaches 1 at zenithScale of the dome
-  // radius, so the top of the frame reads as skyTop (src/sky.js).
-  sky: { zenithScale: 0.35 },
+  // The sky dome — the radius and the segment counts (src/sky.js) and
+  // the zenith gradient scale (shade reaches 1 at zenithScale of the
+  // dome radius, so the top of the frame reads as skyTop).
+  sky: { zenithScale: 0.35, radius: 850, segmentsX: 48, segmentsY: 32 },
+
+  // The stars — count, radius and the point material (src/scene.js).
+  stars: { count: 380, radius: 820, size: 2, opacity: 0.9 },
+
+  // The sun light — distance and the intensity ladder (src/scene.js).
+  sunLight: { distance: 250, intensityBase: 1.0, intensityPeak: 1.45 },
+
+  // The entry-page camera framing (stillwater/index.html).
+  camera: {
+    fov: 60,
+    near: 0.1,
+    far: 2000,
+    positionX: 0,
+    positionZ: 60,
+    lookAtX: 16,
+    lookAtY: 1.0,
+    lookAtZ: -30,
+  },
+
+  // The time-of-day easing time constant in seconds (src/timeOfDay.js).
+  timeEasing: { timeConstant: 0.25 },
 
   // Durations (ms). The 3 s grass sway is the wind period.
   durations: { fast: 100, normal: 200, slow: 400, grassSway: 3000 },

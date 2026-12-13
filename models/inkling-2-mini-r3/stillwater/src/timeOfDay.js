@@ -24,7 +24,8 @@ export const START_TIME = 0.75;
 
 // Normal-mode easing: the time constant in seconds (value approaches the
 // target exponentially — ~63% of the remaining distance each time constant).
-const EASE_TIME_CONSTANT = 0.25;
+// Pinned in the token file (tokens.timeEasing.timeConstant).
+const EASE_TIME_CONSTANT = tokens.timeEasing.timeConstant;
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));

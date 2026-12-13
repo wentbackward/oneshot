@@ -22,13 +22,9 @@ import { timeOfDay, START_TIME } from "./timeOfDay.js";
 import { createFog, applyFog } from "./fog.js";
 import { buildSkyDome, applySky } from "./sky.js";
 
-const TERRAIN_SEGMENTS_X = 110;
-const TERRAIN_SEGMENTS_Z = 90;
-const STAR_COUNT = 380;
-const STAR_RADIUS = 820;
-const SUN_LIGHT_DISTANCE = 250;
-const SUN_INTENSITY_BASE = 1.0;
-const SUN_INTENSITY_PEAK = 1.45;
+const terrainTheme = tokens.terrain;
+const STARS = tokens.stars;
+const SUN_LIGHT = tokens.sunLight;
 const SUN_DISC = tokens.sunDisc;
 
 // sRGB → linear (vertex colours are stored in linear space)
@@ -43,7 +39,7 @@ function hash01(n) {
 
 function buildTerrain() {
   const { minX, maxX, minZ, maxZ } = tokens.world;
-  const geometry = new THREE.PlaneGeometry(maxX - minX, maxZ - minZ, TERRAIN_SEGMENTS_X, TERRAIN_SEGMENTS_Z);
+  const geometry = new THREE.PlaneGeometry(maxX - minX, maxZ - minZ, terrainTheme.segmentsX, terrainTheme.segmentsZ);
   geometry.rotateX(-Math.PI / 2);
   const position = geometry.attributes.position;
   for (let i = 0; i < position.count; i += 1) {
@@ -71,22 +67,22 @@ function buildTerrain() {
 }
 
 function buildStars() {
-  const positions = new Float32Array(STAR_COUNT * 3);
-  for (let i = 0; i < STAR_COUNT; i += 1) {
+  const positions = new Float32Array(STARS.count * 3);
+  for (let i = 0; i < STARS.count; i += 1) {
     const theta = hash01(i * 2 + 1) * Math.PI * 2;
     const y = 0.06 + hash01(i * 2 + 2) * 0.9; // upper hemisphere, above the horizon line
     const rr = Math.sqrt(Math.max(0, 1 - y * y));
-    positions[i * 3] = rr * Math.cos(theta) * STAR_RADIUS;
-    positions[i * 3 + 1] = y * STAR_RADIUS;
-    positions[i * 3 + 2] = rr * Math.sin(theta) * STAR_RADIUS;
+    positions[i * 3] = rr * Math.cos(theta) * STARS.radius;
+    positions[i * 3 + 1] = y * STARS.radius;
+    positions[i * 3 + 2] = rr * Math.sin(theta) * STARS.radius;
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   const material = new THREE.PointsMaterial({
-    size: 2,
+    size: STARS.size,
     sizeAttenuation: false,
     transparent: true,
-    opacity: 0.9,
+    opacity: STARS.opacity,
     fog: false,
   });
   const stars = new THREE.Points(geometry, material);
@@ -111,7 +107,7 @@ export function createScene() {
 
   const sunLight = new THREE.DirectionalLight(
     new THREE.Color(tokens.palettes.dusk.sun),
-    SUN_INTENSITY_PEAK
+    SUN_LIGHT.intensityPeak
   );
   scene.add(sunLight);
 
@@ -176,8 +172,8 @@ function radialTexture(size, alpha) {
 }
 
 function buildSunDisc() {
-  const discTex = radialTexture(128, (d) => (d < 0.42 ? 1 : d < 0.5 ? (0.5 - d) / 0.08 : 0));
-  const glowTex = radialTexture(128, (d) => Math.pow(Math.max(0, 1 - d), 1.6));
+  const discTex = radialTexture(SUN_DISC.textureSize, (d) => (d < SUN_DISC.discInner ? 1 : d < SUN_DISC.discOuter ? (SUN_DISC.discOuter - d) / SUN_DISC.discFalloff : 0));
+  const glowTex = radialTexture(SUN_DISC.textureSize, (d) => Math.pow(Math.max(0, 1 - d), SUN_DISC.glowExponent));
   const disc = new THREE.Sprite(new THREE.SpriteMaterial({
     map: discTex,
     color: new THREE.Color(tokens.palettes.dusk.sun),
@@ -225,9 +221,9 @@ export function applyTime(t) {
   stage.hemiLight.intensity = hemiIntensityFor(o.terrainColour);  // dusk stays readable
 
   const [sx, sy, sz] = o.sunPosition;
-  stage.sunLight.position.set(sx * SUN_LIGHT_DISTANCE, sy * SUN_LIGHT_DISTANCE, sz * SUN_LIGHT_DISTANCE);
+  stage.sunLight.position.set(sx * SUN_LIGHT.distance, sy * SUN_LIGHT.distance, sz * SUN_LIGHT.distance);
   stage.sunLight.color.set(o.sunColour);
-  stage.sunLight.intensity = SUN_INTENSITY_BASE + (SUN_INTENSITY_PEAK - SUN_INTENSITY_BASE) * Math.max(0, o.sunElevation / 1.15);
+  stage.sunLight.intensity = SUN_LIGHT.intensityBase + (SUN_LIGHT.intensityPeak - SUN_LIGHT.intensityBase) * Math.max(0, o.sunElevation / 1.15);
 
   // The visible sun: the disc and glow ride the same direction at the
   // token distance, hidden when the blended sun sits below the horizon —

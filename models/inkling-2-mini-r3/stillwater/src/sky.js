@@ -7,9 +7,10 @@
 import * as THREE from "../vendor/three.module.js";
 import { tokens } from "./tokens.js";
 
-const RADIUS = 850; // metres — well outside the world, inside nothing that fogs
-const SEGMENTS_X = 48;
-const SEGMENTS_Y = 32;
+// The dome radius and segment counts live in the token file (tokens.sky).
+const RADIUS = tokens.sky.radius; // metres — well outside the world
+const SEGMENTS_X = tokens.sky.segmentsX;
+const SEGMENTS_Y = tokens.sky.segmentsY;
 // How much of the dome radius the skyTop band reaches — the gradient
 // bottom (horizon colour) to the top (zenith skyTop) is compressed into
 // this fraction of the dome, so a band of skyTop reaches the top edge of

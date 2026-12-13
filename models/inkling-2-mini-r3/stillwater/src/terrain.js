@@ -21,12 +21,11 @@ const LAKE_CZ = (tokens.lake.minZ + tokens.lake.maxZ) / 2;
 const LAKE_DIP_SIGMA = 52.0; // metres — how wide the basin hollow is
 const LAKE_DIP_DEPTH = 5.6; // metres of gaussian dip at the lake centre
 
-// The low-relief octaves, in metres. Hills rise far enough above the
-// lake basin that the span measures >= 5 m (see tests/terrain.test.mjs).
-const HILL_A = 3.0;
-const HILL_B = 1.9;
-const HILL_C = 1.2;
-const BASE_HEIGHT = 4.9;
+// The hill octaves, metres, and the base height all live in the token
+// file (tokens.terrain). Hills rise far enough above the lake basin
+// that the span measures >= 5 m (see tests/terrain.test.mjs). The theme
+// is bound once at the top of the module and used everywhere.
+const terrainTheme = tokens.terrain;
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -34,14 +33,14 @@ function clamp(v, lo, hi) {
 
 export function heightAt(x, z) {
   const hills =
-    HILL_A * Math.sin(x * 0.021 + 0.7) * Math.cos(z * 0.017 - 0.3)
-    + HILL_B * Math.sin((x + z) * 0.011 + 1.9)
-    + HILL_C * Math.sin(x * 0.043 - 2.1) * Math.sin(z * 0.037 + 0.4);
+    terrainTheme.hillA * Math.sin(x * 0.021 + 0.7) * Math.cos(z * 0.017 - 0.3)
+    + terrainTheme.hillB * Math.sin((x + z) * 0.011 + 1.9)
+    + terrainTheme.hillC * Math.sin(x * 0.043 - 2.1) * Math.sin(z * 0.037 + 0.4);
   const ddx = x - LAKE_CX;
   const ddz = z - LAKE_CZ;
   const d2 = ddx * ddx + ddz * ddz;
   const dip = LAKE_DIP_DEPTH * Math.exp(-d2 / (2 * LAKE_DIP_SIGMA * LAKE_DIP_SIGMA));
-  let h = BASE_HEIGHT + hills - dip;
+  let h = terrainTheme.baseHeight + hills - dip;
   // Inside the lake bounds the basin floor is held below the water level so
   // the still-water plane (a later ticket's look) always has its basin.
   if (x >= tokens.lake.minX && x <= tokens.lake.maxX && z >= tokens.lake.minZ && z <= tokens.lake.maxZ) {
@@ -61,8 +60,6 @@ export function slopeAt(x, z) {
 
 // Colour stops, in sRGB-ish [0, 1] space — the low end leans muted lowland
 // green-brown, the high end leans pale rock, steep faces grey toward rock.
-const terrainTheme = tokens.terrain;
-
 export function colorRamp(height, slope) {
   const band = clamp((height - 0.5) / 11.5, 0, 1.2);
   const base = terrainTheme.rampLow.map((v, i) => v + (terrainTheme.rampHigh[i] - v) * band);

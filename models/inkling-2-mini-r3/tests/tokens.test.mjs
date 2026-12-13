@@ -77,7 +77,7 @@ check("the tokens module exports one frozen module-level object", () => {
 // 2. Every class is present with the exact shape the plan consumes -----------
 check("the token file exports every value class the product uses", () => {
   requireTokens();
-  assertExactKeys(tokens, ["ui", "palettes", "time", "world", "lake", "sun", "fog", "windSpeed", "waveSize", "walker", "tiers", "durations", "sound", "terrain", "hemiFill", "sunDisc", "sky"], "tokens");
+  assertExactKeys(tokens, ["ui", "palettes", "time", "world", "lake", "sun", "fog", "windSpeed", "waveSize", "walker", "tiers", "durations", "sound", "terrain", "hemiFill", "sunDisc", "sky", "stars", "sunLight", "camera", "timeEasing"], "tokens");
   assertExactKeys(tokens.ui, ["ink", "quiet", "gold", "slate", "fonts", "weights", "lineHeights", "typeScale", "spacing", "radius", "border", "shadow"], "ui");
   assertExactKeys(tokens.ui.fonts, ["serif", "sans"], "ui.fonts");
   assertExactKeys(tokens.ui.weights, ["emphasis", "body"], "ui.weights");
@@ -128,7 +128,10 @@ check("each fog stop names near and far in metres with near before far", () => {
 check("the terrain ramp carries the colours and shade factors the mesh reads", () => {
   requireTokens();
   const t = tokens.terrain;
-  assertExactKeys(t, ["rampLow", "rampHigh", "rock", "slopeFull", "slopeDarken", "altitudeBase", "altitudeGain", "shadeFloor"], "terrain");
+  assertExactKeys(t, ["hillA", "hillB", "hillC", "baseHeight", "segmentsX", "segmentsZ", "rampLow", "rampHigh", "rock", "slopeFull", "slopeDarken", "altitudeBase", "altitudeGain", "shadeFloor"], "terrain");
+  assert.ok(t.hillA > 0 && t.hillB > 0 && t.hillC > 0, "terrain hill amplitudes must be positive");
+  assert.ok(t.baseHeight > 0, "terrain.baseHeight must be positive");
+  assert.ok(t.segmentsX >= 2 && t.segmentsZ >= 2, "terrain segments must give a mesh to build (>= 2 each)");
   for (const key of ["rampLow", "rampHigh", "rock"]) {
     assert.equal(t[key].length, 3, `terrain.${key} must carry three components`);
     for (const v of t[key]) assert.ok(Number.isFinite(v) && v >= 0 && v <= 1, `terrain.${key} must stay in [0, 1], got ${v}`);
@@ -152,7 +155,8 @@ check("the hemi fill names a positive ratio with a sane floor and cap", () => {
 check("the visible sun disc names a distance, a radius and a glow", () => {
   requireTokens();
   const d = tokens.sunDisc;
-  assertExactKeys(d, ["distance", "radius", "glowRadius", "glowOpacity"], "sunDisc");
+  assertExactKeys(d, ["distance", "radius", "glowRadius", "glowOpacity", "textureSize", "discInner", "discOuter", "discFalloff", "glowExponent"], "sunDisc");
+  assert.ok(d.textureSize >= 2, "sunDisc.textureSize must give a texture to draw (>= 2)");
   assert.ok(d.distance > 0, "sunDisc.distance must be positive");
   assert.ok(d.radius > 0, "sunDisc.radius must be positive");
   assert.ok(d.glowRadius >= d.radius, "sunDisc.glowRadius must be >= radius");
@@ -161,8 +165,28 @@ check("the visible sun disc names a distance, a radius and a glow", () => {
 
 check("the sky gradient names a zenith scale under the dome radius", () => {
   requireTokens();
-  assertExactKeys(tokens.sky, ["zenithScale"], "sky");
+  assertExactKeys(tokens.sky, ["zenithScale", "radius", "segmentsX", "segmentsY"], "sky");
   assert.ok(tokens.sky.zenithScale > 0 && tokens.sky.zenithScale < 1, "sky.zenithScale must be in (0, 1)");
+  assert.ok(tokens.sky.radius > 0, "sky.radius must be positive");
+  assert.ok(tokens.sky.segmentsX >= 2 && tokens.sky.segmentsY >= 2, "sky segments must give a dome to build (>= 2 each)");
+});
+
+check("the stars, sun light, camera and time easing name a shape the scene reads", () => {
+  requireTokens();
+  assertExactKeys(tokens.stars, ["count", "radius", "size", "opacity"], "stars");
+  assert.ok(tokens.stars.count >= 1, "stars.count must be at least one");
+  assert.ok(tokens.stars.radius > 0, "stars.radius must be positive");
+  assert.ok(tokens.stars.size > 0, "stars.size must be positive");
+  assert.ok(tokens.stars.opacity > 0 && tokens.stars.opacity <= 1, "stars.opacity must be in (0, 1]");
+  assertExactKeys(tokens.sunLight, ["distance", "intensityBase", "intensityPeak"], "sunLight");
+  assert.ok(tokens.sunLight.distance > 0, "sunLight.distance must be positive");
+  assert.ok(tokens.sunLight.intensityBase >= 0, "sunLight.intensityBase must be non-negative");
+  assert.ok(tokens.sunLight.intensityBase <= tokens.sunLight.intensityPeak, "sunLight.intensityBase must be <= intensityPeak");
+  assertExactKeys(tokens.camera, ["fov", "near", "far", "positionX", "positionZ", "lookAtX", "lookAtY", "lookAtZ"], "camera");
+  assert.ok(tokens.camera.fov > 0 && tokens.camera.fov < 180, "camera.fov must be in (0, 180)");
+  assert.ok(tokens.camera.near > 0 && tokens.camera.near < tokens.camera.far, "camera.near must sit under far");
+  assertExactKeys(tokens.timeEasing, ["timeConstant"], "timeEasing");
+  assert.ok(tokens.timeEasing.timeConstant > 0, "timeEasing.timeConstant must be positive");
 });
 
 check("the border and the shadow are present and shaped", () => {

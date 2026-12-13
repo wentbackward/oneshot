@@ -46,7 +46,12 @@
   const stage = createScene();
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
-  const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 2000);
+  const camera = new THREE.PerspectiveCamera(
+    tokens.camera.fov,
+    window.innerWidth / window.innerHeight,
+    tokens.camera.near,
+    tokens.camera.far
+  );
 
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -57,9 +62,9 @@
   // southern shore and looks at the lake and the far hills. The gaze
   // tilts a little toward the sun's azimuth so the disc stays inside the
   // frame on narrow portrait screens too.
-  const walkerHeight = heightAt(0, 60);
-  camera.position.set(0, walkerHeight + tokens.walker.eyeHeight, 60);
-  camera.lookAt(16, 1.0, -30);
+  const walkerHeight = heightAt(tokens.camera.positionX, tokens.camera.positionZ);
+  camera.position.set(tokens.camera.positionX, walkerHeight + tokens.walker.eyeHeight, tokens.camera.positionZ);
+  camera.lookAt(tokens.camera.lookAtX, tokens.camera.lookAtY, tokens.camera.lookAtZ);
 
   // Reduced motion — injected by the entry page. The scene never reads
   // matchMedia and never sees a live-world source.
