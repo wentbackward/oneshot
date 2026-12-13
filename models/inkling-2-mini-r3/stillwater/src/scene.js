@@ -10,7 +10,11 @@
 // applyTime(t) — re-dresses the scene for the time of day: the fog
 // colour/near/far, the sun light position/colour/intensity, the sky
 // background and the dome, the hemi fill, the terrain material colour and
-// the star visibility, all read from timeOfDay(t).
+// the star visibility, all read from timeOfDay(t). Contract: applyTime
+// drives the stage produced by the most recent createScene() call — one
+// scene per page (the entry page). The ticket pins applyTime(t) as the
+// export signature, so the singleton is kept deliberately (see
+// docs/DECISIONS.md, "applyTime() is a module-level singleton").
 import * as THREE from "../vendor/three.module.js";
 import { tokens } from "./tokens.js";
 import { heightAt, slopeAt, relativeShade } from "./terrain.js";
@@ -90,6 +94,9 @@ function buildStars() {
   return stars;
 }
 
+// Singleton: the module keeps the last-created stage so the one-argument
+// applyTime(t) can re-dress it. A second createScene() call replaces this
+// handle — applyTime drives the new stage and leaves earlier stages stale.
 let moduleStage = null;
 
 export function createScene() {
@@ -201,6 +208,8 @@ function buildSunDisc() {
 }
 
 export function applyTime(t) {
+  // Deliberate no-op: called before any createScene() there is nothing
+  // to drive. The entry page always creates the stage first.
   if (!moduleStage) return;
   const stage = moduleStage;
   const o = timeOfDay(t);
