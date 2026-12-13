@@ -20,8 +20,9 @@ const LAKE_CX = (tokens.lake.minX + tokens.lake.maxX) / 2;
 const LAKE_CZ = (tokens.lake.minZ + tokens.lake.maxZ) / 2;
 
 // Everything the terrain reads lives in the token file (tokens.terrain):
-// the hill amplitudes, the base height, the ramp colours, the shade factors
-// and the basin dip / slope-sample widths — nothing here carries a literal.
+// the hill amplitudes, the hill shape (wavelengths and phases), the base
+// height, the ramp colours, the shade factors, the altitude band anchor and
+// scale and the basin dip / slope-sample widths — nothing here carries a literal.
 // Hills rise far enough above the lake basin that the span measures >= 5 m
 // (see tests/terrain.test.mjs). The theme is bound once and used everywhere.
 const terrainTheme = tokens.terrain;
@@ -31,10 +32,11 @@ function clamp(v, lo, hi) {
 }
 
 export function heightAt(x, z) {
+  const W = terrainTheme.waves;
   const hills =
-    terrainTheme.hillA * Math.sin(x * 0.021 + 0.7) * Math.cos(z * 0.017 - 0.3)
-    + terrainTheme.hillB * Math.sin((x + z) * 0.011 + 1.9)
-    + terrainTheme.hillC * Math.sin(x * 0.043 - 2.1) * Math.sin(z * 0.037 + 0.4);
+    terrainTheme.hillA * Math.sin(x * W.wavelengths[0] + W.phases[0]) * Math.cos(z * W.wavelengths[1] + W.phases[1])
+    + terrainTheme.hillB * Math.sin((x + z) * W.wavelengths[2] + W.phases[2])
+    + terrainTheme.hillC * Math.sin(x * W.wavelengths[3] + W.phases[3]) * Math.sin(z * W.wavelengths[4] + W.phases[4]);
   const ddx = x - LAKE_CX;
   const ddz = z - LAKE_CZ;
   const d2 = ddx * ddx + ddz * ddz;
@@ -65,7 +67,7 @@ export function slopeAt(x, z) {
 // Colour stops, in sRGB-ish [0, 1] space — the low end leans muted lowland
 // green-brown, the high end leans pale rock, steep faces grey toward rock.
 export function colorRamp(height, slope) {
-  const band = clamp((height - 0.5) / terrainTheme.bandScale, 0, 1);
+  const band = clamp((height - terrainTheme.bandOrigin) / terrainTheme.bandScale, 0, 1);
   const base = terrainTheme.rampLow.map((v, i) => v + (terrainTheme.rampHigh[i] - v) * band);
   const steep = clamp(slope / terrainTheme.slopeFull, 0, 1);
   return base.map((v, i) => clamp((v + (terrainTheme.rock[i] - v) * steep) * (1 - terrainTheme.slopeDarken * steep), 0, 1));
@@ -81,7 +83,7 @@ export function colorRamp(height, slope) {
 // curve of the shade, not the shade itself (see docs/DECISIONS.md,
 // "Terrain vertex shade is an sRGB-ish factor, linearised before seeding").
 export function relativeShade(height, slope) {
-  const band = clamp((height - 0.5) / terrainTheme.bandScale, 0, 1);
+  const band = clamp((height - terrainTheme.bandOrigin) / terrainTheme.bandScale, 0, 1);
   const steep = clamp(slope / terrainTheme.slopeFull, 0, 1);
   const altitude = terrainTheme.altitudeBase + terrainTheme.altitudeGain * band;
   return Math.max(terrainTheme.shadeFloor, Math.min(1, altitude * (1 - terrainTheme.slopeDarken * steep)));

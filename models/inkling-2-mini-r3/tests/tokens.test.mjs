@@ -128,7 +128,7 @@ check("each fog stop names near and far in metres with near before far", () => {
 check("the terrain ramp carries the colours and shade factors the mesh reads", () => {
   requireTokens();
   const t = tokens.terrain;
-  assertExactKeys(t, ["hillA", "hillB", "hillC", "baseHeight", "segmentsX", "segmentsZ", "rampLow", "rampHigh", "rock", "slopeFull", "slopeDarken", "altitudeBase", "altitudeGain", "shadeFloor", "bandScale", "dipSigma", "dipDepth", "slopeSample"], "terrain");
+  assertExactKeys(t, ["hillA", "hillB", "hillC", "baseHeight", "segmentsX", "segmentsZ", "rampLow", "rampHigh", "rock", "slopeFull", "slopeDarken", "altitudeBase", "altitudeGain", "shadeFloor", "bandScale", "dipSigma", "dipDepth", "slopeSample", "bandOrigin", "waves"], "terrain");
   assert.ok(t.hillA > 0 && t.hillB > 0 && t.hillC > 0, "terrain hill amplitudes must be positive");
   assert.ok(t.baseHeight > 0, "terrain.baseHeight must be positive");
   assert.ok(t.segmentsX >= 2 && t.segmentsZ >= 2, "terrain segments must give a mesh to build (>= 2 each)");
@@ -142,6 +142,12 @@ check("the terrain ramp carries the colours and shade factors the mesh reads", (
   assert.ok(t.altitudeGain > 0 && t.altitudeBase + t.altitudeGain === 1, "terrain.altitudeBase + altitudeGain must equal 1 (the band brightens the floor to 1.0)");
   assert.ok(t.shadeFloor > 0 && t.shadeFloor < 1, "terrain.shadeFloor must be in (0, 1)");
   assert.ok(t.bandScale > 0, "terrain.bandScale must be positive");
+  assert.ok(typeof t.bandOrigin === "number" && Number.isFinite(t.bandOrigin), "terrain.bandOrigin must be a finite number (the altitude band low-end anchor, in metres)");
+  assertExactKeys(t.waves, ["wavelengths", "phases"], "terrain.waves");
+  assert.equal(t.waves.wavelengths.length, 5, "terrain.waves.wavelengths must carry the 5 hill octaves");
+  assert.equal(t.waves.phases.length, 5, "terrain.waves.phases must carry the 5 hill octaves");
+  for (const [i, w] of t.waves.wavelengths.entries()) assert.ok(Number.isFinite(w) && w > 0, `terrain.waves.wavelengths[${i}] must be positive, got ${w}`);
+  for (const [i, p] of t.waves.phases.entries()) assert.ok(Number.isFinite(p), `terrain.waves.phases[${i}] must be finite, got ${p}`);
   assert.ok(t.dipSigma > 0, "terrain.dipSigma must be positive (the basin hollow width)");
   assert.ok(t.dipDepth > 0, "terrain.dipDepth must be positive (the basin dip depth)");
   assert.ok(t.slopeSample > 0, "terrain.slopeSample must be positive (the finite-difference slope width)");

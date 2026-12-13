@@ -147,6 +147,15 @@ const internal = {
     altitudeGain: 0.40,
     shadeFloor: 0.45,
     bandScale: 11.5,
+    // The altitude band's low-end anchor (metres) — the height at which the
+    // band starts at 0 (the band saturates at bandOrigin + bandScale).
+    bandOrigin: 0.5,
+    // The hill shape — the wavelength/phase pairs of the five sine octaves
+    // heightAt stacks (src/terrain.js): hillA over x and z, hillB over x+z, hillC over x and z.
+    waves: {
+      wavelengths: [0.021, 0.017, 0.011, 0.043, 0.037],
+      phases: [0.7, -0.3, 1.9, -2.1, 0.4],
+    },
     // The lake basin's gaussian dip (metres) and the finite-difference slope
     // width (metres) the heightAt/slopeAt math reads (src/terrain.js).
     dipSigma: 52.0,
