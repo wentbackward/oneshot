@@ -223,6 +223,20 @@ check("the sun light position and colour follow the time", () => {
   assert.equal(colourNight, tokens.palettes.night.sun.slice(1), "sun light colour at t=1 must match palette night");
 });
 
+// 7b. the intensity ladder follows the token noon elevation ─────────────────────
+check("the sun light intensity saturates at noon, bottoms at night, follows the token ladder", () => {
+  requireModules();
+  const stage = newStage();
+  sceneModule.applyTime(0.5);
+  assert.equal(stage.sunLight.intensity, tokens.sunLight.intensityPeak, "intensity at noon (elevation equals the noon elevation) must saturate at intensityPeak");
+  sceneModule.applyTime(1);
+  assert.equal(stage.sunLight.intensity, tokens.sunLight.intensityBase, "intensity at night (below the horizon) must bottom at intensityBase");
+  sceneModule.applyTime(0.75);
+  const o = timeOfDay(0.75);
+  const expected = tokens.sunLight.intensityBase + (tokens.sunLight.intensityPeak - tokens.sunLight.intensityBase) * Math.max(0, o.sunElevation / tokens.sun.noon.elevation);
+  assert.ok(Math.abs(stage.sunLight.intensity - expected) < 1e-9, `dusk intensity ${stage.sunLight.intensity} must follow the token ladder (expected ${expected})`);
+});
+
 // 8. the visible sun disc ──────────────────────────────────────────────────────
 check("the sun disc follows the sun position and is hidden at night", () => {
   requireModules();

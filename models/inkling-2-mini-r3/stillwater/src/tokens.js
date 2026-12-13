@@ -108,7 +108,7 @@ const internal = {
   fog: {
     dawn: { near: 70, far: 240 },
     noon: { near: 110, far: 340 },
-    dusk: { near: 55, far: 130 },
+    dusk: { near: 55, far: 200 },
     night: { near: 35, far: 150 },
   },
 
@@ -142,10 +142,10 @@ const internal = {
     rampHigh: [0.78, 0.68, 0.54],
     rock: [0.66, 0.58, 0.50],
     slopeFull: 0.75,
-    slopeDarken: 0.45,
-    altitudeBase: 0.22,
-    altitudeGain: 0.78,
-    shadeFloor: 0.18,
+    slopeDarken: 0.55,
+    altitudeBase: 0.38,
+    altitudeGain: 0.62,
+    shadeFloor: 0.30,
     bandScale: 11.5,
     // The lake basin's gaussian dip (metres) and the finite-difference slope
     // width (metres) the heightAt/slopeAt math reads (src/terrain.js).
@@ -156,10 +156,10 @@ const internal = {
 
   // Hemisphere fill — the fill brightens with the palette's terrain
   // luminance so the ground stays readable alongside the sun. Capped at
-  // 10.0 — the round-7 finding lifts the fill so the mid-field separates
-  // from the basin and the ridges catch light, without sopping the
-  // vertex shading out.
-  hemiFill: { ratio: 1.2, min: 1.15, max: 10.0 },
+  // 6.0 — a higher fill flattens the relative-shade vertex colours into
+  // one flat band (round-5/7 findings); 6.0 reads the mid-field without
+  // erasing the altitude contrast.
+  hemiFill: { ratio: 1.2, min: 1.15, max: 6.0 },
 
   // The visible sun — a billboard disc and a soft glow drawn at the sun
   // position (src/scene.js). The distance keeps the disc inside the sky
@@ -167,13 +167,13 @@ const internal = {
   sunDisc: {
     distance: 800,
     radius: 60,
-    glowRadius: 300,
+    glowRadius: 140,
     glowOpacity: 0.5,
     textureSize: 128,
     discInner: 0.40,
     discOuter: 0.55,
     discFalloff: 0.15,
-    glowExponent: 1.3,
+    glowExponent: 1.6,
   },
 
   // The sky dome — the radius and the segment counts (src/sky.js) and
@@ -193,16 +193,21 @@ const internal = {
     pixelRatioCap: 2, // devicePixelRatio is clamped to this cap
   },
 
-  // The entry-page camera framing (stillwater/index.html).
+  // The entry-page camera framing (stillwater/index.html). The camera
+  // stands over the southern rise, is raised by heightOffset above the
+  // ground (the establishing shot — a painterly view of the shore, the
+  // basin and the far ridge, not a first-person-adjacent one), and looks
+  // along the valley toward the sun.
   camera: {
     fov: 60,
     near: 0.1,
     far: 2000,
     positionX: 0,
-    positionZ: 50,
-    lookAtX: 16,
-    lookAtY: 0.6,
-    lookAtZ: 0,
+    positionZ: 60,
+    heightOffset: 20.0,
+    lookAtX: 20,
+    lookAtY: 1.0,
+    lookAtZ: -30,
   },
 
   // The time-of-day easing time constant in seconds (src/timeOfDay.js).

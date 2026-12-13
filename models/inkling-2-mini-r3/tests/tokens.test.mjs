@@ -190,9 +190,10 @@ check("the stars, sun light, camera and time easing name a shape the scene reads
   assert.ok(tokens.sunLight.intensityBase <= tokens.sunLight.intensityPeak, "sunLight.intensityBase must be <= intensityPeak");
   assertExactKeys(tokens.renderer, ["pixelRatioCap"], "renderer");
   assert.ok(tokens.renderer.pixelRatioCap >= 1, "renderer.pixelRatioCap must be at least 1");
-  assertExactKeys(tokens.camera, ["fov", "near", "far", "positionX", "positionZ", "lookAtX", "lookAtY", "lookAtZ"], "camera");
+  assertExactKeys(tokens.camera, ["fov", "near", "far", "positionX", "positionZ", "heightOffset", "lookAtX", "lookAtY", "lookAtZ"], "camera");
   assert.ok(tokens.camera.fov > 0 && tokens.camera.fov < 180, "camera.fov must be in (0, 180)");
   assert.ok(tokens.camera.near > 0 && tokens.camera.near < tokens.camera.far, "camera.near must sit under far");
+  assert.ok(Number.isFinite(tokens.camera.heightOffset) && tokens.camera.heightOffset > 0, "camera.heightOffset must be a positive number (the establishing shot sits above the ground)");
   assertExactKeys(tokens.timeEasing, ["timeConstant"], "timeEasing");
   assert.ok(tokens.timeEasing.timeConstant > 0, "timeEasing.timeConstant must be positive");
 });

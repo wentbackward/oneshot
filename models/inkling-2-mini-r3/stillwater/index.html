@@ -20,16 +20,16 @@
   import { heightAt } from "./src/terrain.js";
   import { createScene, applyTime } from "./src/scene.js";
 
-  // The exit link is a small pill in the top-right corner (flush at
-  // 0/0, margin from tokens.ui.spacing[3]); every design value comes from
-  // the token file, not from the page.
+  // The exit link is a pill in the top-right corner (flush at 0/0, margin
+  // from tokens.ui.spacing[3]) with a generous touch target — the padding
+  // comes from tokens.ui.spacing, not the page.
   const link = document.getElementById("exit-link");
   Object.assign(link.style, {
     position: "fixed",
     top: "0",
     right: "0",
     margin: `${tokens.ui.spacing[3]}px`,
-    padding: `${tokens.ui.spacing[1]}px ${tokens.ui.spacing[2]}px`,
+    padding: `${tokens.ui.spacing[3]}px ${tokens.ui.spacing[4]}px`,
     background: tokens.ui.slate,
     color: tokens.ui.ink,
     border: `${tokens.ui.border.width}px solid ${tokens.ui.border.color}`,
@@ -59,12 +59,17 @@
   container.appendChild(renderer.domElement);
   document.body.style.background = tokens.palettes.dusk.skyHorizon;
 
-  // A quiet establishing view: the walker stands on the ground at the
-  // southern shore and looks at the lake and the far hills. The gaze
-  // tilts a little toward the sun's azimuth so the disc stays inside the
-  // frame on narrow portrait screens too.
+  // A quiet establishing view: the camera stands over the southern rise,
+  // raised by tokens.camera.heightOffset above the walker's eye height, and
+  // looks along the valley toward the shore, the basin and the far ridge.
+  // The gaze tilts a little toward the sun's azimuth so the disc stays
+  // inside the frame on narrow portrait screens too.
   const walkerHeight = heightAt(tokens.camera.positionX, tokens.camera.positionZ);
-  camera.position.set(tokens.camera.positionX, walkerHeight + tokens.walker.eyeHeight, tokens.camera.positionZ);
+  camera.position.set(
+    tokens.camera.positionX,
+    walkerHeight + tokens.walker.eyeHeight + tokens.camera.heightOffset,
+    tokens.camera.positionZ
+  );
   camera.lookAt(tokens.camera.lookAtX, tokens.camera.lookAtY, tokens.camera.lookAtZ);
 
   // Reduced motion — injected by the entry page. The scene never reads

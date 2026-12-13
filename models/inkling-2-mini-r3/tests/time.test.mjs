@@ -140,7 +140,7 @@ check("timeOfDay lerps between the bracketing stops — hand-computed samples at
       grassColour: "#453d2d",   // dusk #50432c → night #1b2433
       waterColour: "#322d47",   // dusk #3b3350 → night #0d1524
       fogNear: 51,             // 55 → 35
-      fogFar: 134,             // 130 → 150
+      fogFar: 190,             // 200 → 150
       sunAzimuth: 2.96,        // 2.85 → 3.4
       sunElevation: 0.02,      // 0.10 → -0.30
       sunPosition: [0.180560, 0.019999, -0.983361], // sin(2.96)·cos(0.02), sin(0.02), cos(2.96)·cos(0.02)

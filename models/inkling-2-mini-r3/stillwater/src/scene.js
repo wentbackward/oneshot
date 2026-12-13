@@ -223,7 +223,9 @@ export function applyTime(t) {
   const [sx, sy, sz] = o.sunPosition;
   stage.sunLight.position.set(sx * SUN_LIGHT.distance, sy * SUN_LIGHT.distance, sz * SUN_LIGHT.distance);
   stage.sunLight.color.set(o.sunColour);
-  stage.sunLight.intensity = SUN_LIGHT.intensityBase + (SUN_LIGHT.intensityPeak - SUN_LIGHT.intensityBase) * Math.max(0, o.sunElevation / 1.15);
+  // The ladder saturates at the noon elevation — read from the token file by name.
+  const noonElevation = tokens.sun.noon.elevation;
+  stage.sunLight.intensity = SUN_LIGHT.intensityBase + (SUN_LIGHT.intensityPeak - SUN_LIGHT.intensityBase) * Math.max(0, o.sunElevation / noonElevation);
 
   // The visible sun: the disc and glow ride the same direction at the
   // token distance, hidden when the blended sun sits below the horizon —
