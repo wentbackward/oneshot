@@ -7,19 +7,20 @@
 //   - zero console errors (the console buffer, plus uncaught page exceptions)
 //   - the canvas exists and is sized
 //   - window.__frames > 0 after the first frame
-//   - window.__time === 0.75 (the controller initialises at dusk — no
-//     dawn→dusk sweep on load)
+//   - window.__time === the token-file dusk stop (the controller
+//     initialises at tokens.time.dusk — no dawn→dusk sweep on load)
 //   - window.__terrain — the live terrain mesh mirrored by the entry page —
 //     exists and spans the token-file world bounds
 //
-// It closes the agent-browser session and stops the ephemeral server
-// before exiting — on pass and on fail.
+// It closes the agent-browser session — awaiting its actual removal (a
+// bounded poll on the session list) and failing the run if the close fails
+// or the session survives — and stops the ephemeral server before exiting,
+// on pass and on fail.
 //
 // Usage (from the sandbox folder):  node scripts/smoke-entry.mjs [port]
 // Exit: 0 ok; 1 a check failed; 2 usage.
 import { execFile, spawn } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const sandbox = process.cwd();
 const root = path.resolve(sandbox, "../..");
@@ -34,8 +35,13 @@ const { tokens } = await import(path.join(sandbox, "stillwater/src/tokens.js"));
 const { minX, maxX, minZ, maxZ } = tokens.world;
 const entryRel = path.relative(root, path.join(sandbox, "stillwater/index.html")).split(path.sep).join("/");
 const url = `http://127.0.0.1:${port}/${entryRel}`;
-const SETTLE_MS = 600; // settle for the first frame
-const EXPECTED_TIME = 0.75;
+const FRAME_BUDGET_MS = 600; // bounded budget for the first frame to land
+const FRAME_POLL_MS = 100; // poll interval while waiting for the first frame
+const CLOSE_TIMEOUT_MS = 10_000; // bounded teardown budget — session must be gone
+const CLOSE_POLL_MS = 200; // poll interval for the teardown check
+// The expected dusk value comes from the token file, not a literal — the
+// controller initialises at tokens.time.dusk (no dawn→dusk sweep on load).
+const EXPECTED_TIME = tokens.time.dusk;
 
 const env = { ...process.env, AGENT_BROWSER_ARGS: "--no-sandbox" };
 const session = `smoke-${process.pid}`;
@@ -65,13 +71,37 @@ async function waitForServer(attempts = 50) {
   throw new Error(`static server did not come up on port ${port}`);
 }
 
-function closeEverything() {
-  return new Promise((resolve) => {
-    execFile("agent-browser", ["--session", session, "close"], { encoding: "utf8", timeout: 30_000, env }, () => {
-      if (!server.killed) server.kill("SIGTERM");
-      resolve();
-    });
-  });
+async function closeEverything() {
+  const teardownProblems = [];
+  // The ephemeral server is always stopped.
+  if (!server.killed) server.kill("SIGTERM");
+  // Close the session — and await its actual removal. The close command can
+  // report success while the session lingers briefly, so poll the session
+  // list until our session is gone (bounded), and fail the run if the close
+  // fails or the session survives the budget. A fire-and-forget close would
+  // print "ok" and exit while the session (and its chrome) stayed alive.
+  try {
+    await run(["close"]);
+  } catch (err) {
+    teardownProblems.push(`closing the agent-browser session failed: ${err.message}`);
+  }
+  const deadline = Date.now() + CLOSE_TIMEOUT_MS;
+  let gone = false;
+  while (Date.now() < deadline) {
+    try {
+      const list = JSON.parse(await run(["session", "list", "--json"]));
+      const names = list?.data?.sessions;
+      // Fail closed: an unreadable or unexpectedly shaped list is not
+      // evidence the session is gone — only a parsed list that does not
+      // contain our session is.
+      if (Array.isArray(names) && !names.includes(session)) { gone = true; break; }
+    } catch { /* the daemon may be exiting mid-poll — keep polling within the budget */ }
+    await new Promise((r) => setTimeout(r, CLOSE_POLL_MS));
+  }
+  if (!gone) {
+    teardownProblems.push(`agent-browser session "${session}" survived teardown — still listed after ${CLOSE_TIMEOUT_MS / 1000} s; the check must not exit ok while the session lives`);
+  }
+  return teardownProblems;
 }
 
 const problems = [];
@@ -82,20 +112,30 @@ let terrain = null;
 let errors = [];
 let consoleErrors = [];
 
+function readEval(script) {
+  return run(["eval", script]).then((out) => JSON.parse(out));
+}
+
+// Poll window.__frames > 0 within the settle budget — a single fixed wait
+// races the first frame on a slow/loaded machine; a bounded poll does not.
+async function waitForFirstFrame() {
+  const deadline = Date.now() + FRAME_BUDGET_MS;
+  let frames = Number(await readEval("String(window.__frames ?? null)"));
+  while (!(frames > 0) && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, FRAME_POLL_MS));
+    frames = Number(await readEval("String(window.__frames ?? null)"));
+  }
+  return frames;
+}
+
 try {
   await waitForServer();
   await run(["open", url]);
-  await run(["wait", String(SETTLE_MS)]);
-
-  function readEval(script) {
-    return run(["eval", script]).then((out) => JSON.parse(out));
-  }
+  frames = await waitForFirstFrame();
 
   canvas = JSON.parse(await readEval(
     '(() => { const c = document.querySelector("canvas"); return JSON.stringify(c ? { width: c.width, height: c.height, clientWidth: c.clientWidth, clientHeight: c.clientHeight } : null); })()'
   ));
-
-  frames = Number(await readEval("String(window.__frames ?? null)"));
 
   time = Number(await readEval("String(window.__time ?? null)"));
 
@@ -116,7 +156,7 @@ try {
 } catch (err) {
   problems.push(err.message);
 } finally {
-  await closeEverything();
+  problems.push(...await closeEverything());
 }
 
 // ---- assertions --------------------------------------------------------------
