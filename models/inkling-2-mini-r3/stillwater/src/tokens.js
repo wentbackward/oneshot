@@ -108,7 +108,7 @@ const internal = {
   fog: {
     dawn: { near: 70, far: 240 },
     noon: { near: 110, far: 340 },
-    dusk: { near: 55, far: 150 },
+    dusk: { near: 55, far: 200 },
     night: { near: 35, far: 150 },
   },
 
@@ -195,9 +195,9 @@ const internal = {
   // dome (tokens.sky.radius) so the dome is always behind it.
   sunDisc: {
     distance: 800,
-    radius: 70,
-    glowRadius: 165,
-    glowOpacity: 0.5,
+    radius: 85,
+    glowRadius: 180,
+    glowOpacity: 0.55,
     textureSize: 128,
     discInner: 0.40,
     discOuter: 0.55,
