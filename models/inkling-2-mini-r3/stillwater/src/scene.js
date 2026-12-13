@@ -173,7 +173,11 @@ function radialTexture(size, alpha) {
 
 function buildSunDisc() {
   const discTex = radialTexture(SUN_DISC.textureSize, (d) => (d < SUN_DISC.discInner ? 1 : d < SUN_DISC.discOuter ? (SUN_DISC.discOuter - d) / SUN_DISC.discFalloff : 0));
-  const glowTex = radialTexture(SUN_DISC.textureSize, (d) => Math.pow(Math.max(0, 1 - d), SUN_DISC.glowExponent));
+  // The halo reaches zero at glowFade of the sprite radius — with zero slope
+  // there — so it fades to nothing well before the sprite edge and the halo
+  // reads as one soft halo, not an arc-edged ring. A stronger exponent keeps
+  // the outer half of the halo faint.
+  const glowTex = radialTexture(SUN_DISC.textureSize, (d) => d >= SUN_DISC.glowFade ? 0 : Math.pow(1 - d / SUN_DISC.glowFade, SUN_DISC.glowExponent));
   const disc = new THREE.Sprite(new THREE.SpriteMaterial({
     map: discTex,
     color: new THREE.Color(tokens.palettes.dusk.sun),

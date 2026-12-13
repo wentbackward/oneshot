@@ -91,10 +91,10 @@ const internal = {
   world: { minX: -180, maxX: 180, minZ: -160, maxZ: 160 },
 
   // Lake — a still basin, strictly inside the world bounds. The floor
-  // sits floorDrop under the water level; the floor is blended back
-  // toward the surrounding height across the edgeBand-wide rim band
+  // sits floorDrop under the water level; the height blends from the
+  // natural rim height to the floor across the whole elliptical basin
   // (the shore slopes down gently instead of cliffing at the rim).
-  lake: { minX: -60, maxX: 60, minZ: -46, maxZ: 40, waterLevel: 1.0, floorDrop: 0.4, edgeBand: 16 },
+  lake: { minX: -60, maxX: 60, minZ: -46, maxZ: 40, waterLevel: 1.0, floorDrop: 0.4 },
 
   // Sun path — angles in radians. Elevation goes negative at night.
   sun: {
@@ -133,11 +133,11 @@ const internal = {
   // colorRamp both read (src/terrain.js, src/scene.js).
   terrain: {
     hillA: 5.5,
-    hillB: 3.0,
+    hillB: 4.5,
     hillC: 2.0,
     baseHeight: 8.5,
-    segmentsX: 110,
-    segmentsZ: 90,
+    segmentsX: 170,
+    segmentsZ: 140,
     rampLow: [0.28, 0.34, 0.20],
     rampHigh: [0.78, 0.68, 0.54],
     rock: [0.66, 0.58, 0.50],
@@ -189,21 +189,25 @@ const internal = {
   // dome (tokens.sky.radius) so the dome is always behind it.
   sunDisc: {
     distance: 800,
-    radius: 85,
-    glowRadius: 190,
+    radius: 70,
+    glowRadius: 165,
     glowOpacity: 0.5,
     textureSize: 128,
     discInner: 0.40,
     discOuter: 0.55,
     discFalloff: 0.15,
-    glowExponent: 1.6,
+    glowExponent: 2.2,
+    // The halo fades to zero at this fraction of the sprite radius — the
+    // falloff reaches zero well before the sprite edge (0.85), so the halo
+    // reads as one soft halo, not an arc-edged ring.
+    glowFade: 0.85,
   },
 
   // The sky dome — the radius and the segment counts (src/sky.js) and
   // the zenith gradient scale (shade reaches 1 at zenithScale of the
   // dome radius — deliberately beyond the frame's top edge, so the sky
   // is a single smooth gradient band in view and the cap is never seen).
-  sky: { zenithScale: 0.50, radius: 850, segmentsX: 48, segmentsY: 64 },
+  sky: { zenithScale: 0.50, radius: 850, segmentsX: 96, segmentsY: 256 },
 
   // The stars — count, radius, dot material, opacity and the vertical
   // spread of the upper hemisphere they ride (src/scene.js).
@@ -227,10 +231,10 @@ const internal = {
     near: 0.1,
     far: 2000,
     positionX: 0,
-    positionZ: 80,
-    heightOffset: 20.0,
+    positionZ: 100,
+    heightOffset: 27.0,
     lookAtX: 20,
-    lookAtY: 0.6,
+    lookAtY: 0.35,
     lookAtZ: -50,
   },
 

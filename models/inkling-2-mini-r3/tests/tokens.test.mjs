@@ -84,7 +84,7 @@ check("the token file exports every value class the product uses", () => {
   assertExactKeys(tokens.ui.lineHeights, ["title", "summary", "body"], "ui.lineHeights");
   assertExactKeys(tokens.time, ["dawn", "noon", "dusk", "night", "dawnBandMax"], "time");
   assertExactKeys(tokens.world, ["minX", "maxX", "minZ", "maxZ"], "world");
-  assertExactKeys(tokens.lake, ["minX", "maxX", "minZ", "maxZ", "waterLevel", "floorDrop", "edgeBand"], "lake");
+  assertExactKeys(tokens.lake, ["minX", "maxX", "minZ", "maxZ", "waterLevel", "floorDrop"], "lake");
   assertExactKeys(tokens.walker, ["speed", "eyeHeight", "sensitivity", "pitchLimit"], "walker");
   assertExactKeys(tokens.durations, ["fast", "normal", "slow", "grassSway"], "durations");
   assertExactKeys(tokens.sound, ["ambiencePeak", "birdPeak", "effectCeiling"], "sound");
@@ -169,12 +169,13 @@ check("the hemi fill names a positive ratio with a sane floor and cap", () => {
 check("the visible sun disc names a distance, a radius and a glow", () => {
   requireTokens();
   const d = tokens.sunDisc;
-  assertExactKeys(d, ["distance", "radius", "glowRadius", "glowOpacity", "textureSize", "discInner", "discOuter", "discFalloff", "glowExponent"], "sunDisc");
+  assertExactKeys(d, ["distance", "radius", "glowRadius", "glowOpacity", "textureSize", "discInner", "discOuter", "discFalloff", "glowExponent", "glowFade"], "sunDisc");
   assert.ok(d.textureSize >= 2, "sunDisc.textureSize must give a texture to draw (>= 2)");
   assert.ok(d.distance > 0, "sunDisc.distance must be positive");
   assert.ok(d.radius > 0, "sunDisc.radius must be positive");
   assert.ok(d.glowRadius >= d.radius, "sunDisc.glowRadius must be >= radius");
   assert.ok(d.glowOpacity > 0 && d.glowOpacity < 1, "sunDisc.glowOpacity must be in (0, 1)");
+  assert.ok(d.glowFade > 0 && d.glowFade < 1, "sunDisc.glowFade must be in (0, 1) (the halo reaches zero well before the sprite edge)");
 });
 
 check("the sky gradient names a zenith scale under the dome radius", () => {
@@ -312,7 +313,6 @@ check("the world bounds are sane and strictly contain the lake", () => {
   assert.ok(l.maxZ < w.maxZ, "lake must sit strictly inside the world on z-max");
   assert.ok(Number.isFinite(l.waterLevel), "lake waterLevel must be a finite number");
   assert.ok(l.floorDrop > 0 && l.floorDrop < l.waterLevel, "lake floorDrop must sit under the water level");
-  assert.ok(l.edgeBand > 0, "lake edgeBand must be positive");
 });
 
 check("the sun elevation is negative at night and positive at the other stops", () => {

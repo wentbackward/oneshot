@@ -7,9 +7,10 @@
 // heightAt(x, z) — the ground elevation in metres. Rolling hills made of
 // layered sinusoidal octaves with a gaussian dip at the lake basin. Inside
 // the lake bounds the height is blended down to a floor below the water
-// level across the edgeBand-wide rim band (a still basin, not a ditch —
-// the shore slopes down gently instead of cliffing at the rim). A
-// deterministic pseudo-noise — no randomness, no external assets.
+// level across the whole elliptical basin — the boundary is an ellipse
+// inscribed in the lake bounds (a still basin, not a ditch — the shore
+// slopes down gently instead of cliffing at the rim). A deterministic
+// pseudo-noise — no randomness, no external assets.
 //
 // colorRamp(height, slope) — an RGB tuple in [0, 1] that varies with BOTH
 // the altitude (lowlands muted, heights pale) and the slope (steep faces
@@ -18,6 +19,11 @@ import { tokens } from "./tokens.js";
 
 const LAKE_CX = (tokens.lake.minX + tokens.lake.maxX) / 2;
 const LAKE_CZ = (tokens.lake.minZ + tokens.lake.maxZ) / 2;
+// Half-extents of the lake bounds — the basin boundary is an ellipse
+// inscribed in the lake bounds, not the rectangle's world-space straight
+// edges, so the rim reads as a soft curve instead of a polygonal seam.
+const LAKE_HALF_X = (tokens.lake.maxX - tokens.lake.minX) / 2;
+const LAKE_HALF_Z = (tokens.lake.maxZ - tokens.lake.minZ) / 2;
 
 // Everything the terrain reads lives in the token file (tokens.terrain):
 // the hill amplitudes, the hill shape (wavelengths and phases), the base
@@ -42,16 +48,25 @@ export function heightAt(x, z) {
   const d2 = ddx * ddx + ddz * ddz;
   const dip = terrainTheme.dipDepth * Math.exp(-d2 / (2 * terrainTheme.dipSigma * terrainTheme.dipSigma));
   let h = terrainTheme.baseHeight + hills - dip;
-  // Inside the lake bounds the basin floor is held below the water level so
-  // the still-water plane (a later ticket's look) always has its basin — but
-  // the floor is reached by a smooth blend across the edge band, not a step:
-  // at the lake rim the height falls gently back to the surrounding hills.
-  if (x >= tokens.lake.minX && x <= tokens.lake.maxX && z >= tokens.lake.minZ && z <= tokens.lake.maxZ) {
-    const distIn = Math.min(x - tokens.lake.minX, tokens.lake.maxX - x, z - tokens.lake.minZ, tokens.lake.maxZ - z);
-    const edge = clamp(distIn / tokens.lake.edgeBand, 0, 1);
-    const eased = edge * edge * (3 - 2 * edge); // smoothstep — flat at both ends
+  // The basin floor is held below the water level so the still-water plane
+  // (a later ticket's look) always has its basin — and it is reached by an
+  // organic feather over the whole ellipse, not a rectangular inset: the
+  // floor boundary is an ellipse inscribed in the lake bounds, the height
+  // blends from the natural rim height to the floor across the basin
+  // (a normalized distance, so the band is the same absolute width on both
+  // axes), and the blend runs from the very edge of the bounds — so no
+  // straight world-space edge, no flat plateau and no hard rim seam can
+  // project. The blend runs quadratically from the centre — zero slope at the
+  // floor — so the rim slopes down gently instead of cliffing at the edge.
+  const ddxN = ddx / LAKE_HALF_X;
+  const ddzN = ddz / LAKE_HALF_Z;
+  const dist = Math.hypot(ddxN, ddzN);
+  if (dist < 1) {
+    // A smooth bowl — the height rises quadratically from the floor at the
+    // centre (zero slope there, so no plateau and no staircase silhouette)
+    // to the natural rim height exactly at the lake bounds.
     const floor = tokens.lake.waterLevel - tokens.lake.floorDrop;
-    const target = floor + (h - floor) * (1 - eased);
+    const target = floor + (h - floor) * dist * dist;
     h = Math.min(h, target);
   }
   return h;
@@ -80,7 +95,11 @@ export function colorRamp(height, slope) {
 // still basin floor below it at basinFloorShade × the shadeFloor so the
 // flat floor reads as a still dark lake (tokens.terrain: altitudeBase
 // 0.70 / altitudeGain 0.30 / shadeFloor 0.55 / shoreBand 6.0 / shoreLift
-// 1.60 / basinFloorShade 0.40). The scene converts it to linear space
+// 1.60 / basinFloorShade 0.40). The still floor and the shore band are
+// both reached SMOOTHLY, not by a step — the floor blends in across a
+// waterline-height range and the shore lift fades out across the top of
+// the band — so no straight edge or serrated silhouette can appear on
+// the rim (see docs/DECISIONS.md). The scene converts it to linear space
 // (linearise) before seeding the vertex colours, where it multiplies the
 // palette material tint (so the ground stays palette-coloured) — the
 // painted range is the linearised curve of the shade, not the shade
@@ -88,21 +107,28 @@ export function colorRamp(height, slope) {
 // factor, linearised before seeding").
 export function relativeShade(height, slope) {
   const waterLevel = tokens.lake.waterLevel;
-  if (height < waterLevel) {
-    // The still basin floor — deliberately below the [shadeFloor, 1.0]
-    // hillside range, so the flat floor reads as a still dark lake
-    // distinct from the rim slope and the near rise above the rim.
-    return terrainTheme.shadeFloor * terrainTheme.basinFloorShade;
-  }
   const band = clamp((height - terrainTheme.bandOrigin) / terrainTheme.bandScale, 0, 1);
   const steep = clamp(slope / terrainTheme.slopeFull, 0, 1);
   const altitude = terrainTheme.altitudeBase + terrainTheme.altitudeGain * band;
   let shade = altitude * (1 - terrainTheme.slopeDarken * steep);
-  if (height < waterLevel + terrainTheme.shoreBand) {
-    // The shore band — a height range just above the water level gets a
-    // tone lift, so the shore line reads as a lit line against the dark
-    // floor below it and the near rise above it.
-    shade *= terrainTheme.shoreLift;
+  shade = Math.max(terrainTheme.shadeFloor, Math.min(1, shade));
+  // The shore band — a height range just above the water level gets a
+  // tone lift applied AFTER the clamp, so the lit strip reads brighter
+  // than the hillside and the near rise above it — fading smoothly to no
+  // lift at the band's top, so the shore line is a lit line, not a hard
+  // step. The lift stacking above 1.0 is deliberate: the lit strip must
+  // stand out against the dark floor below it.
+  if (height >= waterLevel) {
+    const u = clamp((height - waterLevel) / terrainTheme.shoreBand, 0, 1);
+    shade *= 1 + (terrainTheme.shoreLift - 1) * (1 - u);
   }
-  return Math.max(terrainTheme.shadeFloor, Math.min(1, shade));
+  // The still basin floor — deliberately below the [shadeFloor, 1.0]
+  // hillside range, so the flat floor reads as a still dark lake distinct
+  // from the rim slope and the near rise above it. The blend spans a
+  // metre-ish around the water level (smoothstep), not a hard step, so
+  // the floor-to-hillside transition has no edge.
+  const u = clamp((height - (waterLevel - 0.6)) / 1.2, 0, 1);
+  const eased = u * u * (3 - 2 * u);
+  const floor = terrainTheme.shadeFloor * terrainTheme.basinFloorShade;
+  return shade * eased + floor * (1 - eased);
 }
