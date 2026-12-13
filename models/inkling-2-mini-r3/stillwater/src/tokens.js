@@ -173,6 +173,12 @@ const internal = {
     // shading, so the basin reads as a carved hollow distinct from the rim
     // and the near rise (src/terrain.js).
     basinFloorShade: 0.40,
+    // The floor-blend range — the still basin floor blends smoothly from
+    // the floor tone up to the hillside shade across the range from
+    // (waterLevel - floorBlendOffset) to (waterLevel - floorBlendOffset + floorBlendWidth),
+    // so the rim transition eases in across the band, never as a step.
+    floorBlendOffset: 0.6,
+    floorBlendWidth: 1.2,
   },
 
   // Hemisphere fill — the fill brightens with the palette's terrain
@@ -219,6 +225,7 @@ const internal = {
   // The entry page's renderer (stillwater/index.html).
   renderer: {
     pixelRatioCap: 2, // devicePixelRatio is clamped to this cap
+    frameTimeClamp: 0.05, // the frame-time step, clamped to this (s) — the controller never sees a huge dt on a stall
   },
 
   // The entry-page camera framing (stillwater/index.html). The camera

@@ -195,6 +195,22 @@ check("the shore band reads lit across its full range — every height inside it
   }
 });
 
+// 7b. the floor-blend range is tokenised and honoured ──────────────────────
+check("the basin floor tone holds at/below the token floor-blend offset", () => {
+  requireModules();
+  const waterLevel = tokens.lake.waterLevel;
+  const T = tokens.terrain;
+  const atOffset = terrain.relativeShade(waterLevel - T.floorBlendOffset, 0.05);
+  const expected = T.shadeFloor * T.basinFloorShade;
+  assert.ok(
+    Math.abs(atOffset - expected) < 1e-12,
+    `basin floor shade at the floor-blend offset (${atOffset.toFixed(4)}) must equal shadeFloor × basinFloorShade (${expected.toFixed(4)}) — the blend must be fully at the floor tone there`
+  );
+  // a height strictly inside the blend range reads strictly above the floor tone
+  const inside = terrain.relativeShade(waterLevel - T.floorBlendOffset + T.floorBlendWidth * 0.5, 0.05);
+  assert.ok(inside > expected, `floor-blend midpoint (${inside.toFixed(4)}) must read above the floor tone (${expected.toFixed(4)}) — the blend must be partial there`);
+});
+
 // 8. the basin rim descends on a smooth path — no plateau edge ─────────────
 check("the basin floor is reached smoothly — the height rises gently outward, no hard plateau edge", () => {
   requireModules();

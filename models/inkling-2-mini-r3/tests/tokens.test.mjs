@@ -128,7 +128,7 @@ check("each fog stop names near and far in metres with near before far", () => {
 check("the terrain ramp carries the colours and shade factors the mesh reads", () => {
   requireTokens();
   const t = tokens.terrain;
-  assertExactKeys(t, ["hillA", "hillB", "hillC", "baseHeight", "segmentsX", "segmentsZ", "rampLow", "rampHigh", "rock", "slopeFull", "slopeDarken", "altitudeBase", "altitudeGain", "shadeFloor", "bandScale", "dipSigma", "dipDepth", "slopeSample", "bandOrigin", "waves", "shoreBand", "shoreLift", "basinFloorShade"], "terrain");
+  assertExactKeys(t, ["hillA", "hillB", "hillC", "baseHeight", "segmentsX", "segmentsZ", "rampLow", "rampHigh", "rock", "slopeFull", "slopeDarken", "altitudeBase", "altitudeGain", "shadeFloor", "bandScale", "dipSigma", "dipDepth", "slopeSample", "bandOrigin", "waves", "shoreBand", "shoreLift", "basinFloorShade", "floorBlendOffset", "floorBlendWidth"], "terrain");
   assert.ok(t.hillA > 0 && t.hillB > 0 && t.hillC > 0, "terrain hill amplitudes must be positive");
   assert.ok(t.baseHeight > 0, "terrain.baseHeight must be positive");
   assert.ok(t.segmentsX >= 2 && t.segmentsZ >= 2, "terrain segments must give a mesh to build (>= 2 each)");
@@ -154,6 +154,8 @@ check("the terrain ramp carries the colours and shade factors the mesh reads", (
   assert.ok(t.shoreBand > 0, "terrain.shoreBand must be positive (the height band above the water level that gets the tone lift)");
   assert.ok(t.shoreLift > 1 && t.shoreLift < 3, "terrain.shoreLift must be a real lift (> 1, < 3)");
   assert.ok(t.basinFloorShade > 0 && t.basinFloorShade < 1, "terrain.basinFloorShade must dim the floor, not erase it (in (0, 1))");
+  assert.ok(t.floorBlendOffset > 0, "terrain.floorBlendOffset must be positive (the water-level offset below which the floor tone holds)");
+  assert.ok(t.floorBlendWidth > 0, "terrain.floorBlendWidth must be positive (the range across which the floor blends in)");
 });
 
 check("the hemi fill names a positive ratio with a sane floor and cap", () => {
@@ -199,8 +201,9 @@ check("the stars, sun light, camera and time easing name a shape the scene reads
   assert.ok(tokens.sunLight.distance > 0, "sunLight.distance must be positive");
   assert.ok(tokens.sunLight.intensityBase >= 0, "sunLight.intensityBase must be non-negative");
   assert.ok(tokens.sunLight.intensityBase <= tokens.sunLight.intensityPeak, "sunLight.intensityBase must be <= intensityPeak");
-  assertExactKeys(tokens.renderer, ["pixelRatioCap"], "renderer");
+  assertExactKeys(tokens.renderer, ["pixelRatioCap", "frameTimeClamp"], "renderer");
   assert.ok(tokens.renderer.pixelRatioCap >= 1, "renderer.pixelRatioCap must be at least 1");
+  assert.ok(tokens.renderer.frameTimeClamp > 0 && tokens.renderer.frameTimeClamp <= 1, "renderer.frameTimeClamp must be in (0, 1] (the frame-time step cap, in seconds)");
   assertExactKeys(tokens.camera, ["fov", "near", "far", "positionX", "positionZ", "heightOffset", "lookAtX", "lookAtY", "lookAtZ"], "camera");
   assert.ok(tokens.camera.fov > 0 && tokens.camera.fov < 180, "camera.fov must be in (0, 180)");
   assert.ok(tokens.camera.near > 0 && tokens.camera.near < tokens.camera.far, "camera.near must sit under far");

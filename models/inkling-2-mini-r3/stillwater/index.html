@@ -82,7 +82,7 @@
   let lastNow = performance.now();
   let frames = 0;
   function tick(now) {
-    const dt = Math.min(0.05, (now - lastNow) / 1000);
+    const dt = Math.min(tokens.renderer.frameTimeClamp, (now - lastNow) / 1000);
     lastNow = now;
     controller.update(dt);
     applyTime(controller.value);

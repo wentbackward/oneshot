@@ -101,11 +101,11 @@ export function colorRamp(height, slope) {
 // still basin floor below it at basinFloorShade × the shadeFloor so the
 // flat floor reads as a still dark lake (tokens.terrain: altitudeBase
 // 0.70 / altitudeGain 0.30 / shadeFloor 0.55 / shoreBand 6.0 / shoreLift
-// 1.60 / basinFloorShade 0.40). The still floor and the shore band are
-// both reached SMOOTHLY, not by a step — the floor blends in across a
-// waterline-height range and the shore lift fades out across the top of
-// the band — so no straight edge or serrated silhouette can appear on
-// the rim (see docs/DECISIONS.md). The scene converts it to linear space
+// 1.60 / basinFloorShade 0.40 / floorBlendOffset 0.6 / floorBlendWidth 1.2).
+// The still floor and the shore band are both reached SMOOTHLY, not by a
+// step — the floor blends in across the token floor-blend range and the
+// shore lift fades out across the top of the band — so no straight edge or
+// serrated silhouette can appear on the rim (see docs/DECISIONS.md). The scene converts it to linear space
 // (linearise) before seeding the vertex colours, where it multiplies the
 // palette material tint (so the ground stays palette-coloured) — the
 // painted range is the linearised curve of the shade, not the shade
@@ -130,10 +130,10 @@ export function relativeShade(height, slope) {
   }
   // The still basin floor — deliberately below the [shadeFloor, 1.0]
   // hillside range, so the flat floor reads as a still dark lake distinct
-  // from the rim slope and the near rise above it. The blend spans a
-  // metre-ish around the water level (smoothstep), not a hard step, so
+  // from the rim slope and the near rise above it. The blend spans the
+  // token floor-blend range (smoothstep), not a hard step, so
   // the floor-to-hillside transition has no edge.
-  const u = clamp((height - (waterLevel - 0.6)) / 1.2, 0, 1);
+  const u = clamp((height - (waterLevel - terrainTheme.floorBlendOffset)) / terrainTheme.floorBlendWidth, 0, 1);
   const eased = u * u * (3 - 2 * u);
   const floor = terrainTheme.shadeFloor * terrainTheme.basinFloorShade;
   return shade * eased + floor * (1 - eased);
