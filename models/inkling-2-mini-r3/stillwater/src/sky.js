@@ -14,10 +14,11 @@ const SEGMENTS_Y = tokens.sky.segmentsY;
 // How much of the dome radius the skyTop band reaches — the gradient
 // bottom (horizon colour) to the top (zenith skyTop) is compressed into
 // this fraction of the dome. The cap sits just above the frame's top edge
-// (tokens.sky.zenithScale 0.35 — the saturation line at ~298 m, the
-// frame top at ~279 m at the established framing), so the frame's top
-// band reads the pinned deep-violet skyTop and no cap edge or polygonal
-// seam can appear in view (see tokens.sky.zenithScale).
+// (tokens.sky.zenithScale 0.28 — the saturation line at ~238 m, the
+// frame top at ~229 m (center) to ~186 m (corners) at the established
+// framing), so the frame's top band reads the pinned deep-violet skyTop
+// and no cap edge or polygonal seam can appear in view
+// (see tokens.sky.zenithScale).
 const ZENITH_SCALE = tokens.sky.zenithScale;
 
 export function buildSkyDome() {

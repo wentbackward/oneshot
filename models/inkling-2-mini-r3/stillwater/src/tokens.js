@@ -211,10 +211,10 @@ const internal = {
 
   // The sky dome — the radius and the segment counts (src/sky.js) and
   // the zenith gradient scale (shade reaches 1 at zenithScale of the
-  // dome radius — the cap sits just above the frame's top edge (~300 m
+  // dome radius — the cap sits just above the frame's top edge (~240 m
   // at the established framing), so the frame's top band reads the
   // pinned deep-violet skyTop and the cap is never seen inside the frame).
-  sky: { zenithScale: 0.35, radius: 850, segmentsX: 96, segmentsY: 256 },
+  sky: { zenithScale: 0.28, radius: 850, segmentsX: 96, segmentsY: 256 },
 
   // The stars — count, radius, dot material, opacity and the vertical
   // spread of the upper hemisphere they ride (src/scene.js).
