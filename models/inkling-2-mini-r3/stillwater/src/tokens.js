@@ -240,9 +240,9 @@ const internal = {
     far: 2000,
     positionX: 0,
     positionZ: 100,
-    heightOffset: 27.0,
+    heightOffset: 38.0,
     lookAtX: 20,
-    lookAtY: 0.35,
+    lookAtY: 0.20,
     lookAtZ: -50,
   },
 
