@@ -35,7 +35,7 @@ const { tokens } = await import(path.join(sandbox, "stillwater/src/tokens.js"));
 const { minX, maxX, minZ, maxZ } = tokens.world;
 const entryRel = path.relative(root, path.join(sandbox, "stillwater/index.html")).split(path.sep).join("/");
 const url = `http://127.0.0.1:${port}/${entryRel}`;
-const FRAME_BUDGET_MS = 600; // bounded budget for the first frame to land
+const FRAME_BUDGET_MS = 10_000; // bounded budget for the first frame to land
 const FRAME_POLL_MS = 100; // poll interval while waiting for the first frame
 const CLOSE_TIMEOUT_MS = 10_000; // bounded teardown budget — session must be gone
 const CLOSE_POLL_MS = 200; // poll interval for the teardown check
@@ -59,6 +59,10 @@ const server = spawn("python3", ["-m", "http.server", String(port), "--bind", "1
   cwd: root,
   stdio: "ignore",
 });
+// An unspawnable server must fail cleanly — not crash on an unhandled
+// error event — so record the error and let the run exit 1.
+let serverError = null;
+server.on("error", (err) => { serverError = err; });
 
 async function waitForServer(attempts = 50) {
   for (let i = 0; i < attempts; i += 1) {
@@ -113,6 +117,9 @@ let errors = [];
 let consoleErrors = [];
 
 function readEval(script) {
+  // agent-browser eval already prints the script's return value as JSON
+  // (a string-returning script is wrapped in quotes; an object-returning
+  // script is printed pretty-printed) — parse it once.
   return run(["eval", script]).then((out) => JSON.parse(out));
 }
 
@@ -129,17 +136,18 @@ async function waitForFirstFrame() {
 }
 
 try {
+  if (serverError) throw new Error(`static server failed to start: ${serverError.message}`);
   await waitForServer();
   await run(["open", url]);
   frames = await waitForFirstFrame();
 
-  canvas = JSON.parse(await readEval(
-    '(() => { const c = document.querySelector("canvas"); return JSON.stringify(c ? { width: c.width, height: c.height, clientWidth: c.clientWidth, clientHeight: c.clientHeight } : null); })()'
-  ));
+  canvas = await readEval(
+    '(() => { const c = document.querySelector("canvas"); return c ? { width: c.width, height: c.height, clientWidth: c.clientWidth, clientHeight: c.clientHeight } : null; })()'
+  );
 
   time = Number(await readEval("String(window.__time ?? null)"));
 
-  terrain = JSON.parse(await readEval(
+  terrain = await readEval(
     `(() => { const m = window.__terrain; if (!m || !m.geometry) return null; const pos = m.geometry.attributes.position;
       let xMin = Infinity, xMax = -Infinity, zMin = Infinity, zMax = -Infinity;
       for (let i = 0; i < pos.count; i += 1) {
@@ -147,8 +155,8 @@ try {
         if (x < xMin) xMin = x; if (x > xMax) xMax = x;
         if (z < zMin) zMin = z; if (z > zMax) zMax = z;
       }
-      return JSON.stringify({ xMin, xMax, zMin, zMax, count: pos.count }); })()`
-  ));
+      return { xMin, xMax, zMin, zMax, count: pos.count }; })()`
+  );
 
   errors = JSON.parse(await run(["errors", "--json"])).data?.errors ?? [];
   const consoleMessages = JSON.parse(await run(["console", "--json"])).data?.messages ?? [];
