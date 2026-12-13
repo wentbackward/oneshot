@@ -94,7 +94,7 @@ const internal = {
   // sits floorDrop under the water level; the floor is blended back
   // toward the surrounding height across the edgeBand-wide rim band
   // (the shore slopes down gently instead of cliffing at the rim).
-  lake: { minX: -60, maxX: 60, minZ: -46, maxZ: 40, waterLevel: 1.0, floorDrop: 0.4, edgeBand: 24.0 },
+  lake: { minX: -60, maxX: 60, minZ: -46, maxZ: 40, waterLevel: 1.0, floorDrop: 0.4, edgeBand: 16 },
 
   // Sun path — angles in radians. Elevation goes negative at night.
   sun: {
@@ -132,10 +132,10 @@ const internal = {
   // amplitudes/base and the mesh segment counts the mesh builder and
   // colorRamp both read (src/terrain.js, src/scene.js).
   terrain: {
-    hillA: 4.6,
-    hillB: 2.7,
-    hillC: 1.8,
-    baseHeight: 6.0,
+    hillA: 5.5,
+    hillB: 3.0,
+    hillC: 2.0,
+    baseHeight: 8.5,
     segmentsX: 110,
     segmentsZ: 90,
     rampLow: [0.28, 0.34, 0.20],
@@ -143,9 +143,9 @@ const internal = {
     rock: [0.66, 0.58, 0.50],
     slopeFull: 0.75,
     slopeDarken: 0.55,
-    altitudeBase: 0.60,
-    altitudeGain: 0.40,
-    shadeFloor: 0.45,
+    altitudeBase: 0.70,
+    altitudeGain: 0.30,
+    shadeFloor: 0.55,
     bandScale: 11.5,
     // The altitude band's low-end anchor (metres) — the height at which the
     // band starts at 0 (the band saturates at bandOrigin + bandScale).
@@ -158,19 +158,19 @@ const internal = {
     },
     // The lake basin's gaussian dip (metres) and the finite-difference slope
     // width (metres) the heightAt/slopeAt math reads (src/terrain.js).
-    dipSigma: 52.0,
-    dipDepth: 5.6,
+    dipSigma: 56,
+    dipDepth: 6.5,
     slopeSample: 2.0,
   },
 
   // Hemisphere fill — the fill brightens with the palette's terrain
   // luminance so the ground stays readable alongside the sun. Capped at
-  // 7.0 — a higher fill flattens the relative-shade vertex colours toward
-  // the one flat-dark band the round-5/8 notes warn about; 7.0 lifts the
-  // dusk floor without erasing the altitude range. luminanceFloor (0.012)
+  // 8.0 — the near-field shade/fill lift recorded in DECISIONS.md; keeps
+  // the fill from flattening the altitude range while lifting the flat
+  // band. luminanceFloor (0.012)
   // is the minimum luminance denominator the ratio divides by — the guard
   // that stops the fill exploding on a near-black palette.
-  hemiFill: { ratio: 1.2, min: 1.15, max: 7.0, luminanceFloor: 0.012 },
+  hemiFill: { ratio: 1.2, min: 1.15, max: 8.0, luminanceFloor: 0.012 },
 
   // The visible sun — a billboard disc and a soft glow drawn at the sun
   // position (src/scene.js). The distance keeps the disc inside the sky
@@ -214,11 +214,11 @@ const internal = {
     near: 0.1,
     far: 2000,
     positionX: 0,
-    positionZ: 60,
+    positionZ: 80,
     heightOffset: 20.0,
     lookAtX: 20,
-    lookAtY: 1.0,
-    lookAtZ: -30,
+    lookAtY: 0.6,
+    lookAtZ: -50,
   },
 
   // The time-of-day easing time constant in seconds (src/timeOfDay.js).
