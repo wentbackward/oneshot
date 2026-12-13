@@ -108,7 +108,7 @@ const internal = {
   fog: {
     dawn: { near: 70, far: 240 },
     noon: { near: 110, far: 340 },
-    dusk: { near: 55, far: 200 },
+    dusk: { near: 55, far: 150 },
     night: { near: 35, far: 150 },
   },
 
