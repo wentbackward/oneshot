@@ -20,8 +20,9 @@
   import { heightAt } from "./src/terrain.js";
   import { createScene, applyTime } from "./src/scene.js";
 
-  // The exit link is a small pill in the corner; its design values come
-  // from the token file, not from the page.
+  // The exit link is a small pill in the top-right corner (flush at
+  // 0/0, margin from tokens.ui.spacing[3]); every design value comes from
+  // the token file, not from the page.
   const link = document.getElementById("exit-link");
   Object.assign(link.style, {
     position: "fixed",
@@ -33,10 +34,10 @@
     color: tokens.ui.ink,
     border: `${tokens.ui.border.width}px solid ${tokens.ui.border.color}`,
     borderRadius: `${tokens.ui.radius}px`,
-    fontFamily: "system-ui, sans-serif",
+    fontFamily: tokens.ui.fonts.sans,
     fontSize: `${tokens.ui.typeScale[0]}px`,
     textDecoration: "none",
-    zIndex: 10,
+    zIndex: tokens.ui.zIndex,
   });
 
   // The renderer is created here — the entry page — never in the scene
@@ -54,7 +55,7 @@
   );
 
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, tokens.renderer.pixelRatioCap));
   container.appendChild(renderer.domElement);
   document.body.style.background = tokens.palettes.dusk.skyHorizon;
 

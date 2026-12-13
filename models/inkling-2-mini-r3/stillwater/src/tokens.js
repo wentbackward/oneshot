@@ -37,6 +37,8 @@ const internal = {
     radius: 10,
     border: { width: 1, color: "#46566e" },
     shadow: "0 10px 30px rgba(8, 12, 22, 0.35)",
+    // z-index of the entry page's corner exit link (above the canvas).
+    zIndex: 10,
   },
 
   // One palette per time of day. skyTop, skyHorizon, fog, sun, water,
@@ -88,8 +90,11 @@ const internal = {
   // inside them (see DECISIONS.md).
   world: { minX: -180, maxX: 180, minZ: -160, maxZ: 160 },
 
-  // Lake — a still basin, strictly inside the world bounds.
-  lake: { minX: -60, maxX: 60, minZ: -46, maxZ: 40, waterLevel: 1.0 },
+  // Lake — a still basin, strictly inside the world bounds. The floor
+  // sits floorDrop under the water level; the floor is blended back
+  // toward the surrounding height across the edgeBand-wide rim band
+  // (the shore slopes down gently instead of cliffing at the rim).
+  lake: { minX: -60, maxX: 60, minZ: -46, maxZ: 40, waterLevel: 1.0, floorDrop: 0.4, edgeBand: 24.0 },
 
   // Sun path — angles in radians. Elevation goes negative at night.
   sun: {
@@ -137,15 +142,18 @@ const internal = {
     rampHigh: [0.78, 0.68, 0.54],
     rock: [0.66, 0.58, 0.50],
     slopeFull: 0.75,
-    slopeDarken: 0.22,
-    altitudeBase: 0.40,
-    altitudeGain: 0.60,
-    shadeFloor: 0.30,
+    slopeDarken: 0.45,
+    altitudeBase: 0.22,
+    altitudeGain: 0.78,
+    shadeFloor: 0.18,
+    bandScale: 11.5,
   },
 
-  // Hemisphere fill — the fill brightens with the dusk palette's dark
-  // terrain colour so the ground stays readable alongside the sun.
-  hemiFill: { ratio: 1.2, min: 1.15, max: 32.0 },
+  // Hemisphere fill — the fill brightens with the palette's terrain
+  // luminance so the ground stays readable alongside the sun. Capped at
+  // 9.0 — high enough to keep the dusk readable, low enough that the
+  // vertex shading survives instead of washing out.
+  hemiFill: { ratio: 1.2, min: 1.15, max: 9.0 },
 
   // The visible sun — a billboard disc and a soft glow drawn at the sun
   // position (src/scene.js). The distance keeps the disc inside the sky
@@ -153,13 +161,13 @@ const internal = {
   sunDisc: {
     distance: 800,
     radius: 60,
-    glowRadius: 200,
-    glowOpacity: 0.22,
+    glowRadius: 300,
+    glowOpacity: 0.5,
     textureSize: 128,
-    discInner: 0.42,
-    discOuter: 0.5,
-    discFalloff: 0.08,
-    glowExponent: 1.6,
+    discInner: 0.40,
+    discOuter: 0.55,
+    discFalloff: 0.15,
+    glowExponent: 1.3,
   },
 
   // The sky dome — the radius and the segment counts (src/sky.js) and
@@ -172,6 +180,11 @@ const internal = {
 
   // The sun light — distance and the intensity ladder (src/scene.js).
   sunLight: { distance: 250, intensityBase: 1.0, intensityPeak: 1.45 },
+
+  // The entry page's renderer (stillwater/index.html).
+  renderer: {
+    pixelRatioCap: 2, // devicePixelRatio is clamped to this cap
+  },
 
   // The entry-page camera framing (stillwater/index.html).
   camera: {

@@ -77,14 +77,14 @@ check("the tokens module exports one frozen module-level object", () => {
 // 2. Every class is present with the exact shape the plan consumes -----------
 check("the token file exports every value class the product uses", () => {
   requireTokens();
-  assertExactKeys(tokens, ["ui", "palettes", "time", "world", "lake", "sun", "fog", "windSpeed", "waveSize", "walker", "tiers", "durations", "sound", "terrain", "hemiFill", "sunDisc", "sky", "stars", "sunLight", "camera", "timeEasing"], "tokens");
-  assertExactKeys(tokens.ui, ["ink", "quiet", "gold", "slate", "fonts", "weights", "lineHeights", "typeScale", "spacing", "radius", "border", "shadow"], "ui");
+  assertExactKeys(tokens, ["ui", "palettes", "time", "world", "lake", "sun", "fog", "windSpeed", "waveSize", "walker", "tiers", "durations", "sound", "terrain", "hemiFill", "sunDisc", "sky", "stars", "sunLight", "renderer", "camera", "timeEasing"], "tokens");
+  assertExactKeys(tokens.ui, ["ink", "quiet", "gold", "slate", "fonts", "weights", "lineHeights", "typeScale", "spacing", "radius", "border", "shadow", "zIndex"], "ui");
   assertExactKeys(tokens.ui.fonts, ["serif", "sans"], "ui.fonts");
   assertExactKeys(tokens.ui.weights, ["emphasis", "body"], "ui.weights");
   assertExactKeys(tokens.ui.lineHeights, ["title", "summary", "body"], "ui.lineHeights");
   assertExactKeys(tokens.time, ["dawn", "noon", "dusk", "night", "dawnBandMax"], "time");
   assertExactKeys(tokens.world, ["minX", "maxX", "minZ", "maxZ"], "world");
-  assertExactKeys(tokens.lake, ["minX", "maxX", "minZ", "maxZ", "waterLevel"], "lake");
+  assertExactKeys(tokens.lake, ["minX", "maxX", "minZ", "maxZ", "waterLevel", "floorDrop", "edgeBand"], "lake");
   assertExactKeys(tokens.walker, ["speed", "eyeHeight", "sensitivity", "pitchLimit"], "walker");
   assertExactKeys(tokens.durations, ["fast", "normal", "slow", "grassSway"], "durations");
   assertExactKeys(tokens.sound, ["ambiencePeak", "birdPeak", "effectCeiling"], "sound");
@@ -128,7 +128,7 @@ check("each fog stop names near and far in metres with near before far", () => {
 check("the terrain ramp carries the colours and shade factors the mesh reads", () => {
   requireTokens();
   const t = tokens.terrain;
-  assertExactKeys(t, ["hillA", "hillB", "hillC", "baseHeight", "segmentsX", "segmentsZ", "rampLow", "rampHigh", "rock", "slopeFull", "slopeDarken", "altitudeBase", "altitudeGain", "shadeFloor"], "terrain");
+  assertExactKeys(t, ["hillA", "hillB", "hillC", "baseHeight", "segmentsX", "segmentsZ", "rampLow", "rampHigh", "rock", "slopeFull", "slopeDarken", "altitudeBase", "altitudeGain", "shadeFloor", "bandScale"], "terrain");
   assert.ok(t.hillA > 0 && t.hillB > 0 && t.hillC > 0, "terrain hill amplitudes must be positive");
   assert.ok(t.baseHeight > 0, "terrain.baseHeight must be positive");
   assert.ok(t.segmentsX >= 2 && t.segmentsZ >= 2, "terrain segments must give a mesh to build (>= 2 each)");
@@ -141,6 +141,7 @@ check("the terrain ramp carries the colours and shade factors the mesh reads", (
   assert.ok(t.altitudeBase >= 0 && t.altitudeBase <= 1, "terrain.altitudeBase must be in [0, 1]");
   assert.ok(t.altitudeGain > 0 && t.altitudeBase + t.altitudeGain === 1, "terrain.altitudeBase + altitudeGain must equal 1 (the band brightens the floor to 1.0)");
   assert.ok(t.shadeFloor > 0 && t.shadeFloor < 1, "terrain.shadeFloor must be in (0, 1)");
+  assert.ok(t.bandScale > 0, "terrain.bandScale must be positive");
 });
 
 check("the hemi fill names a positive ratio with a sane floor and cap", () => {
@@ -182,6 +183,8 @@ check("the stars, sun light, camera and time easing name a shape the scene reads
   assert.ok(tokens.sunLight.distance > 0, "sunLight.distance must be positive");
   assert.ok(tokens.sunLight.intensityBase >= 0, "sunLight.intensityBase must be non-negative");
   assert.ok(tokens.sunLight.intensityBase <= tokens.sunLight.intensityPeak, "sunLight.intensityBase must be <= intensityPeak");
+  assertExactKeys(tokens.renderer, ["pixelRatioCap"], "renderer");
+  assert.ok(tokens.renderer.pixelRatioCap >= 1, "renderer.pixelRatioCap must be at least 1");
   assertExactKeys(tokens.camera, ["fov", "near", "far", "positionX", "positionZ", "lookAtX", "lookAtY", "lookAtZ"], "camera");
   assert.ok(tokens.camera.fov > 0 && tokens.camera.fov < 180, "camera.fov must be in (0, 180)");
   assert.ok(tokens.camera.near > 0 && tokens.camera.near < tokens.camera.far, "camera.near must sit under far");
@@ -292,6 +295,8 @@ check("the world bounds are sane and strictly contain the lake", () => {
   assert.ok(l.minZ > w.minZ, "lake must sit strictly inside the world on z-min");
   assert.ok(l.maxZ < w.maxZ, "lake must sit strictly inside the world on z-max");
   assert.ok(Number.isFinite(l.waterLevel), "lake waterLevel must be a finite number");
+  assert.ok(l.floorDrop > 0 && l.floorDrop < l.waterLevel, "lake floorDrop must sit under the water level");
+  assert.ok(l.edgeBand > 0, "lake edgeBand must be positive");
 });
 
 check("the sun elevation is negative at night and positive at the other stops", () => {

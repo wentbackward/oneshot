@@ -5,10 +5,11 @@
 // on one definition of the ground.
 //
 // heightAt(x, z) — the ground elevation in metres. Rolling hills made of
-// layered sinusoidal octaves with a gaussian dip at the lake basin, and a
-// hard floor below the lake water level inside the lake bounds (a still
-// basin, not a ditch). A deterministic pseudo-noise — no randomness, no
-// external assets.
+// layered sinusoidal octaves with a gaussian dip at the lake basin. Inside
+// the lake bounds the height is blended down to a floor below the water
+// level across the edgeBand-wide rim band (a still basin, not a ditch —
+// the shore slopes down gently instead of cliffing at the rim). A
+// deterministic pseudo-noise — no randomness, no external assets.
 //
 // colorRamp(height, slope) — an RGB tuple in [0, 1] that varies with BOTH
 // the altitude (lowlands muted, heights pale) and the slope (steep faces
@@ -20,6 +21,7 @@ const LAKE_CZ = (tokens.lake.minZ + tokens.lake.maxZ) / 2;
 
 const LAKE_DIP_SIGMA = 52.0; // metres — how wide the basin hollow is
 const LAKE_DIP_DEPTH = 5.6; // metres of gaussian dip at the lake centre
+const SLOPE_SAMPLE = 2.0; // metres — the finite-difference slope width
 
 // The hill octaves, metres, and the base height all live in the token
 // file (tokens.terrain). Hills rise far enough above the lake basin
@@ -42,16 +44,21 @@ export function heightAt(x, z) {
   const dip = LAKE_DIP_DEPTH * Math.exp(-d2 / (2 * LAKE_DIP_SIGMA * LAKE_DIP_SIGMA));
   let h = terrainTheme.baseHeight + hills - dip;
   // Inside the lake bounds the basin floor is held below the water level so
-  // the still-water plane (a later ticket's look) always has its basin.
+  // the still-water plane (a later ticket's look) always has its basin — but
+  // the floor is reached by a smooth blend across the edge band, not a step:
+  // at the lake rim the height falls gently back to the surrounding hills.
   if (x >= tokens.lake.minX && x <= tokens.lake.maxX && z >= tokens.lake.minZ && z <= tokens.lake.maxZ) {
-    h = Math.min(h, tokens.lake.waterLevel - 0.4);
+    const distIn = Math.min(x - tokens.lake.minX, tokens.lake.maxX - x, z - tokens.lake.minZ, tokens.lake.maxZ - z);
+    const edge = clamp(distIn / tokens.lake.edgeBand, 0, 1);
+    const eased = edge * edge * (3 - 2 * edge); // smoothstep — flat at both ends
+    const floor = tokens.lake.waterLevel - tokens.lake.floorDrop;
+    const target = floor + (h - floor) * (1 - eased);
+    h = Math.min(h, target);
   }
   return h;
 }
 
 // Finite-difference slope — the same width the mesh and the tests use.
-const SLOPE_SAMPLE = 2.0;
-
 export function slopeAt(x, z) {
   const gx = (heightAt(x + SLOPE_SAMPLE, z) - heightAt(x - SLOPE_SAMPLE, z)) / (2 * SLOPE_SAMPLE);
   const gz = (heightAt(x, z + SLOPE_SAMPLE) - heightAt(x, z - SLOPE_SAMPLE)) / (2 * SLOPE_SAMPLE);
@@ -61,19 +68,20 @@ export function slopeAt(x, z) {
 // Colour stops, in sRGB-ish [0, 1] space — the low end leans muted lowland
 // green-brown, the high end leans pale rock, steep faces grey toward rock.
 export function colorRamp(height, slope) {
-  const band = clamp((height - 0.5) / 11.5, 0, 1.2);
+  const band = clamp((height - 0.5) / terrainTheme.bandScale, 0, 1);
   const base = terrainTheme.rampLow.map((v, i) => v + (terrainTheme.rampHigh[i] - v) * band);
   const steep = clamp(slope / terrainTheme.slopeFull, 0, 1);
   return base.map((v, i) => clamp((v + (terrainTheme.rock[i] - v) * steep) * (1 - terrainTheme.slopeDarken * steep), 0, 1));
 }
 
 // Relative shading for the terrain mesh: the altitude band brightens the
-// low-to-high range and steep faces darken — a [0.30, 1.0] multiplier the
-// scene seeds as the vertex colours (multiplied by the palette material
-// tint, so the ground stays palette-coloured).
+// low-to-high range (base 0.22 at the low end up to 1.0 at the top) and
+// steep faces darken — a [0.18, 1.0] multiplier the scene seeds as the
+// vertex colours (multiplied by the palette material tint, so the ground
+// stays palette-coloured).
 export function relativeShade(height, slope) {
-  const band = clamp((height - 0.5) / 11.5, 0, 1.2);
+  const band = clamp((height - 0.5) / terrainTheme.bandScale, 0, 1);
   const steep = clamp(slope / terrainTheme.slopeFull, 0, 1);
-  const altitude = terrainTheme.altitudeBase + terrainTheme.altitudeGain * Math.min(1, band);
+  const altitude = terrainTheme.altitudeBase + terrainTheme.altitudeGain * band;
   return Math.max(terrainTheme.shadeFloor, Math.min(1, altitude * (1 - terrainTheme.slopeDarken * steep)));
 }
