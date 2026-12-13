@@ -149,7 +149,7 @@ const internal = {
 
   // The visible sun — a billboard disc and a soft glow drawn at the sun
   // position (src/scene.js). The distance keeps the disc inside the sky
-  // dome (radius 850 in src/sky.js) so the dome is always behind it.
+  // dome (tokens.sky.radius) so the dome is always behind it.
   sunDisc: {
     distance: 800,
     radius: 60,
