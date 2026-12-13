@@ -13,8 +13,10 @@ const SEGMENTS_X = tokens.sky.segmentsX;
 const SEGMENTS_Y = tokens.sky.segmentsY;
 // How much of the dome radius the skyTop band reaches — the gradient
 // bottom (horizon colour) to the top (zenith skyTop) is compressed into
-// this fraction of the dome, so a band of skyTop reaches the top edge of
-// the frame (see tokens.sky.zenithScale).
+// this fraction of the dome. The band is widened past the frame's top edge
+// (the cap starts far above it), so the sky is one smooth, single-band
+// gradient in view and no cap edge or polygonal seam can appear (see
+// tokens.sky.zenithScale).
 const ZENITH_SCALE = tokens.sky.zenithScale;
 
 export function buildSkyDome() {
@@ -32,17 +34,20 @@ export function buildSkyDome() {
   return dome;
 }
 
-// Re-paint the dome for a given sky. The gradient is a plain clamp of the
-// vertex height across the sphere, compressed into a zenith band of the
-// dome: vertices near the zenith are skyTop, everything at/below the horizon
-// line is skyHorizon, with a linear blend between.
+// Re-paint the dome for a given sky. The gradient is a smooth eased band
+// of the vertex height across the sphere — vertices near the zenith carry
+// skyTop, everything at/below the horizon line carries skyHorizon, with a
+// smoothstep blend between. The band is widened past the frame's top edge
+// and the cap is eased toward zero slope, so the gradient is single-band
+// and no polygonal seam can be seen in the frame.
 export function applySky(dome, skyTop, skyHorizon) {
   const position = dome.geometry.attributes.position;
   const colours = dome.geometry.attributes.color;
   const top = new THREE.Color(skyTop);
   const horizon = new THREE.Color(skyHorizon);
   for (let i = 0; i < position.count; i += 1) {
-    const shade = Math.max(0, Math.min(1, position.getY(i) / (RADIUS * ZENITH_SCALE)));
+    const s = Math.max(0, Math.min(1, position.getY(i) / (RADIUS * ZENITH_SCALE)));
+    const shade = s * s * (3 - 2 * s); // smoothstep — one eased band, no hard cap edge
     colours.setXYZ(
       i,
       horizon.r + (top.r - horizon.r) * shade,

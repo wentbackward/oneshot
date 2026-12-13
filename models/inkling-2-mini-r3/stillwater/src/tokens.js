@@ -161,17 +161,18 @@ const internal = {
     dipSigma: 56,
     dipDepth: 6.5,
     slopeSample: 2.0,
-    // The shore band — the height range just above the lake water level that
+    // The shore band — a height range just above the lake water level that
     // gets the tone lift in relativeShade: shoreLift multiplies the shade for
     // heights in [waterLevel, waterLevel + shoreBand), so the shore line reads
-    // as a line against the flat basin floor and the near rise (src/terrain.js).
-    shoreBand: 4.0,
-    shoreLift: 1.45,
+    // as a wide lit strip against the dark basin floor and the near rise
+    // (src/terrain.js).
+    shoreBand: 6.0,
+    shoreLift: 1.6,
     // The still basin floor — the heights below the lake water level (the
     // still-water basin) get a deeper shade floor rather than the altitude
     // shading, so the basin reads as a carved hollow distinct from the rim
     // and the near rise (src/terrain.js).
-    basinFloorShade: 0.50,
+    basinFloorShade: 0.40,
   },
 
   // Hemisphere fill — the fill brightens with the palette's terrain
@@ -200,8 +201,9 @@ const internal = {
 
   // The sky dome — the radius and the segment counts (src/sky.js) and
   // the zenith gradient scale (shade reaches 1 at zenithScale of the
-  // dome radius, so the top of the frame reads as skyTop).
-  sky: { zenithScale: 0.35, radius: 850, segmentsX: 48, segmentsY: 32 },
+  // dome radius — deliberately beyond the frame's top edge, so the sky
+  // is a single smooth gradient band in view and the cap is never seen).
+  sky: { zenithScale: 0.50, radius: 850, segmentsX: 48, segmentsY: 64 },
 
   // The stars — count, radius, dot material, opacity and the vertical
   // spread of the upper hemisphere they ride (src/scene.js).

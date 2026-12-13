@@ -79,8 +79,8 @@ export function colorRamp(height, slope) {
 // [shadeFloor, 1.0] for the hillside and the lit shore band, with the
 // still basin floor below it at basinFloorShade × the shadeFloor so the
 // flat floor reads as a still dark lake (tokens.terrain: altitudeBase
-// 0.70 / altitudeGain 0.30 / shadeFloor 0.55 / shoreBand 4.0 / shoreLift
-// 1.45 / basinFloorShade 0.50). The scene converts it to linear space
+// 0.70 / altitudeGain 0.30 / shadeFloor 0.55 / shoreBand 6.0 / shoreLift
+// 1.60 / basinFloorShade 0.40). The scene converts it to linear space
 // (linearise) before seeding the vertex colours, where it multiplies the
 // palette material tint (so the ground stays palette-coloured) — the
 // painted range is the linearised curve of the shade, not the shade
