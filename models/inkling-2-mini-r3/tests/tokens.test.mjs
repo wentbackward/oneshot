@@ -128,7 +128,7 @@ check("each fog stop names near and far in metres with near before far", () => {
 check("the terrain ramp carries the colours and shade factors the mesh reads", () => {
   requireTokens();
   const t = tokens.terrain;
-  assertExactKeys(t, ["hillA", "hillB", "hillC", "baseHeight", "segmentsX", "segmentsZ", "rampLow", "rampHigh", "rock", "slopeFull", "slopeDarken", "altitudeBase", "altitudeGain", "shadeFloor", "bandScale"], "terrain");
+  assertExactKeys(t, ["hillA", "hillB", "hillC", "baseHeight", "segmentsX", "segmentsZ", "rampLow", "rampHigh", "rock", "slopeFull", "slopeDarken", "altitudeBase", "altitudeGain", "shadeFloor", "bandScale", "dipSigma", "dipDepth", "slopeSample"], "terrain");
   assert.ok(t.hillA > 0 && t.hillB > 0 && t.hillC > 0, "terrain hill amplitudes must be positive");
   assert.ok(t.baseHeight > 0, "terrain.baseHeight must be positive");
   assert.ok(t.segmentsX >= 2 && t.segmentsZ >= 2, "terrain segments must give a mesh to build (>= 2 each)");
@@ -142,6 +142,9 @@ check("the terrain ramp carries the colours and shade factors the mesh reads", (
   assert.ok(t.altitudeGain > 0 && t.altitudeBase + t.altitudeGain === 1, "terrain.altitudeBase + altitudeGain must equal 1 (the band brightens the floor to 1.0)");
   assert.ok(t.shadeFloor > 0 && t.shadeFloor < 1, "terrain.shadeFloor must be in (0, 1)");
   assert.ok(t.bandScale > 0, "terrain.bandScale must be positive");
+  assert.ok(t.dipSigma > 0, "terrain.dipSigma must be positive (the basin hollow width)");
+  assert.ok(t.dipDepth > 0, "terrain.dipDepth must be positive (the basin dip depth)");
+  assert.ok(t.slopeSample > 0, "terrain.slopeSample must be positive (the finite-difference slope width)");
 });
 
 check("the hemi fill names a positive ratio with a sane floor and cap", () => {
@@ -174,11 +177,13 @@ check("the sky gradient names a zenith scale under the dome radius", () => {
 
 check("the stars, sun light, camera and time easing name a shape the scene reads", () => {
   requireTokens();
-  assertExactKeys(tokens.stars, ["count", "radius", "size", "opacity"], "stars");
+  assertExactKeys(tokens.stars, ["count", "radius", "size", "opacity", "yMin", "yRange"], "stars");
   assert.ok(tokens.stars.count >= 1, "stars.count must be at least one");
   assert.ok(tokens.stars.radius > 0, "stars.radius must be positive");
   assert.ok(tokens.stars.size > 0, "stars.size must be positive");
   assert.ok(tokens.stars.opacity > 0 && tokens.stars.opacity <= 1, "stars.opacity must be in (0, 1]");
+  assert.ok(tokens.stars.yMin > 0 && tokens.stars.yMin < 1, "stars.yMin must sit in (0, 1) (the horizon line is y = 0)");
+  assert.ok(tokens.stars.yRange > 0 && tokens.stars.yMin + tokens.stars.yRange <= 1, "stars.yRange must keep the spread inside the upper hemisphere");
   assertExactKeys(tokens.sunLight, ["distance", "intensityBase", "intensityPeak"], "sunLight");
   assert.ok(tokens.sunLight.distance > 0, "sunLight.distance must be positive");
   assert.ok(tokens.sunLight.intensityBase >= 0, "sunLight.intensityBase must be non-negative");

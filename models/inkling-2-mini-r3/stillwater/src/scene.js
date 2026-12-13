@@ -70,7 +70,7 @@ function buildStars() {
   const positions = new Float32Array(STARS.count * 3);
   for (let i = 0; i < STARS.count; i += 1) {
     const theta = hash01(i * 2 + 1) * Math.PI * 2;
-    const y = 0.06 + hash01(i * 2 + 2) * 0.9; // upper hemisphere, above the horizon line
+    const y = STARS.yMin + hash01(i * 2 + 2) * STARS.yRange; // upper hemisphere, above the horizon line
     const rr = Math.sqrt(Math.max(0, 1 - y * y));
     positions[i * 3] = rr * Math.cos(theta) * STARS.radius;
     positions[i * 3 + 1] = y * STARS.radius;

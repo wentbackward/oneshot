@@ -108,7 +108,7 @@ const internal = {
   fog: {
     dawn: { near: 70, far: 240 },
     noon: { near: 110, far: 340 },
-    dusk: { near: 55, far: 280 },
+    dusk: { near: 55, far: 130 },
     night: { near: 35, far: 150 },
   },
 
@@ -147,13 +147,19 @@ const internal = {
     altitudeGain: 0.78,
     shadeFloor: 0.18,
     bandScale: 11.5,
+    // The lake basin's gaussian dip (metres) and the finite-difference slope
+    // width (metres) the heightAt/slopeAt math reads (src/terrain.js).
+    dipSigma: 52.0,
+    dipDepth: 5.6,
+    slopeSample: 2.0,
   },
 
   // Hemisphere fill — the fill brightens with the palette's terrain
   // luminance so the ground stays readable alongside the sun. Capped at
-  // 9.0 — high enough to keep the dusk readable, low enough that the
-  // vertex shading survives instead of washing out.
-  hemiFill: { ratio: 1.2, min: 1.15, max: 9.0 },
+  // 10.0 — the round-7 finding lifts the fill so the mid-field separates
+  // from the basin and the ridges catch light, without sopping the
+  // vertex shading out.
+  hemiFill: { ratio: 1.2, min: 1.15, max: 10.0 },
 
   // The visible sun — a billboard disc and a soft glow drawn at the sun
   // position (src/scene.js). The distance keeps the disc inside the sky
@@ -175,11 +181,12 @@ const internal = {
   // dome radius, so the top of the frame reads as skyTop).
   sky: { zenithScale: 0.35, radius: 850, segmentsX: 48, segmentsY: 32 },
 
-  // The stars — count, radius and the point material (src/scene.js).
-  stars: { count: 380, radius: 820, size: 2, opacity: 0.9 },
+  // The stars — count, radius, dot material, opacity and the vertical
+  // spread of the upper hemisphere they ride (src/scene.js).
+  stars: { count: 380, radius: 820, size: 2, opacity: 0.9, yMin: 0.06, yRange: 0.9 },
 
   // The sun light — distance and the intensity ladder (src/scene.js).
-  sunLight: { distance: 250, intensityBase: 1.0, intensityPeak: 1.45 },
+  sunLight: { distance: 250, intensityBase: 1.3, intensityPeak: 1.6 },
 
   // The entry page's renderer (stillwater/index.html).
   renderer: {
@@ -192,10 +199,10 @@ const internal = {
     near: 0.1,
     far: 2000,
     positionX: 0,
-    positionZ: 60,
+    positionZ: 50,
     lookAtX: 16,
-    lookAtY: 1.0,
-    lookAtZ: -30,
+    lookAtY: 0.6,
+    lookAtZ: 0,
   },
 
   // The time-of-day easing time constant in seconds (src/timeOfDay.js).

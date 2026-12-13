@@ -10,7 +10,7 @@
 // createTimeOfDay({ reducedMotion }) — the animation controller. The
 // reduced-motion source is INJECTED by the entry page (the scene never
 // reads matchMedia — it stays importable in plain node). The controller
-// starts at dusk (value 0.75 — the first paint is the dusk scene); apply(t)
+// starts at dusk (the first paint is the dusk scene); apply(t)
 // sets the target; update(dt) eases the value toward the target in normal
 // mode and moves it to the target on the first update under reduced
 // motion — no tween.
@@ -18,9 +18,10 @@ import { tokens } from "./tokens.js";
 
 const STOP_T = tokens.time;
 
-// The starting time: dusk. The first paint is the dusk scene — there is no
-// dawn→dusk sweep on load.
-export const START_TIME = 0.75;
+// The starting time: dusk — read from the token file (tokens.time.dusk), not
+// a literal, so the first paint is the dusk scene and there is no dawn→dusk
+// sweep on load.
+export const START_TIME = tokens.time.dusk;
 
 // Normal-mode easing: the time constant in seconds (value approaches the
 // target exponentially — ~63% of the remaining distance each time constant).

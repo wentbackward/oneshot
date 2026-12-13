@@ -14,7 +14,7 @@
 //  5. under the injected reduced-motion source the controller moves to the
 //     target on the first update — no tween;
 //  6. in normal mode the controller eases toward the target;
-//  7. the controller starts at dusk — value 0.75, no dawn sweep on load.
+//  7. the controller starts at dusk — the value the tokens pin, no dawn sweep on load.
 //
 // Run: node tests/time.test.mjs
 // ================================================================
@@ -290,19 +290,21 @@ check("under the injected reduced-motion source the controller moves to the targ
 // 6. normal mode — eases ───────────────────────────────────────────────────────
 check("in normal mode the controller eases toward the target — not an instant jump", () => {
   requireModules();
+  const dusk = tokens.time.dusk;
   const c = createTimeOfDay({ reducedMotion: () => false });
   c.apply(1);
   c.update(0.016);
-  assert.ok(c.value > 0.75 && c.value < 1, `normal-mode controller eased value is ${c.value}, expected strictly between 0.75 and 1`);
+  assert.ok(c.value > dusk && c.value < 1, `normal-mode controller eased value is ${c.value}, expected strictly between dusk (${dusk}) and 1`);
   c.update(0.016);
-  assert.ok(c.value > 0.75 && c.value < 1, `second update eased value is ${c.value}, expected strictly between 0.75 and 1`);
+  assert.ok(c.value > dusk && c.value < 1, `second update eased value is ${c.value}, expected strictly between dusk (${dusk}) and 1`);
 });
 
 // 7. the starting time ─────────────────────────────────────────────────────────
-check("the controller starts at dusk — value 0.75, no dawn sweep on load", () => {
+check("the controller starts at dusk — the value the tokens pin, no dawn sweep on load", () => {
   requireModules();
+  const dusk = tokens.time.dusk;
   const c = createTimeOfDay({ reducedMotion: () => false });
-  assert.equal(c.value, 0.75, "controller must initialise at value 0.75 (dusk)");
+  assert.equal(c.value, dusk, `controller must initialise at the dusk stop (${dusk}), not a hardcoded value`);
 });
 
 // Summary ─────────────────────────────────────────────────────────────────────

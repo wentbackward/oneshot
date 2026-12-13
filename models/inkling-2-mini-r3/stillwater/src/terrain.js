@@ -19,14 +19,11 @@ import { tokens } from "./tokens.js";
 const LAKE_CX = (tokens.lake.minX + tokens.lake.maxX) / 2;
 const LAKE_CZ = (tokens.lake.minZ + tokens.lake.maxZ) / 2;
 
-const LAKE_DIP_SIGMA = 52.0; // metres — how wide the basin hollow is
-const LAKE_DIP_DEPTH = 5.6; // metres of gaussian dip at the lake centre
-const SLOPE_SAMPLE = 2.0; // metres — the finite-difference slope width
-
-// The hill octaves, metres, and the base height all live in the token
-// file (tokens.terrain). Hills rise far enough above the lake basin
-// that the span measures >= 5 m (see tests/terrain.test.mjs). The theme
-// is bound once at the top of the module and used everywhere.
+// Everything the terrain reads lives in the token file (tokens.terrain):
+// the hill amplitudes, the base height, the ramp colours, the shade factors
+// and the basin dip / slope-sample widths — nothing here carries a literal.
+// Hills rise far enough above the lake basin that the span measures >= 5 m
+// (see tests/terrain.test.mjs). The theme is bound once and used everywhere.
 const terrainTheme = tokens.terrain;
 
 function clamp(v, lo, hi) {
@@ -41,7 +38,7 @@ export function heightAt(x, z) {
   const ddx = x - LAKE_CX;
   const ddz = z - LAKE_CZ;
   const d2 = ddx * ddx + ddz * ddz;
-  const dip = LAKE_DIP_DEPTH * Math.exp(-d2 / (2 * LAKE_DIP_SIGMA * LAKE_DIP_SIGMA));
+  const dip = terrainTheme.dipDepth * Math.exp(-d2 / (2 * terrainTheme.dipSigma * terrainTheme.dipSigma));
   let h = terrainTheme.baseHeight + hills - dip;
   // Inside the lake bounds the basin floor is held below the water level so
   // the still-water plane (a later ticket's look) always has its basin — but
@@ -60,8 +57,8 @@ export function heightAt(x, z) {
 
 // Finite-difference slope — the same width the mesh and the tests use.
 export function slopeAt(x, z) {
-  const gx = (heightAt(x + SLOPE_SAMPLE, z) - heightAt(x - SLOPE_SAMPLE, z)) / (2 * SLOPE_SAMPLE);
-  const gz = (heightAt(x, z + SLOPE_SAMPLE) - heightAt(x, z - SLOPE_SAMPLE)) / (2 * SLOPE_SAMPLE);
+  const gx = (heightAt(x + terrainTheme.slopeSample, z) - heightAt(x - terrainTheme.slopeSample, z)) / (2 * terrainTheme.slopeSample);
+  const gz = (heightAt(x, z + terrainTheme.slopeSample) - heightAt(x, z - terrainTheme.slopeSample)) / (2 * terrainTheme.slopeSample);
   return Math.hypot(gx, gz);
 }
 
