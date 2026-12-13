@@ -128,7 +128,7 @@ check("each fog stop names near and far in metres with near before far", () => {
 check("the terrain ramp carries the colours and shade factors the mesh reads", () => {
   requireTokens();
   const t = tokens.terrain;
-  assertExactKeys(t, ["hillA", "hillB", "hillC", "baseHeight", "segmentsX", "segmentsZ", "rampLow", "rampHigh", "rock", "slopeFull", "slopeDarken", "altitudeBase", "altitudeGain", "shadeFloor", "bandScale", "dipSigma", "dipDepth", "slopeSample", "bandOrigin", "waves"], "terrain");
+  assertExactKeys(t, ["hillA", "hillB", "hillC", "baseHeight", "segmentsX", "segmentsZ", "rampLow", "rampHigh", "rock", "slopeFull", "slopeDarken", "altitudeBase", "altitudeGain", "shadeFloor", "bandScale", "dipSigma", "dipDepth", "slopeSample", "bandOrigin", "waves", "shoreBand", "shoreLift", "basinFloorShade"], "terrain");
   assert.ok(t.hillA > 0 && t.hillB > 0 && t.hillC > 0, "terrain hill amplitudes must be positive");
   assert.ok(t.baseHeight > 0, "terrain.baseHeight must be positive");
   assert.ok(t.segmentsX >= 2 && t.segmentsZ >= 2, "terrain segments must give a mesh to build (>= 2 each)");
@@ -151,6 +151,9 @@ check("the terrain ramp carries the colours and shade factors the mesh reads", (
   assert.ok(t.dipSigma > 0, "terrain.dipSigma must be positive (the basin hollow width)");
   assert.ok(t.dipDepth > 0, "terrain.dipDepth must be positive (the basin dip depth)");
   assert.ok(t.slopeSample > 0, "terrain.slopeSample must be positive (the finite-difference slope width)");
+  assert.ok(t.shoreBand > 0, "terrain.shoreBand must be positive (the height band above the water level that gets the tone lift)");
+  assert.ok(t.shoreLift > 1 && t.shoreLift < 3, "terrain.shoreLift must be a real lift (> 1, < 3)");
+  assert.ok(t.basinFloorShade > 0 && t.basinFloorShade < 1, "terrain.basinFloorShade must dim the floor, not erase it (in (0, 1))");
 });
 
 check("the hemi fill names a positive ratio with a sane floor and cap", () => {

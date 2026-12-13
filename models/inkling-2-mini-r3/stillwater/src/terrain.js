@@ -75,16 +75,34 @@ export function colorRamp(height, slope) {
 
 // Relative shading for the terrain mesh: the altitude band brightens the
 // low-to-high range (base altitudeBase at the low end up to 1.0 at the
-// top) and steep faces darken — a [shadeFloor, 1.0] sRGB-ish shade factor
-// (tokens.terrain: altitudeBase 0.70 / altitudeGain 0.30 / shadeFloor
-// 0.55). The scene converts it to linear space (linearise) before seeding
-// the vertex colours, where it multiplies the palette material tint (so
-// the ground stays palette-coloured) — the painted range is the linearised
-// curve of the shade, not the shade itself (see docs/DECISIONS.md,
-// "Terrain vertex shade is an sRGB-ish factor, linearised before seeding").
+// top) and steep faces darken — an sRGB-ish shade factor whose band is
+// [shadeFloor, 1.0] for the hillside and the lit shore band, with the
+// still basin floor below it at basinFloorShade × the shadeFloor so the
+// flat floor reads as a still dark lake (tokens.terrain: altitudeBase
+// 0.70 / altitudeGain 0.30 / shadeFloor 0.55 / shoreBand 4.0 / shoreLift
+// 1.45 / basinFloorShade 0.50). The scene converts it to linear space
+// (linearise) before seeding the vertex colours, where it multiplies the
+// palette material tint (so the ground stays palette-coloured) — the
+// painted range is the linearised curve of the shade, not the shade
+// itself (see docs/DECISIONS.md, "Terrain vertex shade is an sRGB-ish
+// factor, linearised before seeding").
 export function relativeShade(height, slope) {
+  const waterLevel = tokens.lake.waterLevel;
+  if (height < waterLevel) {
+    // The still basin floor — deliberately below the [shadeFloor, 1.0]
+    // hillside range, so the flat floor reads as a still dark lake
+    // distinct from the rim slope and the near rise above the rim.
+    return terrainTheme.shadeFloor * terrainTheme.basinFloorShade;
+  }
   const band = clamp((height - terrainTheme.bandOrigin) / terrainTheme.bandScale, 0, 1);
   const steep = clamp(slope / terrainTheme.slopeFull, 0, 1);
   const altitude = terrainTheme.altitudeBase + terrainTheme.altitudeGain * band;
-  return Math.max(terrainTheme.shadeFloor, Math.min(1, altitude * (1 - terrainTheme.slopeDarken * steep)));
+  let shade = altitude * (1 - terrainTheme.slopeDarken * steep);
+  if (height < waterLevel + terrainTheme.shoreBand) {
+    // The shore band — a height range just above the water level gets a
+    // tone lift, so the shore line reads as a lit line against the dark
+    // floor below it and the near rise above it.
+    shade *= terrainTheme.shoreLift;
+  }
+  return Math.max(terrainTheme.shadeFloor, Math.min(1, shade));
 }

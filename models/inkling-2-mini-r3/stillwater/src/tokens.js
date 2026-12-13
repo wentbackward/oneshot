@@ -161,6 +161,17 @@ const internal = {
     dipSigma: 56,
     dipDepth: 6.5,
     slopeSample: 2.0,
+    // The shore band — the height range just above the lake water level that
+    // gets the tone lift in relativeShade: shoreLift multiplies the shade for
+    // heights in [waterLevel, waterLevel + shoreBand), so the shore line reads
+    // as a line against the flat basin floor and the near rise (src/terrain.js).
+    shoreBand: 4.0,
+    shoreLift: 1.45,
+    // The still basin floor — the heights below the lake water level (the
+    // still-water basin) get a deeper shade floor rather than the altitude
+    // shading, so the basin reads as a carved hollow distinct from the rim
+    // and the near rise (src/terrain.js).
+    basinFloorShade: 0.50,
   },
 
   // Hemisphere fill — the fill brightens with the palette's terrain
@@ -177,8 +188,8 @@ const internal = {
   // dome (tokens.sky.radius) so the dome is always behind it.
   sunDisc: {
     distance: 800,
-    radius: 60,
-    glowRadius: 140,
+    radius: 85,
+    glowRadius: 190,
     glowOpacity: 0.5,
     textureSize: 128,
     discInner: 0.40,
