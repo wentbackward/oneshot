@@ -203,6 +203,33 @@ check("the sky background and dome follow the palette sky colours", () => {
   }
 });
 
+// 6b. the sky gradient is smooth and single-band ─────────────────────────────
+check("the sky gradient reaches the zenith colour only above the frame — no flat plateau inside the frame", () => {
+  requireModules();
+  const stage = newStage();
+  sceneModule.applyTime(0.75); // dusk — the first-paint time
+  const pos = stage.skyDome.geometry.attributes.position;
+  const col = stage.skyDome.geometry.attributes.color;
+  // The frame's top edge hits the dome at ~300 m (measured: camera at
+  // positionZ 80, heightOffset 20 above the rise, 60° FOV); the saturation
+  // line must sit at or beyond it, never in view. Cut just above the
+  // frame's top edge so every in-frame vertex is wholly covered.
+  const cutHeight = 330; // m, safely above the measured frame top (~298 m)
+  const h = tokens.palettes.dusk.skyTop.slice(1);
+  const linearize = (s) => (s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4);
+  const topLin = [0, 1, 2].map((c) => linearize(parseInt(h.slice(c * 2, c * 2 + 2), 16) / 255));
+  for (let i = 0; i < pos.count; i += 1) {
+    const y = pos.getY(i);
+    if (y >= cutHeight) continue;
+    const stored = [col.getX(i), col.getY(i), col.getZ(i)];
+    const dist = Math.hypot(stored[0] - topLin[0], stored[1] - topLin[1], stored[2] - topLin[2]);
+    assert.ok(
+      dist > 0.02,
+      `vertex at y=${y.toFixed(1)} stores the full skyTop colour (distance ${dist.toFixed(3)}) — a flat plateau would sit inside the frame`
+    );
+  }
+});
+
 // 7. sun light moves with the time ────────────────────────────────────────────
 check("the sun light position and colour follow the time", () => {
   requireModules();

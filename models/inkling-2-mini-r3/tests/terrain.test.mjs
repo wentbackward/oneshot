@@ -164,6 +164,37 @@ check("points with agreeing heights but differing gradients produce colours > 0.
   );
 });
 
+// 7. the basin / shore three-zone read ─────────────────────────────────────────
+check("the still basin floor reads as the darkest zone — below the lit shore band and the hillside", () => {
+  requireModules();
+  const waterLevel = tokens.lake.waterLevel;
+  const T = tokens.terrain;
+  const floor = terrain.relativeShade(waterLevel - 0.4, 0.05);
+  const shoreMid = terrain.relativeShade(waterLevel + T.shoreBand * 0.5, 0.05);
+  const hillside = terrain.relativeShade(T.bandOrigin + T.bandScale * 0.5, 0.05);
+  assert.ok(floor < hillside, `basin floor shade ${floor.toFixed(3)} must read darker than the hillside ${hillside.toFixed(3)}`);
+  assert.ok(
+    floor <= shoreMid - 0.2,
+    `basin floor shade ${floor.toFixed(3)} must read at least 0.2 below the lit shore band ${shoreMid.toFixed(3)}`
+  );
+});
+
+check("the shore band reads lit across its full range — every height inside it clears the floor", () => {
+  requireModules();
+  const waterLevel = tokens.lake.waterLevel;
+  const T = tokens.terrain;
+  const floor = terrain.relativeShade(waterLevel - 0.4, 0.05);
+  const samples = [0.2, 0.5, 0.8, 0.95];
+  for (const u of samples) {
+    const h = waterLevel + T.shoreBand * u;
+    const shade = terrain.relativeShade(h, 0.05);
+    assert.ok(
+      shade > floor + 0.3,
+      `shore-band height ${h.toFixed(2)} m (u=${u}) reads ${shade.toFixed(3)}, expected at least ${(floor + 0.3).toFixed(3)} — lift the whole band, not just the rim edge`
+    );
+  }
+});
+
 // Summary ─────────────────────────────────────────────────────────────────────
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
