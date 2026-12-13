@@ -1,8 +1,5 @@
 {
   "name": "Inkling 2 mini",
   "slug": "inkling-2-mini-r3",
-  "notes": "Third attempt, with a better analyst and graphics",
-  "ship": [
-    "stillwater/"
-  ]
+  "notes": "Third attempt, with a better analyst and graphics"
 }
