@@ -47,15 +47,8 @@ function requireModules() {
   assert.ok(terrain && typeof terrain === "object", "terrain module did not load");
   assert.equal(typeof terrain.heightAt, "function", "terrain module must export heightAt");
   assert.equal(typeof terrain.colorRamp, "function", "terrain module must export colorRamp");
+  assert.equal(typeof terrain.slopeAt, "function", "terrain module must export slopeAt");
   assert.ok(tokens && typeof tokens === "object", "tokens module did not load");
-}
-
-function slopeAt(x, z, dx = 2.0) {
-  // The scene builds the mesh with this finite-difference slope; the test
-  // recomputes it the same way so the colour samples stay truthful.
-  const gx = (terrain.heightAt(x + dx, z) - terrain.heightAt(x - dx, z)) / (2 * dx);
-  const gz = (terrain.heightAt(x, z + dx) - terrain.heightAt(x, z - dx)) / (2 * dx);
-  return Math.hypot(gx, gz);
 }
 
 function euclidean(a, b) {
@@ -64,7 +57,7 @@ function euclidean(a, b) {
 
 function sampleSlopes(points) {
   // points: [[x, z], ...] — returns [x, z, h, slope] rows
-  return points.map(([x, z]) => [x, z, terrain.heightAt(x, z), slopeAt(x, z)]);
+  return points.map(([x, z]) => [x, z, terrain.heightAt(x, z), terrain.slopeAt(x, z)]);
 }
 
 // 1. determinism ──────────────────────────────────────────────────────────────
