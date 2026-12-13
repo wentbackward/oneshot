@@ -13,10 +13,11 @@ const SEGMENTS_X = tokens.sky.segmentsX;
 const SEGMENTS_Y = tokens.sky.segmentsY;
 // How much of the dome radius the skyTop band reaches — the gradient
 // bottom (horizon colour) to the top (zenith skyTop) is compressed into
-// this fraction of the dome. The band is widened past the frame's top edge
-// (the cap starts far above it), so the sky is one smooth, single-band
-// gradient in view and no cap edge or polygonal seam can appear (see
-// tokens.sky.zenithScale).
+// this fraction of the dome. The cap sits just above the frame's top edge
+// (tokens.sky.zenithScale 0.35 — the saturation line at ~298 m, the
+// frame top at ~279 m at the established framing), so the frame's top
+// band reads the pinned deep-violet skyTop and no cap edge or polygonal
+// seam can appear in view (see tokens.sky.zenithScale).
 const ZENITH_SCALE = tokens.sky.zenithScale;
 
 export function buildSkyDome() {
@@ -37,7 +38,7 @@ export function buildSkyDome() {
 // Re-paint the dome for a given sky. The gradient is a smooth eased band
 // of the vertex height across the sphere — vertices near the zenith carry
 // skyTop, everything at/below the horizon line carries skyHorizon, with a
-// smoothstep blend between. The band is widened past the frame's top edge
+// smoothstep blend between. The band caps just above the frame's top edge
 // and the cap is eased toward zero slope, so the gradient is single-band
 // and no polygonal seam can be seen in the frame.
 export function applySky(dome, skyTop, skyHorizon) {
