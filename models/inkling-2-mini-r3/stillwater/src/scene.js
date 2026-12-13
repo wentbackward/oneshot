@@ -144,7 +144,7 @@ function paletteBrightness(hex) {
 // palettes run up to the token cap.
 function hemiIntensityFor(hex) {
   const fill = tokens.hemiFill;
-  return Math.max(fill.min, Math.min(fill.max, fill.ratio / Math.max(0.012, paletteBrightness(hex))));
+  return Math.max(fill.min, Math.min(fill.max, fill.ratio / Math.max(fill.luminanceFloor, paletteBrightness(hex))));
 }
 
 // A canvas-free radial alpha map — a node-importable gradient texture so

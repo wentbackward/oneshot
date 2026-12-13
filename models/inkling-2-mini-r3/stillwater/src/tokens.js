@@ -143,9 +143,9 @@ const internal = {
     rock: [0.66, 0.58, 0.50],
     slopeFull: 0.75,
     slopeDarken: 0.55,
-    altitudeBase: 0.38,
-    altitudeGain: 0.62,
-    shadeFloor: 0.30,
+    altitudeBase: 0.60,
+    altitudeGain: 0.40,
+    shadeFloor: 0.45,
     bandScale: 11.5,
     // The lake basin's gaussian dip (metres) and the finite-difference slope
     // width (metres) the heightAt/slopeAt math reads (src/terrain.js).
@@ -156,10 +156,12 @@ const internal = {
 
   // Hemisphere fill — the fill brightens with the palette's terrain
   // luminance so the ground stays readable alongside the sun. Capped at
-  // 6.0 — a higher fill flattens the relative-shade vertex colours into
-  // one flat band (round-5/7 findings); 6.0 reads the mid-field without
-  // erasing the altitude contrast.
-  hemiFill: { ratio: 1.2, min: 1.15, max: 6.0 },
+  // 7.0 — a higher fill flattens the relative-shade vertex colours toward
+  // the one flat-dark band the round-5/8 notes warn about; 7.0 lifts the
+  // dusk floor without erasing the altitude range. luminanceFloor (0.012)
+  // is the minimum luminance denominator the ratio divides by — the guard
+  // that stops the fill exploding on a near-black palette.
+  hemiFill: { ratio: 1.2, min: 1.15, max: 7.0, luminanceFloor: 0.012 },
 
   // The visible sun — a billboard disc and a soft glow drawn at the sun
   // position (src/scene.js). The distance keeps the disc inside the sky

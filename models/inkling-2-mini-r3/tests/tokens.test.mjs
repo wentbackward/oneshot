@@ -150,10 +150,11 @@ check("the terrain ramp carries the colours and shade factors the mesh reads", (
 check("the hemi fill names a positive ratio with a sane floor and cap", () => {
   requireTokens();
   const h = tokens.hemiFill;
-  assertExactKeys(h, ["ratio", "min", "max"], "hemiFill");
+  assertExactKeys(h, ["ratio", "min", "max", "luminanceFloor"], "hemiFill");
   assert.ok(h.ratio > 0, "hemiFill.ratio must be positive");
   assert.ok(h.min > 0, "hemiFill.min must be positive");
   assert.ok(h.min <= h.max, "hemiFill.min must be <= max");
+  assert.ok(h.luminanceFloor > 0, "hemiFill.luminanceFloor must be positive (the guard that stops the ratio divide-by-zero on near-black palettes)");
 });
 
 check("the visible sun disc names a distance, a radius and a glow", () => {
