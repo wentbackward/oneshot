@@ -103,7 +103,7 @@ const internal = {
   fog: {
     dawn: { near: 70, far: 240 },
     noon: { near: 110, far: 340 },
-    dusk: { near: 55, far: 210 },
+    dusk: { near: 55, far: 280 },
     night: { near: 35, far: 150 },
   },
 
@@ -127,10 +127,10 @@ const internal = {
   // amplitudes/base and the mesh segment counts the mesh builder and
   // colorRamp both read (src/terrain.js, src/scene.js).
   terrain: {
-    hillA: 3.0,
-    hillB: 1.9,
-    hillC: 1.2,
-    baseHeight: 4.9,
+    hillA: 4.6,
+    hillB: 2.7,
+    hillC: 1.8,
+    baseHeight: 6.0,
     segmentsX: 110,
     segmentsZ: 90,
     rampLow: [0.28, 0.34, 0.20],
@@ -138,9 +138,9 @@ const internal = {
     rock: [0.66, 0.58, 0.50],
     slopeFull: 0.75,
     slopeDarken: 0.22,
-    altitudeBase: 0.62,
-    altitudeGain: 0.38,
-    shadeFloor: 0.50,
+    altitudeBase: 0.40,
+    altitudeGain: 0.60,
+    shadeFloor: 0.30,
   },
 
   // Hemisphere fill — the fill brightens with the dusk palette's dark

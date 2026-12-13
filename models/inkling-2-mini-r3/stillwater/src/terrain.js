@@ -68,7 +68,7 @@ export function colorRamp(height, slope) {
 }
 
 // Relative shading for the terrain mesh: the altitude band brightens the
-// low-to-high range and steep faces darken — a [0.50, 1.0] multiplier the
+// low-to-high range and steep faces darken — a [0.30, 1.0] multiplier the
 // scene seeds as the vertex colours (multiplied by the palette material
 // tint, so the ground stays palette-coloured).
 export function relativeShade(height, slope) {
