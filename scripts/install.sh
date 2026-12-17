@@ -4,6 +4,7 @@
 #   .pi/extensions/multipi-devloop/   (extension + agents copy for the bundled fallback)
 #   .pi/agents/               (role prompts; project layer, overrides the bundled copy)
 #   .pi/skills/devloop*/      (orchestrator skills)
+#   templates/style.md        (the plain-language style block every brief carries, #207)
 # Idempotent: re-running syncs from this repo. Usage: install.sh [target-repo]   (default: current dir)
 set -euo pipefail
 
@@ -21,6 +22,11 @@ git -C "$target" rev-parse --git-common-dir >/dev/null 2>&1 || { echo "install: 
 #    the plugin into itself)
 if [ "$(realpath "$plugin_root/scripts")" != "$(realpath "$target/scripts" 2>/dev/null || echo "$target/scripts")" ]; then
 	mkdir -p "$target/scripts"
+	# The wildcard is the trusted-program set: every scripts/*.sh copied below earns
+	# the §5 identity (PPID walk) from this copy — including the sanctioned carrier
+	# scripts/push-rebased.sh (ticket #199), the only feature-branch force-push path;
+	# its own base-ref/lease guards keep the widening scoped (permission-policy spec
+	# §5 amendment 2026-12-14).
 	cp -f "$plugin_root"/scripts/*.sh "$target/scripts/"
 	mkdir -p "$target/scripts/lib"
 	cp -f "$plugin_root/scripts/lib/"*.sh "$target/scripts/lib/"
@@ -92,6 +98,14 @@ done
 # 5. templates for the setup skill to reference
 mkdir -p "$target/.pi/templates"
 cp -f "$plugin_root/templates/devloop.json" "$target/.pi/templates/devloop.json"
+# The plain-language style block (ticket #207): the brief builder resolves
+# <repo>/templates/style.md at every dispatch. It ships into the target's OWN templates/
+# dir; the same-file guard keeps a dogfood self-install (source == target) from failing
+# the self-copy under set -e.
+if [ "$(realpath "$plugin_root/templates/style.md")" != "$(realpath "$target/templates/style.md" 2>/dev/null || true)" ]; then
+	mkdir -p "$target/templates"
+	cp -f "$plugin_root/templates/style.md" "$target/templates/style.md"
+fi
 
 echo "install: multipi dev loop installed into $target"
 echo "install: next: write $target/.devloop.json (see .pi/templates/devloop.json), then run scripts/doctor.sh"

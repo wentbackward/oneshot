@@ -7,7 +7,28 @@
 # branch's rebased head as train-<branch>. A branch already stacked on the previous one in the train replays
 # only its own commits (rebase --onto), so no branch ever carries foreign commits. Then it runs every check
 # of .devloop.json "checks" once on the top of the stack; heavy checks run through heavy.sh, so the
-# machine-wide slot limit and memory cap apply. The gate's own git work and every check run with
+# machine-wide slot limit and memory cap apply. Whenever docs.prd is set a BUILT-IN check named `ledger`
+# runs on the stacked train too (ticket #189, spec 2026-12-12-spec-ledger §5): the ledger parses and is
+# present fail-closed, every train-ticket row is ticked, no base-ticked row is unticked on the train,
+# no row is ticked whose ticket is neither in the train nor merged on the tracker, and the train-shape
+# leg (ticket #215) catches the shapes git's line merge absorbs without any conflict — a row a branch
+# deleted that the train carries again (resurrection), and one row duplicated on the train — measured
+# over each branch's OWN stacked range; its output lands in
+# $logs/train-ledger.log (the same per-check log pattern) and on the gate output, a red step joins the
+# failing list, and docs.prd unset skips it with one line in BOTH places. Whenever the config's `prose`
+# block is not `false` a BUILT-IN check named `prose` runs on the stacked train too (ticket #206, spec
+# 2026-12-13-plain-language §4.2): scripts/prose-lint.sh --diff <base> on the files of `prose.paths` the
+# train changes (the selector is prose-gate.ts — off | on + files | err); a finding reddens the train
+# (`prose` in the failing list, the finding lines in $logs/train-prose.log), the check runs DIRECTLY
+# (never through heavy.sh), and `prose: false` removes it entirely — no line, no log file.
+# Files under `docs/archive/` are skipped from the lint set (ticket #213): the compaction
+# archive holds verbatim old journal text, and the skip is that directory and nothing
+# else. Whenever the
+# config's `prose` block is not `false` a BUILT-IN check named `decisions` runs on the stacked train too
+# (ticket #211, spec 2026-12-13-plain-language §7.1): the journal docs/DECISIONS.md is append-only —
+# green exactly when the train's change to it only adds lines at the end, red naming the first changed
+# old line otherwise; `prose: false` removes it entirely like the prose step; its output lands in
+# $logs/train-decisions.log and a red step joins the failing list. The gate's own git work and every check run with
 # the dogfood policy-shim dirs SCRUBBED from PATH (entries whose git or gh is an interpreted
 # script, 2-byte `#!` magic — ticket #70, authority separation); the seam
 # MULTIPI_GATE_SCRUB_POLICY_SHIMS controls it (default 1 = scrub; 0 restores the armed PATH).
@@ -20,6 +41,11 @@
 # branches (the conflict branch INCLUDED — it is stacked when the record is written) so the
 # stop-gate and the board can represent the TRAIN state; additive, it carries no new exit-code
 # contract.
+# A GREEN run also writes the PER-TRAIN ledger entry (ticket #251): <state>/trains/<ts>-<key>.txt —
+# the train-green.txt rows plus the base oid in field 5. merge-train.sh accepts against the
+# ledger, so another train's gate run can no longer destroy this train's mergeability.
+# train-green.txt stays the global last-green record (board, stop-gate, dependency check)
+# and the fallback acceptance for a train gated before the ledger existed.
 #
 # Exit: 0 TRAIN GREEN (recorded for merge-train.sh), 1 TRAIN RED (includes gate_setup failure),
 # 2 usage/config (includes a stage usage/config error), 3 rebase conflict (the output names the branch:
@@ -62,6 +88,63 @@ mkdir -p "$logs" "$DL_STATE" || dl_die "cannot create $logs"
 train_file=$(dl_train_file)
 rm -f "$train_file"
 last_file="$DL_STATE/gate-last.txt"
+
+# --- the spec ledger surface (ticket #189) -----------------------------------------------
+# docs.prd SET arms the built-in `ledger` check and the ledger-row-union rebase rule;
+# docs.prd unset ⇒ both dormant (the check skips with one line, never a silent no-op).
+# The surface resolves through the ONE resolver (vars-cli path) from the MAIN worktree's
+# config — the same single source ledger.sh, the doctor and the stage read. LEDGER_MODE:
+# dormant | active (LEDGER_REL = the repo-relative ledger path) | error (the check
+# reddens naming LEDGER_ERR — an undeterminable ledger is never a green light).
+LEDGER_MODE=dormant
+LEDGER_REL=""
+LEDGER_ERR=""
+LEDGER_UNION=""
+LEDGER_SHAPE=""
+if [ -n "$(cfg docs.prd "")" ]; then
+  if ! ledger_src=$(dl_ext_src 2>/dev/null); then
+    LEDGER_MODE=error
+    LEDGER_ERR="the extension source (vars-cli.ts) was not found — the docs keys cannot resolve"
+  elif ! command -v node >/dev/null 2>&1; then
+    LEDGER_MODE=error
+    LEDGER_ERR="node is not installed — the docs keys cannot resolve"
+  else
+    lprd=$(cd "$DL_ROOT" && node "$ledger_src/vars-cli.ts" path docs.prd 2>&1)
+    lrc=$?
+    if [ "$lrc" -ne 0 ]; then
+      LEDGER_MODE=error
+      LEDGER_ERR="${lprd#multipi: }"
+    elif [ -z "$lprd" ]; then
+      : # docs.prd configured but empty — the resolver's off: dormant
+    else
+      lled=$(cd "$DL_ROOT" && node "$ledger_src/vars-cli.ts" path docs.ledger 2>&1)
+      llrc=$?
+      if [ "$llrc" -ne 0 ]; then
+        LEDGER_MODE=error
+        LEDGER_ERR="${lled#multipi: }"
+      elif [ -z "$lled" ]; then
+        LEDGER_MODE=error
+        LEDGER_ERR="docs.ledger did not resolve although docs.prd is set"
+      else
+        case "$lled" in
+          "$DL_ROOT"/*)
+            LEDGER_MODE=active
+            LEDGER_REL=${lled#"$DL_ROOT"/}
+            [ -f "$ledger_src/ledger-union.ts" ] && LEDGER_UNION="$ledger_src/ledger-union.ts"
+            # The train-shape leg (ticket #215): the same stale-source fail-closed posture
+            # as the prose selector — a missing module reddens the check, never skips it.
+            [ -f "$ledger_src/ledger-train.ts" ] && LEDGER_SHAPE="$ledger_src/ledger-train.ts"
+            ;;
+          *)
+            LEDGER_MODE=error
+            LEDGER_ERR="docs.ledger resolves outside the repository ($lled) — the ledger must ride a branch inside it"
+            ;;
+        esac
+      fi
+    fi
+  fi
+fi
+
 # The train's branch names in stacking order (ticket #176): filled BEFORE each branch stacks,
 # so a rebase-conflict record names the conflicting branch too — "the current/last train".
 stacked=()
@@ -117,6 +200,13 @@ upstream_of() {
 #     rebase) instead of refusing.
 #   tests/smoke.sh — smoke-additive-both: an additive hunk on either side survives
 #     (`git merge-file --union` keeps both, in file order, lower branch first).
+#   the resolved docs.ledger path (when docs.prd is set) — ledger-row-union: the spec
+#     ledger's rows compose — every row of both sides survives, a row one side ticked is
+#     ticked, a row one side numbered keeps its number; anything else (row text changed
+#     on both sides, two different numbers, a modify/delete inside the region) is a
+#     semantic conflict and the whole conflict refuses with the branch named. The union
+#     itself lives in extension/src/ledger-union.ts (pure node, unit-tested);
+#     a delete/modify shape never reaches it (the missing-stage refusal above).
 # Each resolution is logged `auto-resolved: <rule> on <file>` (the gate output) and
 # the resolved file is kept beside the gate logs. An uncovered file, or one with no
 # stage blob at all, refuses exactly as before. Only a missing BASE stage (add/add)
@@ -126,12 +216,18 @@ upstream_of() {
 
 RULE_DECISIONS="decisions-chronological-union"
 RULE_SMOKE="smoke-additive-both"
+RULE_LEDGER="ledger-row-union"
 
 # conflict_rule FILE — echo the rule covering FILE, or nothing.
 conflict_rule() {
   case "$1" in
     docs/DECISIONS.md) printf '%s\n' "$RULE_DECISIONS" ;;
     tests/smoke.sh) printf '%s\n' "$RULE_SMOKE" ;;
+    *)
+      if [ "$LEDGER_MODE" = active ] && [ -n "$LEDGER_UNION" ] && [ "$1" = "$LEDGER_REL" ]; then
+        printf '%s\n' "$RULE_LEDGER"
+      fi
+      ;;
   esac
 }
 
@@ -265,7 +361,7 @@ resolve_decisions() {
 # conflicts (logging each), refuse everything else (exit 3, branch named — the
 # original contract). $logs holds the resolved-file artifacts.
 stack_branch() {
-  local branch=$1 advance rule file entry sb so st d unmerged unresolved refused
+  local branch=$1 advance rule file entry sb so st d unmerged unresolved refused refuse_why
   local -a covered=()
   advance=rebase
   while :; do
@@ -280,6 +376,7 @@ stack_branch() {
     covered=()
     unresolved=""
     refused=""
+    refuse_why=""
     while IFS= read -r file; do
       [ -n "$file" ] || continue
       rule=$(conflict_rule "$file")
@@ -311,10 +408,21 @@ stack_branch() {
             # dated-entry line — a mid-file shape the rule cannot re-emit in order:
             # UNCOVERED, refuse exactly like an uncovered file.
             refused=$file
+            refuse_why="mid-file divergence — not a tail-append shape"
             break
           }
           ;;
         "$RULE_SMOKE") git merge-file -p --union "$d/ours" "$d/base" "$d/theirs" >"$d/resolved" ;;
+        "$RULE_LEDGER")
+          # The row union (extension/src/ledger-union.ts): rc 0 = composed (stdout),
+          # rc 1 = semantic conflict (the reason on stderr — the refusal names it).
+          if ! node "$LEDGER_UNION" "$d/base" "$d/ours" "$d/theirs" >"$d/resolved" 2>"$d/why"; then
+            refused=$file
+            refuse_why=$(head -n 1 "$d/why" 2>/dev/null)
+            [ -n "$refuse_why" ] || refuse_why="the two sides changed a ledger row in ways the row union cannot compose"
+            break
+          fi
+          ;;
       esac
       cp -f "$d/resolved" "$file"
       git add -- "$file"
@@ -323,7 +431,7 @@ stack_branch() {
     done
     if [ -n "$refused" ]; then
       rm -rf "$d"
-      printf 'auto-resolve refused: %s (mid-file divergence — not a tail-append shape)\n' "$refused"
+      printf 'auto-resolve refused: %s (%s)\n' "$refused" "$refuse_why"
       break
     fi
     rm -rf "$d"
@@ -375,9 +483,616 @@ check_field() {
   esac
 }
 
+# --- the built-in ledger step (ticket #189) ---------------------------------------------
+# A BUILT-IN check named `ledger` running on the stacked train whenever docs.prd is set
+# (the surface resolved above): its output lands in $logs/train-ledger.log — the same
+# per-check log pattern as a configured check — and on the gate output; a red step is a
+# red check like any other (`ledger` in the failing list, TRAIN RED). docs.prd unset ⇒
+# one skip line in BOTH places. The checks (spec 2026-12-12-spec-ledger §5), on the
+# stacked train:
+#   (a) the ledger parses (dl_ledger_parse) and presence is fail-closed: ABSENT on base
+#       AND train ⇒ red naming the path; PRESENT on base, ABSENT on train ⇒ red naming
+#       the path (a train that deletes the ledger never passes). Absence is never a
+#       benign skip — the skip belongs to unset config only.
+#   (b) every train ticket having a row has it ticked.
+#   (c) no row [x] on base becomes [ ] on the train.
+#   (d) no row ticked whose ticket is neither in the train nor merged (closed +
+#       dl/merged on the tracker — queried lazily, fail-closed: an unanswered tracker
+#       reddens naming the cause). Every failure names the row and the branch.
+#   (e) the train-shape leg (ticket #215): git's line merge can absorb a ledger edit
+#       away without any conflict — a row a branch deleted that the train carries again
+#       (resurrection), or one row in two copies on the train (duplication). Measured
+#       over each branch's OWN stacked range (never the cumulative base..train-top), by
+#       ledger-train.ts; an unparsable range snapshot fails closed.
+
+# in_list VALUE ITEMS... — membership (set -u safe with the +@ guard at the call site).
+in_list() {
+  local x=$1 y
+  shift
+  for y in "$@"; do
+    [ "$y" = "$x" ] && return 0
+  done
+  return 1
+}
+
+# num_canon N — the canonical decimal of a ticket number (leading zeros stripped; the
+# same shape stopgate.ts's ticketFromBranch and the ledger writer use).
+num_canon() {
+  printf '%s' "$1" | sed -E 's/^0+([0-9])/\1/'
+}
+
+# ledger_owner_branch -> the topmost train branch whose OWN stacked range touched the
+# ledger (the branch a ledger failure names — the one most recently responsible for the
+# ledger's current shape); nothing when no branch in the train touched it. Stacking replays
+# each branch onto the previous train head, so a branch's FULL range from the base also
+# contains every branch below it: a topmost-first full-range scan always blamed the TOPMOST
+# branch whenever ANY branch touched the ledger (review-189 MUST FIX — an innocent bystander
+# was named for a lower branch's edit). The owner is decided per-branch range:
+# train-<below>..train-<self>, base..train-<bottom> for the lowest, scanned topmost first.
+ledger_owner_branch() {
+  local b prev i
+  i=$((${#stacked[@]} - 1))
+  while [ "$i" -ge 0 ]; do
+    b=${stacked[$i]}
+    if [ "$i" -eq 0 ]; then
+      prev="$DL_REMOTE/$DL_BASE"
+    else
+      prev="train-${stacked[$((i - 1))]}"
+    fi
+    if [ -n "$(git rev-list "$prev..train-$b" -- "$LEDGER_REL" 2>/dev/null | head -n 1)" ]; then
+      printf '%s\n' "$b"
+      return 0
+    fi
+    i=$((i - 1))
+  done
+  return 0
+}
+
+# run_ledger_step — the step body; its lines go to stdout (the caller tees them to the
+# log AND the gate output). rc 0 = pass or skip, rc 1 = red.
+run_ledger_step() {
+  if [ "$LEDGER_MODE" = dormant ]; then
+    echo "ledger skipped (docs.prd unset — the spec ledger is dormant)"
+    return 0
+  fi
+  if [ "$LEDGER_MODE" = error ]; then
+    echo "ledger: $LEDGER_ERR"
+    return 1
+  fi
+  # (a) presence is fail-closed.
+  if [ ! -f "$PWD/$LEDGER_REL" ]; then
+    if git cat-file -e "$DL_REMOTE/$DL_BASE:$LEDGER_REL" 2>/dev/null; then
+      echo "ledger: $LEDGER_REL is on the base ($DL_REMOTE/$DL_BASE) but the train deletes it — a train that deletes the ledger never passes (main would lose the ledger)"
+    else
+      echo "ledger: $LEDGER_REL is missing on both the base ($DL_REMOTE/$DL_BASE) and the train — docs.prd is set, the ledger must exist (scripts/ledger.sh seed)"
+    fi
+    return 1
+  fi
+  local parsed base_parsed="" has_base=no base_file="" rc2=0 bad=0 owner="" owner_done=no
+  if ! parsed=$(dl_ledger_parse "$PWD/$LEDGER_REL" 2>&1); then
+    echo "ledger: the train ledger does not parse"
+    echo "$parsed"
+    return 1
+  fi
+  if git cat-file -e "$DL_REMOTE/$DL_BASE:$LEDGER_REL" 2>/dev/null; then
+    has_base=yes
+    base_file=$(mktemp) || { echo "ledger: cannot create a temporary file"; return 1; }
+    if ! git show "$DL_REMOTE/$DL_BASE:$LEDGER_REL" >"$base_file" 2>/dev/null; then
+      rc2=1
+    else
+      base_parsed=$(dl_ledger_parse "$base_file" 2>&1) || rc2=1
+    fi
+    if [ "$rc2" -ne 0 ]; then
+      rm -f "$base_file"
+      echo "ledger: the base ledger does not parse — the train cannot be verified against it (fail-closed)"
+      [ -n "$base_parsed" ] && echo "$base_parsed"
+      return 1
+    fi
+  fi
+  # The train's tickets (feat/<n>[-slug] heads — the stopgate grammar, canonically).
+  local -a train_tickets=()
+  local b nt
+  for b in ${stacked[@]+"${stacked[@]}"}; do
+    if [[ $b =~ ^feat/([0-9]+)(-.*)?$ ]]; then
+      train_tickets+=("$(num_canon "${BASH_REMATCH[1]}")")
+    fi
+  done
+  # (b) every train ticket having a row has it ticked.
+  local kind state ticket text tbranch
+  while IFS=$'\t' read -r kind state ticket text; do
+    [ "$kind" = row ] || continue
+    [ "$state" = ticketed ] || continue
+    nt=$(num_canon "$ticket")
+    if in_list "$nt" ${train_tickets[@]+"${train_tickets[@]}"}; then
+      tbranch=""
+      for b in ${stacked[@]+"${stacked[@]}"}; do
+        [[ $b =~ ^feat/$nt(-.*)?$ ]] && { tbranch=$b; break; }
+      done
+      echo "ledger: row \"$text\" carries #$nt, a ticket of this train (${tbranch:-the train}) but is not ticked — every train ticket with a row must be ticked (scripts/ledger.sh tick $nt)"
+      bad=1
+    fi
+  done <<<"$parsed"
+  # (c) no row [x] on base becomes [ ] on the train. Keyed by requirement text AND by
+  # ticket number when present (review-189 SHOULD FIX #1): a branch that REWORDS a
+  # completed row and unticks it evades a text-only match — the number ties the two rows
+  # together. Numbers compare canonically (num_canon, the (b) shape).
+  if [ "$has_base" = yes ]; then
+    local -A base_merged=() base_merged_num=()
+    while IFS=$'\t' read -r kind state ticket text; do
+      [ "$kind" = row ] && [ "$state" = merged ] || continue
+      base_merged["$text"]=1
+      # The parser's missing-ticket sentinel is `-`, never "" (review-189 nit: the old
+      # `[ -z ]` guard was dead) — and a merged row always names its ticket (the parser
+      # refuses a merged row without one), so `-` never enters this map: the number key
+      # matches only real numbers.
+      [ "$ticket" = "-" ] || base_merged_num["$(num_canon "$ticket")"]=1
+    done <<<"$base_parsed"
+    local hit=""
+    while IFS=$'\t' read -r kind state ticket text; do
+      [ "$kind" = row ] || continue
+      [ "$state" = merged ] && continue
+      hit=""
+      [ -z "${base_merged["$text"]+set}" ] || hit=yes
+      [ "$ticket" = "-" ] || [ -z "${base_merged_num["$(num_canon "$ticket")"]+set}" ] || hit=yes
+      [ -n "$hit" ] || continue
+      if [ "$owner_done" = no ]; then owner_done=yes; owner=$(ledger_owner_branch); fi
+      echo "ledger: row \"$text\" is [x] on the base but [ ] on the train — a completed requirement was unticked (branch ${owner:-unknown})"
+      bad=1
+    done <<<"$parsed"
+  fi
+  # (d) no row ticked whose ticket is neither in the train nor merged.
+  local -a stray_n=() stray_t=()
+  while IFS=$'\t' read -r kind state ticket text; do
+    [ "$kind" = row ] || continue
+    [ "$state" = merged ] || continue
+    nt=$(num_canon "$ticket")
+    in_list "$nt" ${train_tickets[@]+"${train_tickets[@]}"} && continue
+    in_list "$nt" ${stray_n[@]+"${stray_n[@]}"} && continue
+    stray_n+=("$nt")
+    stray_t+=("$text")
+  done <<<"$parsed"
+  if [ "${#stray_n[@]}" -gt 0 ]; then
+    local rows="" qcause="" merged_nums="" answered=no errf merged_rc
+    if ! command -v gh >/dev/null 2>&1; then
+      qcause="gh is not on PATH"
+    else
+      errf=$(mktemp) || errf=/dev/null
+      if rows=$(gh issue list --state closed --limit 200 --json number,labels 2>"$errf"); then
+        if [ -z "$rows" ]; then
+          qcause="the tracker returned an empty body"
+        elif dl_have_jq; then
+          if merged_nums=$(printf '%s\n' "$rows" | jq -r 'if type == "array" then (.[] | select((.labels // []) | any(.name == "dl/merged")) | .number | tostring) else empty end' 2>/dev/null); then
+            answered=yes
+          else
+            qcause="the closed-issue list does not parse"
+          fi
+        else
+          # The truthful cause (review-189 round 3): the python3 probe below exits 0
+          # or 1 by construction — 126/127 is the SHELL answering "no runnable
+          # parser" (python3 absent, or present but not executable), which is NOT a
+          # parse failure: the list may parse just fine, there is simply nothing to
+          # parse it. Conflating the two lied about the cause while the fail-closed
+          # verdict was already correct.
+          merged_rc=0
+          merged_nums=$(printf '%s\n' "$rows" | python3 -I -c '
+import json, sys
+try:
+    rows = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+if not isinstance(rows, list):
+    sys.exit(1)
+for r in rows:
+    if isinstance(r, dict) and any(isinstance(l, dict) and l.get("name") == "dl/merged" for l in (r.get("labels") or [])):
+        n = r.get("number")
+        if isinstance(n, int):
+            print(n)
+' 2>/dev/null) || merged_rc=$?
+          if [ "$merged_rc" -eq 0 ]; then
+            answered=yes
+          elif [ "$merged_rc" -eq 126 ] || [ "$merged_rc" -eq 127 ]; then
+            qcause="no JSON parser (python3 is not runnable — the closed-issue list cannot be parsed)"
+          else
+            qcause="the closed-issue list does not parse"
+          fi
+        fi
+      else
+        # The tracker itself failed: its own error line IS the named cause (the
+        # fail-closed verdict below still stands — the check cannot pass).
+        qcause=$(head -n 1 "$errf" 2>/dev/null)
+        [ -n "$qcause" ] || qcause="gh exited non-zero"
+      fi
+      [ "$errf" != /dev/null ] && rm -f "$errf"
+    fi
+    if [ "$answered" != yes ]; then
+      if [ "$owner_done" = no ]; then owner_done=yes; owner=$(ledger_owner_branch); fi
+      echo "ledger: the tracker did not answer the merged set — ${qcause:-unknown}; ${#stray_n[@]} ticked row(s) carry a ticket that is not a train ticket (${stray_n[*]}; branch ${owner:-unknown}) — fail-closed, the check cannot pass"
+      bad=1
+    else
+      local i=0
+      while [ "$i" -lt "${#stray_n[@]}" ]; do
+        if ! printf '%s\n' "$merged_nums" | grep -qxF -- "${stray_n[$i]}"; then
+          if [ "$owner_done" = no ]; then owner_done=yes; owner=$(ledger_owner_branch); fi
+          echo "ledger: row \"${stray_t[$i]}\" is ticked for #${stray_n[$i]} — neither a ticket of this train nor merged (closed + dl/merged) on the tracker (branch ${owner:-unknown})"
+          bad=1
+        fi
+        i=$((i + 1))
+      done
+    fi
+  fi
+  # (e) the train-shape leg (ticket #215): the per-branch stacked ranges answer what the
+  # ROW-LEVEL legs cannot see — git's line merge can ABSORB a ledger edit away without any
+  # conflict (the hunks never touch, the union never runs): one branch deletes a row, another
+  # branch's move hunk re-adds it elsewhere and the train carries the deleted row; or opposing
+  # moves leave TWO copies of one row. The chain is the stack itself: S_0 = the base ledger
+  # (an empty snapshot when absent — nothing to delete from), S_i = the rebased head of the
+  # i-th stacked branch, S_n = the train's own file; branch i's OWN range is S_{i-1}..S_i —
+  # never the cumulative base..train-top, which hides a per-branch deletion whenever the
+  # train ends up carrying the row again. The verdicts live in extension/src/ledger-train.ts
+  # (one finding line per verdict on stdout; rc 0 clean · 1 findings · anything else cannot
+  # run — which fails CLOSED, the ledger's posture).
+  local -a shape_files=() shape_temps=()
+  local shape_out shape_rc shape_i shape_tmp shape_ok
+  if [ -z "$LEDGER_SHAPE" ]; then
+    echo "ledger: the train-shape leg (ledger-train.ts) was not found — the installed extension source is stale (fail-closed)"
+    bad=1
+  else
+    shape_ok=yes
+    for ((shape_i = 0; shape_i < ${#stacked[@]}; shape_i++)); do
+      shape_tmp=$(mktemp) || { shape_ok=no; break; }
+      shape_temps+=("$shape_tmp")
+      if [ "$shape_i" -eq 0 ]; then
+        if [ "$has_base" = yes ]; then
+          git show "$DL_REMOTE/$DL_BASE:$LEDGER_REL" >"$shape_tmp" 2>/dev/null || shape_ok=no
+        fi
+      else
+        # A missing file at a stacked head is the deletion shape: the EMPTY snapshot reads
+        # as "this branch removed every row" — exactly what a mid-train `git rm` did.
+        git show "train-${stacked[$((shape_i - 1))]}:$LEDGER_REL" >"$shape_tmp" 2>/dev/null || :
+      fi
+      [ "$shape_ok" = yes ] || break
+      shape_files+=("$shape_tmp")
+    done
+    shape_files+=("$PWD/$LEDGER_REL")
+    if [ "$shape_ok" != yes ]; then
+      for shape_tmp in ${shape_temps[@]+"${shape_temps[@]}"}; do rm -f "$shape_tmp"; done
+      # This return skips the $base_file cleanup below — do it here (review-215).
+      [ "$has_base" = yes ] && rm -f "$base_file"
+      echo "ledger: cannot build the train-shape chain (a temporary file or the base ledger read failed)"
+      return 1
+    fi
+    shape_out=$(node "$LEDGER_SHAPE" "${shape_files[@]}" -- "${stacked[@]}" 2>&1)
+    shape_rc=$?
+    for shape_tmp in ${shape_temps[@]+"${shape_temps[@]}"}; do rm -f "$shape_tmp"; done
+    if [ "$shape_rc" -eq 1 ]; then
+      printf '%s\n' "$shape_out"
+      bad=1
+    elif [ "$shape_rc" -ne 0 ]; then
+      echo "ledger: the train-shape leg could not run (rc $shape_rc) — fail-closed"
+      [ -n "$shape_out" ] && echo "$shape_out"
+      bad=1
+    fi
+  fi
+  [ "$has_base" = yes ] && rm -f "$base_file"
+  if [ "$bad" -ne 0 ]; then
+    return 1
+  fi
+  local nrows=0 nticked=0
+  while IFS=$'\t' read -r kind state ticket text; do
+    [ "$kind" = row ] || continue
+    nrows=$((nrows + 1))
+    [ "$state" = merged ] && nticked=$((nticked + 1))
+  done <<<"$parsed"
+  echo "ledger ok ($nrows row(s), $nticked ticked; train tickets: ${train_tickets[*]:-none})"
+  return 0
+}
+
 all_green=yes
 summary=""
 failures=""
+# The built-in ledger step (ticket #189): detail lines to $logs/train-ledger.log AND the
+# gate output; a red step joins the failing list like any configured check.
+ledger_out=$(run_ledger_step 2>&1)
+ledger_rc=$?
+printf '%s\n' "$ledger_out" >"$logs/train-ledger.log"
+[ -n "$ledger_out" ] && printf '%s\n' "$ledger_out"
+echo "ledger rc=$ledger_rc (log: $logs/train-ledger.log)"
+if [ "$ledger_rc" -ne 0 ]; then
+  all_green=""
+  failures="${failures:+$failures,}ledger"
+fi
+
+# --- the built-in prose step (ticket #206) ---------------------------------------------
+# A BUILT-IN check named `prose` running on the stacked train whenever the config's
+# `prose` block is not `false` (plain-language spec §4.2). The SELECTION is prose-gate.ts
+# (the same single-source modules the ledger surface and the scenario probe read — the
+# config at the cwd's MAIN root, the changed set against the base, the ONE glob dialect):
+# `off` removes the check entirely (no line, no log file — `prose: false` is the only
+# off-switch); `on` carries the prose.paths files the train changes; `err` is the
+# undeterminable case and reddens naming the cause — the ledger's fail-closed posture.
+# The LINT is prose-lint.sh --diff <base> over those files — the loop's own copy, run
+# DIRECTLY (never through heavy.sh: the check is not heavy), one finding line per output
+# in $logs/train-prose.log, `prose` joining the failing list exactly like a configured
+# check. A train that changes no prose.paths file leaves the check green.
+prose_mode=off
+prose_err=""
+prose_files=()
+if ! command -v node >/dev/null 2>&1; then
+  prose_mode=error
+  prose_err="node is not installed — the prose check cannot resolve the config"
+elif ! prose_src=$(dl_ext_src 2>/dev/null) || [ ! -f "$prose_src/prose-gate.ts" ]; then
+  prose_mode=error
+  prose_err="the prose gate selector (prose-gate.ts) was not found — the extension source is missing or stale"
+else
+  # The selector's stderr is CAPTURED, not dropped: a stale/corrupt installed selector
+  # crashes node, and the `*` fallback below names that crash (ticket #206 review round 2).
+  # The mktemp-else-/dev/null fallback is the errf idiom of the ledger step above.
+  prose_sel_stderr=$(mktemp) || prose_sel_stderr=/dev/null
+  prose_sel=$(node "$prose_src/prose-gate.ts" "$DL_REMOTE/$DL_BASE" 2>"$prose_sel_stderr")
+  prose_selrc=$?
+  prose_lines=()
+  while IFS= read -r pline; do prose_lines+=("$pline"); done <<<"$prose_sel"
+  case "${prose_lines[0]:-}" in
+    off)
+      prose_mode=off
+      ;;
+    on)
+      prose_mode=on
+      for ((pi = 1; pi < ${#prose_lines[@]}; pi++)); do
+        [ -n "${prose_lines[$pi]}" ] && prose_files+=("${prose_lines[$pi]}")
+      done
+      ;;
+    err)
+      prose_mode=error
+      prose_err=${prose_lines[1]:-the selector answered without a reason}
+      ;;
+    *)
+      prose_mode=error
+      # Flatten the captured stderr to one line and cap it at 400 chars — a node stack
+      # trace can be long, and the failing-list line must stay readable. Empty stderr
+      # (a silent non-answer) keeps the original generic wording verbatim.
+      prose_crash=$(tr '\n' ' ' <"$prose_sel_stderr")
+      prose_crash="${prose_crash%"${prose_crash##*[![:space:]]}"}"
+      if [ "${#prose_crash}" -gt 400 ]; then
+        prose_crash="${prose_crash:0:400} ..."
+      fi
+      if [ -n "$prose_crash" ]; then
+        prose_err="the prose selector crashed (rc $prose_selrc): $prose_crash"
+      else
+        prose_err="the prose selector did not answer (rc $prose_selrc; empty or malformed output)"
+      fi
+      ;;
+  esac
+  [ "$prose_sel_stderr" != /dev/null ] && rm -f "$prose_sel_stderr"
+fi
+
+# The compaction-archive skip (ticket #213): docs-archive.sh moves the OLDEST journal
+# entries VERBATIM to docs/archive/DECISIONS-*.md, and the old text carries banned
+# words and over-limit sentences — they are the archive's content, never new prose.
+# Every file under docs/archive/ is dropped from the lint set BEFORE the lint runs.
+# The skip is pinned to that directory (the smoke's legs 5/6 of the #206 section):
+# the same text at any other path still reddens the check.
+prose_skipped=0
+if [ "$prose_mode" = on ] && [ ${#prose_files[@]} -gt 0 ]; then
+  prose_kept=()
+  for prose_pf in "${prose_files[@]}"; do
+    case $prose_pf in
+      docs/archive/*) prose_skipped=$((prose_skipped + 1)) ;;
+      *) prose_kept+=("$prose_pf") ;;
+    esac
+  done
+  prose_files=(${prose_kept[@]+"${prose_kept[@]}"})
+fi
+
+# run_prose_step — the step body; its lines go to stdout (the caller tees them to the
+# log AND the gate output). rc 0 = pass, rc 1 = red.
+run_prose_step() {
+  if [ "$prose_mode" = error ]; then
+    echo "prose: $prose_err"
+    return 1
+  fi
+  local n=${#prose_files[@]} out rc=0
+  if [ "$n" -eq 0 ]; then
+    if [ "$prose_skipped" -gt 0 ]; then
+      echo "prose ok ($prose_skipped docs/archive/ file(s) skipped — the compaction archive holds verbatim old text)"
+    else
+      echo "prose ok (no prose.paths file changed in the train)"
+    fi
+    return 0
+  fi
+  out=$("$scripts_dir/prose-lint.sh" --diff "$DL_REMOTE/$DL_BASE" ${prose_files[@]+"${prose_files[@]}"} 2>&1) || rc=$?
+  [ -n "$out" ] && printf '%s\n' "$out"
+  case "$rc" in
+    0)
+      if [ "$prose_skipped" -gt 0 ]; then
+        echo "prose ok ($n file(s) checked, no findings; $prose_skipped docs/archive/ file(s) skipped)"
+      else
+        echo "prose ok ($n file(s) checked, no findings)"
+      fi
+      ;;
+    1) echo "prose: $n file(s) checked — the findings above redden the train"; return 1 ;;
+    2) echo "prose: the lint could not run (usage or config)"; return 1 ;;
+    *) echo "prose: the lint died unexpectedly (rc $rc)"; return 1 ;;
+  esac
+  return 0
+}
+
+if [ "$prose_mode" != off ]; then
+  prose_out=$(run_prose_step 2>&1)
+  prose_rc=$?
+  printf '%s\n' "$prose_out" >"$logs/train-prose.log"
+  [ -n "$prose_out" ] && printf '%s\n' "$prose_out"
+  echo "prose rc=$prose_rc (log: $logs/train-prose.log)"
+  if [ "$prose_rc" -ne 0 ]; then
+    all_green=""
+    failures="${failures:+$failures,}prose"
+  fi
+fi
+
+# --- the built-in decisions step (ticket #211) --------------------------------------
+# A BUILT-IN check named `decisions` riding the SAME on/off as the prose check
+# (plain-language spec §7.1): the journal docs/DECISIONS.md is append-only, and the
+# check is green exactly when the train's change to it only adds lines at the end.
+# A mid-file edit, a deletion or a reorder reddens it, naming the first changed old
+# line — UNLESS the train carries a verified compaction (ticket #212): a red append
+# verdict accepts when the train ADDS docs/archive/DECISIONS-*.md files whose entries,
+# put back in date order, plus the surviving live entries, carry every base entry in
+# order (decisions_compact_ok below; SPEC §14). The base blob comes from the gate's own base
+# ref; the train side is the
+# working-tree file (the train top, checked out here). `docs/DECISIONS.md` absent OR
+# EMPTY on the base passes — there is no old line to preserve, so every line of the
+# train is an append. `prose: false` removes
+# the check entirely (no line, no log file), exactly like the prose step; the
+# undeterminable case (the selector errored) reddens naming the same cause.
+# The base blob's EXISTENCE is settled with `git cat-file -e` before the absent/
+# empty green applies (review-211 round 2 finding 2): a present-but-unreadable
+# journal is a crash, never an absent journal — fail-closed.
+run_decisions_step() {
+  if [ "$prose_mode" = error ]; then
+    echo "decisions: $prose_err"
+    return 1
+  fi
+  local base_file head_file=docs/DECISIONS.md out
+  base_file=$(mktemp) || { echo "decisions: the check could not build its temp file"; return 1; }
+  if ! git cat-file -e "$DL_REMOTE/$DL_BASE:docs/DECISIONS.md" 2>/dev/null; then
+    # Absent on the base: there is no old line to preserve, so every train line
+    # is an append.
+    rm -f "$base_file"
+    if [ -e "$head_file" ]; then
+      echo "decisions ok (docs/DECISIONS.md is new on the base — every line is an append)"
+    else
+      echo "decisions ok (no docs/DECISIONS.md in the train)"
+    fi
+    return 0
+  fi
+  if ! git show "$DL_REMOTE/$DL_BASE:docs/DECISIONS.md" >"$base_file" 2>/dev/null; then
+    # The path EXISTS on the base but could not be read: undeterminable, not
+    # absent. An object-store crash must never green the check (review-211
+    # round 2 finding 2 — the fail-open posture the old folded condition carried).
+    echo "decisions: docs/DECISIONS.md exists on $DL_REMOTE/$DL_BASE but could not be read — the check is undeterminable (fail-closed)"
+    rm -f "$base_file"
+    return 1
+  fi
+  if [ ! -s "$base_file" ]; then
+    # EMPTY on the base joins the absent case: the awk FNR==NR idiom below
+    # misroutes every head line into b[] when the first file contributes no
+    # record, reddening an append-only train with "1 r" (review-211 finding 1).
+    # The guard keeps "green exactly when only appends" true in that state.
+    rm -f "$base_file"
+    if [ -e "$head_file" ]; then
+      echo "decisions ok (docs/DECISIONS.md is empty on the base — every line is an append)"
+    else
+      echo "decisions ok (no docs/DECISIONS.md in the train)"
+    fi
+    return 0
+  fi
+  if [ ! -e "$head_file" ]; then
+    rm -f "$base_file"
+    echo "decisions: the train deleted docs/DECISIONS.md — the journal is append-only (scripts/decision.sh)"
+    return 1
+  fi
+  # The first changed old line: the first line where base and train-top differ, or the
+  # first removed line when the train ended the file short. No output = the base reads
+  # as a prefix of the train file: appends only, green. (A line-content equality, so a
+  # bare trailing-newline difference is not a change — the journal is a line ledger.)
+  out=$(awk 'FNR==NR { b[FNR]=$0; nb=FNR; next } { h[FNR]=$0; nh=FNR }
+    END { n = (nb < nh) ? nb : nh
+      for (i = 1; i <= n; i++) if (b[i] != h[i]) { print i " c"; exit }
+      if (nb > nh) print (nh + 1) " r" }' "$base_file" "$head_file")
+  awk_rc=$?
+  if [ "$awk_rc" -ne 0 ]; then
+    # The comparison itself failed (review-211 round 2 nit, the same fail-open
+    # class): an empty `out` from a crashed awk must never read as "appends only".
+    echo "decisions: the base/train comparison failed (awk rc $awk_rc) — undeterminable (fail-closed)"
+    rm -f "$base_file"
+    return 1
+  fi
+  # The compaction leg (ticket #212): a red append verdict can still be a TRUE
+  # compaction — the removed old lines live on in the archive files the train adds.
+  # Only a red verdict consults it; a green append-only train never does.
+  compact_ok=""
+  case "$out" in
+    *" c" | *" r") decisions_compact_ok "$base_file" && compact_ok=yes ;;
+  esac
+  if [ -n "$compact_ok" ]; then
+    rm -f "$base_file"
+    echo "decisions ok (the train compacted docs/DECISIONS.md — every base entry survives in the archive files the train adds, in order)"
+    return 0
+  fi
+  case "$out" in
+    *" c")
+      rm -f "$base_file"
+      echo "decisions: the train changed docs/DECISIONS.md at old line ${out%% *} — the journal is append-only (scripts/decision.sh)"
+      return 1 ;;
+    *" r")
+      rm -f "$base_file"
+      echo "decisions: the train removed docs/DECISIONS.md old line ${out%% *} — the journal is append-only (scripts/decision.sh)"
+      return 1 ;;
+  esac
+  rm -f "$base_file"
+  echo "decisions ok (the train only appends to docs/DECISIONS.md)"
+  return 0
+}
+# decisions_compact_ok BASE_FILE — the compaction leg of the decisions check (ticket
+# #212). Green exactly when the train ADDS at least one docs/archive/DECISIONS-*.md
+# file AND the entries of those archives — put back in filename-date order, the name
+# breaking ties, a name the script did not mint sorting first — followed by the
+# surviving entries of the train-top journal, carry every entry of the base journal IN
+# ORDER (a prefix of the reconstruction). Entries appended at the tail of the same
+# train ride along as extras: the append-only rule is their judge, not this
+# reconstruction. A dropped or altered old entry breaks the prefix and stays red. No
+# added archive is no compaction: the caller keeps leg one's verdict.
+decisions_compact_ok() {
+  local base_file=$1 head_file=docs/DECISIONS.md f date comb bfile rc
+  local -a archives=()
+  # The archive files the train ADDS: present on the train top, absent on the base.
+  for f in docs/archive/DECISIONS-*.md; do
+    [ -e "$f" ] || continue
+    git cat-file -e "$DL_REMOTE/$DL_BASE:$f" 2>/dev/null && continue
+    archives+=("$f")
+  done
+  [ "${#archives[@]}" -gt 0 ] || return 1
+  # Date order: the first date in the archive name is the sort key (undated or
+  # hand-minted names read 0000-00-00 and sort first, deterministically).
+  local sorted
+  sorted=$(for f in "${archives[@]}"; do
+    date=$(printf '%s\n' "$f" | sed -E 's#^docs/archive/DECISIONS-([0-9]{4}-[0-9]{2}-[0-9]{2})--.*#\1#')
+    case $date in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) date=0000-00-00 ;; esac
+    printf '%s\t%s\n' "$date" "$f"
+  done | LC_ALL=C sort -t$'\t' -k1,1 -k2,2 | cut -f2-)
+  comb=$(mktemp) || return 1
+  bfile=$(mktemp) || { rm -f "$comb"; return 1; }
+  dl_journal_index "$base_file" | cut -f3- >"$bfile"
+  {
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      dl_journal_index "$f" | cut -f3-
+    done <<<"$sorted"
+    if [ -e "$head_file" ]; then dl_journal_index "$head_file" | cut -f3-; fi
+  } >"$comb"
+  # The base entries are the reconstruction's prefix: every one of them, in order,
+  # before anything the train appended. A base journal with no entry lines is no
+  # compaction to verify (leg one already told the story) — red.
+  awk 'FNR == NR { b[++na] = $0; next } { c[++nc] = $0 }
+    END { if (na == 0) exit 1; for (i = 1; i <= na; i++) if (c[i] != b[i]) exit 1 }' "$bfile" "$comb"
+  rc=$?
+  rm -f "$comb" "$bfile"
+  return "$rc"
+}
+
+
+if [ "$prose_mode" != off ]; then
+  dec_out=$(run_decisions_step 2>&1)
+  dec_rc=$?
+  printf '%s\n' "$dec_out" >"$logs/train-decisions.log"
+  [ -n "$dec_out" ] && printf '%s\n' "$dec_out"
+  echo "decisions rc=$dec_rc (log: $logs/train-decisions.log)"
+  if [ "$dec_rc" -ne 0 ]; then
+    all_green=""
+    failures="${failures:+$failures,}decisions"
+  fi
+fi
+
 count=$(cfg_len checks)
 for ((i = 0; i < count; i++)); do
   name=$(check_field "$i" name "check-$((i + 1))")
@@ -391,7 +1106,13 @@ for ((i = 0; i < count; i++)); do
   fi
   rc=$?
   echo "$name rc=$rc (log: $log)"
-  [ "$rc" -eq 0 ] || { all_green=""; failures="${failures:+$failures,}$name"; }
+  [ "$rc" -eq 0 ] || {
+    all_green=""
+    case ",$failures," in
+      *",$name,"*) ;; # already listed — the built-in ledger step and a configured check can share the name
+      *) failures="${failures:+$failures,}$name" ;;
+    esac
+  }
   pattern=$(check_field "$i" summary "")
   if [ -n "$pattern" ]; then
     summary+="$(grep -E -- "$pattern" "$log" | tail -n 3)"$'\n'
@@ -450,6 +1171,17 @@ fi
 git checkout -q --detach "$DL_REMOTE/$DL_BASE"
 if [ -n "$all_green" ]; then
   printf '%s' "$records" >"$train_file"
+  # Per-train green ledger (ticket #251): one entry per green train, keyed by the base oid
+  # and the ordered branch list; the ts-prefixed name lets the merge pick the newest entry
+  # when a re-gate supersedes one. Another train's run never touches this directory.
+  trains_dir=$(dl_trains_dir)
+  mkdir -p "$trains_dir"
+  # The BASE, not a train branch: the stacking loop leaves base_ref pointing at the LAST
+  # train branch (stack_branch's rebase target) — reading it here would key the entry on
+  # the stacked train's tip. The worktree is detached at the base right above.
+  base_oid=$(git rev-parse "$DL_REMOTE/$DL_BASE")
+  entry="$trains_dir/$(date +%s%3N)-$(dl_train_sig "$base_oid" "$(stacked_csv)").txt"
+  awk -v b="$base_oid" 'NF {print $0, b}' <<<"$records" >"$entry.tmp.$$" && mv "$entry.tmp.$$" "$entry"
   gate_record green - "$(stacked_csv)"
   echo "TRAIN GREEN"
   exit 0

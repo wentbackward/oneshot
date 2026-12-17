@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { parseVarsBlock, type VarDef } from "./vars.ts";
+import { expand, expandAll, parseVarsBlock, resolveVars, type VarDef, type VarValues } from "./vars.ts";
+import { DEFAULT_BANNED, DEFAULT_MAX_PARAGRAPH_SENTENCES, DEFAULT_MAX_SENTENCE_WORDS, type ProseRules } from "./prose.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -135,6 +136,18 @@ export const DEVLOOP_CONFIG_KEYS = [
 	"plan.review",
 	"plan.max_rounds",
 	"plan.design_direction",
+	"docs",
+	"docs.prd",
+	"docs.ledger",
+	"prose",
+	"prose.max_sentence_words",
+	"prose.max_paragraph_sentences",
+	"prose.banned",
+	"prose.paths",
+	"prose.report_words",
+	"prose.report_words.<role>",
+	"prose.decision_words",
+	"prose.decision_entries",
 	"vars",
 	"vars.<name>",
 	"vars.<name>.file",
@@ -218,8 +231,194 @@ export interface DevloopConfig {
 	stages: StageSpec[];
 	/** The plan loop's knobs (`plan.*`); always present. */
 	plan: PlanConfig;
+	/** The docs keys (`docs.*`, spec ledger §1); always present, fields optional. */
+	docs: DocsConfig;
+	/** The prose lint block (plain-language spec §2, ticket #204): `false` is the only
+	 * off-switch; an absent block parses to the defaults (ON). */
+	prose: ProseConfig | false;
 	/** Project variables for the path keys that expand `{{name}}` (spec 2026-12-09-config-variables). */
 	vars: Record<string, VarDef>;
+}
+
+/** The docs keys (spec 2026-12-12-spec-ledger §1, ticket #187): the spec-ledger feature.
+ * `prd` names the PRD file(s) — the intent, read-only to the loop; unset leaves the whole
+ * feature dormant (spec §1: off by default). `ledger` names the ledger file; the default
+ * `docs/PROGRESS.md` applies ONLY when `prd` is set. Both expand `{{name}}` variables. */
+export interface DocsConfig {
+	prd?: string[];
+	ledger?: string;
+}
+
+/** The default ledger path, applied only when `docs.prd` is set (spec ledger §1). */
+export const LEDGER_DEFAULT = "docs/PROGRESS.md";
+
+/** The prose lint knobs (plain-language spec §2/§7.4, ticket #204): the `prose` block of
+ * .devloop.json. `false` (the only off-switch) turns every part of the spec off; an
+ * absent block is ON with these defaults (spec §2: default "on, with the defaults"). */
+export interface ProseConfig {
+	/** Rule 1: the sentence word ceiling. */
+	maxSentenceWords: number;
+	/** Rule 2: the paragraph sentence ceiling. */
+	maxParagraphSentences: number;
+	/** Rule 5: the banned terms — an explicit list REPLACES the default. */
+	banned: string[];
+	/** The files the gate check reads (glob[]); expands `{{name}}` placeholders. */
+	paths: string[];
+	/** Per-role report budgets (spec §5); a role not named has no budget. An explicit map
+	 * REPLACES the default map (the banned/paths discipline). */
+	reportWords: Record<string, number>;
+	/** The longest `decision.sh` entry (spec §7.4). */
+	decisionWords: number;
+	/** Entries after Standing decisions before `decisions: compact` (spec §7.4). */
+	decisionEntries: number;
+}
+
+/** The §2/§7.4 defaults of the prose block (the engine's rule defaults live in prose.ts). */
+export const DEFAULT_PROSE_PATHS: readonly string[] = ["*.md", "docs/**/*.md"];
+export const DEFAULT_PROSE_REPORT_WORDS: Readonly<Record<string, number>> = { implementer: 400, "code-reviewer": 600, verifier: 600, analyst: 800 };
+export const DEFAULT_DECISION_WORDS = 150;
+export const DEFAULT_DECISION_ENTRIES = 60;
+
+/** A fresh copy of the default prose config (the block is ON by default). */
+export function defaultProseConfig(): ProseConfig {
+	return {
+		maxSentenceWords: DEFAULT_MAX_SENTENCE_WORDS,
+		maxParagraphSentences: DEFAULT_MAX_PARAGRAPH_SENTENCES,
+		banned: [...DEFAULT_BANNED],
+		paths: [...DEFAULT_PROSE_PATHS],
+		reportWords: { ...DEFAULT_PROSE_REPORT_WORDS },
+		decisionWords: DEFAULT_DECISION_WORDS,
+		decisionEntries: DEFAULT_DECISION_ENTRIES,
+	};
+}
+
+/** The lint rules of the prose block (ticket #209): the three rule knobs as the engine
+ * (`prose.ts` `lintProse`) takes them — the ONE mapping every lint consumer (prose-cli,
+ * the dispatch warning) shares. `false` (the off-switch) has no rules: nothing to lint. */
+export function proseRules(prose: ProseConfig | false): ProseRules | false {
+	if (prose === false) return false;
+	return {
+		maxSentenceWords: prose.maxSentenceWords,
+		maxParagraphSentences: prose.maxParagraphSentences,
+		banned: prose.banned,
+	};
+}
+
+/** Parse the `prose` block. `false` is the only off-switch; a non-object, non-false value
+ * falls back to the defaults WITH a warning (the operator wrote something and it must be
+ * heard as rejected). Per key: a present-but-invalid value falls back to its default with
+ * a warning (the review-block discipline); an absent key keeps its default silently.
+ * `prose.paths` entries expand `{{name}}` with the CURRENT project values; an unresolved
+ * placeholder warns and the entry stays literal (an inert glob that matches nothing). */
+export function parseProseBlock(raw: unknown, warn: (m: string) => void, varValues: VarValues): ProseConfig | false {
+	if (raw === false) return false;
+	const cfg = defaultProseConfig();
+	const o = (typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : null) as Record<string, unknown> | null;
+	if (o === null) {
+		if (raw !== undefined) warn(`prose: ${JSON.stringify(raw)} is not an object or false — falling back to the defaults`);
+		return cfg;
+	}
+	const knob = (key: string, v: unknown, d: number): number => {
+		if (typeof v === "number" && Number.isInteger(v) && v >= 1) return v;
+		warn(`prose.${key}: ${JSON.stringify(v)} is not a positive integer — falling back to ${d}`);
+		return d;
+	};
+	if ("max_sentence_words" in o) cfg.maxSentenceWords = knob("max_sentence_words", o.max_sentence_words, cfg.maxSentenceWords);
+	if ("max_paragraph_sentences" in o) cfg.maxParagraphSentences = knob("max_paragraph_sentences", o.max_paragraph_sentences, cfg.maxParagraphSentences);
+	if ("decision_words" in o) cfg.decisionWords = knob("decision_words", o.decision_words, cfg.decisionWords);
+	if ("decision_entries" in o) cfg.decisionEntries = knob("decision_entries", o.decision_entries, cfg.decisionEntries);
+	const strListKey = (key: string, v: unknown, d: readonly string[]): string[] => {
+		if (!Array.isArray(v)) {
+			warn(`prose.${key}: ${JSON.stringify(v)} is not a string array — falling back to the defaults`);
+			return [...d];
+		}
+		const kept: string[] = [];
+		for (const e of v) {
+			if (typeof e === "string" && e !== "") kept.push(e);
+			else warn(`prose.${key}: ${JSON.stringify(e)} is not a non-empty string — dropped`);
+		}
+		return kept;
+	};
+	if ("banned" in o) cfg.banned = strListKey("banned", o.banned, DEFAULT_BANNED);
+	if ("paths" in o) cfg.paths = strListKey("paths", o.paths, DEFAULT_PROSE_PATHS);
+	if ("report_words" in o) {
+		const rw = o.report_words;
+		if (typeof rw !== "object" || rw === null || Array.isArray(rw)) {
+			warn(`prose.report_words: ${JSON.stringify(rw)} is not an object — falling back to the defaults`);
+		} else {
+			// The given map REPLACES the default map (the banned/paths discipline): a role
+			// the operator does not name has no budget (spec §2).
+			const kept: Record<string, number> = {};
+			for (const [role, v] of Object.entries(rw as Record<string, unknown>)) {
+				if (typeof v === "number" && Number.isInteger(v) && v >= 1) kept[role] = v;
+				else warn(`prose.report_words.${role}: ${JSON.stringify(v)} is not a positive integer — dropped`);
+			}
+			cfg.reportWords = kept;
+		}
+	}
+	const expanded = expandAll(cfg.paths, varValues);
+	if (expanded.missing.length > 0) {
+		const named = expanded.missing.map((m) => `\`{{${m}}}\``).join(", ");
+		warn(`prose.paths: cannot resolve ${named} — the variable has no value; the entr${expanded.missing.length > 1 ? "ies stay" : "y stays"} literal and matches nothing`);
+	}
+	cfg.paths = expanded.texts;
+	return cfg;
+}
+
+/** Parse the `docs` block. Config-layer discipline: a malformed block coerces to `{}`;
+ * `prd` accepts a single path or an array of paths (empty/non-string entries drop);
+ * a non-string `ledger` reads as unset. */
+export function parseDocsBlock(raw: unknown): DocsConfig {
+	const o = (typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+	const prdRaw = o.prd;
+	const prd =
+		typeof prdRaw === "string" && prdRaw !== ""
+			? [prdRaw]
+			: Array.isArray(prdRaw)
+				? prdRaw.filter((x): x is string => typeof x === "string" && x !== "")
+			: undefined;
+	const out: DocsConfig = {};
+	if (prd && prd.length > 0) out.prd = prd;
+	const ledger = str(o.ledger);
+	if (ledger) out.ledger = ledger;
+	return out;
+}
+
+/** The resolved docs surface (resolveDocsPaths): dormant (`docs.prd` unset), resolved
+ * (entries + ledger path, absolute, repo-root anchored), or a config error naming the key
+ * and the variable of the first unresolved placeholder. */
+export type DocsResolution =
+	| { status: "off" }
+	| { status: "ok"; prd: string[]; ledger: string }
+	| { status: "error"; error: string };
+
+/**
+ * The ONE resolver of the docs keys (spec ledger §1, ticket #187 — the gate ledger check
+ * and the analyst brief cite it by this name). Resolution is stamp-first where a ticket
+ * context exists: `stamp` (the ticket's `multipi:vars` values, parsed with parseStamp)
+ * wins; the current project values are the unstamped fallback (the ticketValues pattern —
+ * the two are never merged). A placeholder with no value is a misconfigured error naming
+ * the key and the variable (docs/SPEC.md §6's "cannot resolve `{{name}}`" wording), never
+ * an empty string. Relative paths resolve against the repo root; absolute pass through.
+ */
+export function resolveDocsPaths(cfg: DevloopConfig, stamp?: VarValues | null): DocsResolution {
+	const prd = cfg.docs.prd;
+	if (!prd || prd.length === 0) return { status: "off" };
+	const values = stamp ?? resolveVars(cfg).values;
+	const unresolved = (key: string, text: string): string | null => {
+		const missing = expand(text, values).missing;
+		if (missing.length === 0) return null;
+		return `${key}: cannot resolve \`{{${missing[0]}}}\` — the variable has no value (a config error: fix .devloop.json or the variable's file)`;
+	};
+	for (const p of prd) {
+		const e = unresolved("docs.prd", p);
+		if (e) return { status: "error", error: e };
+	}
+	const ledgerRaw = cfg.docs.ledger ?? LEDGER_DEFAULT;
+	const el = unresolved("docs.ledger", ledgerRaw);
+	if (el) return { status: "error", error: el };
+	const abs = (p: string): string => (p.startsWith("/") ? p : path.resolve(cfg.root, p));
+	return { status: "ok", prd: prd.map((p) => abs(expand(p, values).text)), ledger: abs(expand(ledgerRaw, values).text) };
 }
 
 export interface Paths {
@@ -470,6 +669,11 @@ export function loadConfig(cwd: string, env: NodeJS.ProcessEnv = process.env): D
 	// and rejected); an absent key or malformed block falls back silently (parseReviewBlock).
 	const rb = parseReviewBlock(raw.review);
 	if (rb.warning) console.warn(`devloop config: ${rb.warning}`);
+	// vars first: prose.paths expands `{{name}}` with the CURRENT project values at load time
+	// (ticket #204). The variable-resolution warnings stay with the consuming surfaces; here
+	// only an unresolved placeholder in prose.paths is warned (parseProseBlock).
+	const vars = parseVarsBlock(raw.vars, (w) => console.warn(`devloop config: ${w}`));
+	const { values: varValues } = resolveVars({ root, vars });
 	const checks: CheckSpec[] = checksRaw.map((c, i) => {
 		if (typeof c === "string") return { name: `check-${i + 1}`, command: c, heavy: true };
 		const o = (c ?? {}) as Record<string, unknown>;
@@ -516,7 +720,9 @@ export function loadConfig(cwd: string, env: NodeJS.ProcessEnv = process.env): D
 		roles: parseRolesBlock(raw.roles),
 		stages: parseStagesBlock(raw.stages, (w) => console.warn(`devloop config: ${w}`)),
 		plan: parsePlanBlock(raw.plan),
-		vars: parseVarsBlock(raw.vars, (w) => console.warn(`devloop config: ${w}`)),
+		docs: parseDocsBlock(raw.docs),
+		prose: parseProseBlock(raw.prose, (w) => console.warn(`devloop config: ${w}`), varValues),
+		vars,
 	};
 }
 

@@ -7,8 +7,9 @@
 # Read-only. Sources: `gh issue list` / `gh issue view` / `gh pr list` (labels, titles,
 # bodies, comments, PR numbers — the ONLY network this script does), the dispatch state
 # file, the last-gate record (<state>/gate-last.txt, written by gate-train.sh; the
-# train-green record is the legacy fallback), and `git rev-parse` on LOCAL refs only —
-# it never fetches. It writes nothing.
+# train-green record is the legacy fallback), the spec ledger (ticket #193: rendered only
+# when `docs.prd` is set — a visibility line that never touches the rc), and
+# `git rev-parse` on LOCAL refs only — it never fetches. It writes nothing.
 #
 # rc contract (PINNED — mirrored by the smoke matrix, the same posture as
 # multipi-status.sh):
@@ -135,6 +136,27 @@ train_branches=$gbr
 if [ -z "$train_branches" ] && [ "$gres" = green ] && [ -f "$(dl_train_file)" ]; then
   train_branches=$(awk '{printf "%s%s", sep, $1; sep=","}' "$(dl_train_file)")
 fi
+# Partial-merge window (#266): since ticket #251 the merge writes per-branch progress on the
+# train's LEDGER entry (<state>/trains/<ts>-<key>.txt) and consumes the global slot only when
+# the FULL merge completes — during a multi-branch window the slot still carries the gate-time
+# pending rows, and staging from it announces a merged branch as "awaiting merge". Stage each
+# branch from the newest entry whose branch SET equals the staged set when one exists (the
+# ts-prefixed name sorts chronologically, so the glob's last match is the newest; the branch
+# set — not #251's order-sensitive pending-row match — keeps another train's entry from
+# bleeding in); the slot answers otherwise (pre-ledger trains, completed merges).
+# Display-only: the rc contract is untouched. The path is #251's dl_trains_dir literal — the
+# helper does not exist pre-#251, and the board must run on both sides of that merge.
+tb_entry=""
+if [ -d "$DL_STATE/trains" ]; then
+  tb_want=$(tr ',' '\n' <<<"$train_branches" | sed '/^[[:space:]]*$/d' | sort -u)
+  if [ -n "$tb_want" ]; then
+    for tf in "$DL_STATE"/trains/*.txt; do
+      [ -f "$tf" ] || continue
+      [ "$(awk 'NF {print $1}' "$tf" | sort -u)" = "$tb_want" ] || continue
+      tb_entry=$tf
+    done
+  fi
+fi
 if [ -n "$train_branches" ]; then
   # Post-merge inference: a GREEN gate record with train-green.txt ABSENT means the last
   # train was FULLY MERGED — merge-train.sh deletes the record only at the end of the
@@ -165,7 +187,9 @@ if [ -n "$train_branches" ]; then
         fi
       else
         tb_stage=green
-        tb_st=$(awk -v b="$tb" '$1 == b {print $4}' "$(dl_train_file)" 2>/dev/null)
+        tb_src=$(dl_train_file)
+        [ -n "$tb_entry" ] && tb_src=$tb_entry
+        tb_st=$(awk -v b="$tb" '$1 == b {print $4}' "$tb_src" 2>/dev/null)
         [ "$tb_st" = merged ] && tb_stage=merged
       fi
     fi
@@ -290,6 +314,79 @@ for e in d:
   fi
 }
 
+# obrows CONFIG DISPATCH: one line per over-budget entry (ticket #208): the entry's
+# ROLE when its persisted report word count exceeds its role's budget. The budget
+# resolution mirrors config.ts's parseProseBlock: prose false = no budget; an absent
+# prose block = the default map; a prose object without a usable report_words = the
+# default map; an explicit report_words map REPLACES the default. The default mirrors
+# DEFAULT_PROSE_REPORT_WORDS in extension/src/config.ts — keep the two in step. A
+# corrupt config or dispatch file reads as NO over-budget entries (the board's
+# fail-soft posture: a dashboard line never hard-fails).
+obrows() {
+  local conf=$1 df=$2
+  local def='{"implementer":400,"code-reviewer":600,"verifier":600,"analyst":800}'
+  if [ -z "${MULTIPI_NO_JQ:-}" ] && command -v jq >/dev/null 2>&1; then
+    # A missing, empty or malformed config reads as {} — the board's default posture
+    # (cfg()'s json_get answers empty on a parse failure); the python fallback does
+    # the same, so the two backends never disagree on a corrupt config.
+    local cfgjson
+    cfgjson=$(cat "$conf" 2>/dev/null || true)
+    printf '%s' "$cfgjson" | jq -e type >/dev/null 2>&1 || cfgjson='{}'
+    jq -r --argjson def "$def" --argjson cfg "$cfgjson" '
+      def budgets:
+        ($cfg.prose) as $p
+        | if $p == false then {}
+          elif ($p | type) == "object" then
+            ($p.report_words) as $rw | if ($rw | type) == "object" then $rw else $def end
+          else $def end;
+      budgets as $b
+      | (if type == "object" then . else {} end)
+      | to_entries[]
+      | select(.value | type == "object")
+      | .value as $e
+      | ($e.reportWords) as $w
+      | select(($w | type) == "number")
+      | ($e.role // "") as $r
+      | ($b[$r]) as $bud
+      | select(($bud | type) == "number")
+      | select(($bud | floor) == $bud and $bud >= 1 and $w > $bud)
+      | $r' "$df" 2>/dev/null
+  else
+    python3 -I -c 'import json, sys
+DEF = {"implementer": 400, "code-reviewer": 600, "verifier": 600, "analyst": 800}
+try:
+    d = json.load(open(sys.argv[1]))
+except Exception:
+    sys.exit(0)
+if not isinstance(d, dict):
+    sys.exit(0)
+try:
+    cfg = json.load(open(sys.argv[2]))
+except Exception:
+    cfg = {}
+if not isinstance(cfg, dict):
+    cfg = {}
+p = cfg.get("prose")
+if p is False:
+    budgets = {}
+elif isinstance(p, dict):
+    rw = p.get("report_words")
+    budgets = rw if isinstance(rw, dict) else DEF
+else:
+    budgets = DEF
+for e in d.values():
+    if not isinstance(e, dict):
+        continue
+    w = e.get("reportWords")
+    if not isinstance(w, (int, float)) or isinstance(w, bool):
+        continue
+    r = e.get("role", "")
+    b = budgets.get(r)
+    if isinstance(b, int) and not isinstance(b, bool) and b >= 1 and w > b:
+        print(r)' "$df" "$conf" 2>/dev/null
+  fi
+}
+
 # --- in-flight children: running entries whose pid is alive -------------------------
 df="$DL_STATE/dispatch.json"
 slots=$(cfg heavy.slots 2)
@@ -365,6 +462,37 @@ else
   echo "in-flight: $prefix — $items"
 fi
 
+# --- over-budget reports (ticket #208): the per-role counts over the dispatch
+#     history — an informational line, suppressed at zero, the rc contract untouched.
+ob_raw=""
+if [ -f "$df" ] && [ -n "${DL_CONFIG:-}" ] && [ -f "$DL_CONFIG" ]; then
+  ob_raw=$(obrows "$DL_CONFIG" "$df" || true)
+fi
+if [ -n "$ob_raw" ]; then
+  # First-seen order, one ARRAY element per distinct role. A role key is quoted data, not a
+  # word list. A hand-edited dispatch file whose role carries a space or a glob must not
+  # split or glob-expand here (review #208 round 3). ob_seen keeps EVERY occurrence for the
+  # count. The array carries the deduped display order.
+  ob_roles=(); ob_seen=""
+  while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    dup=0
+    for x in ${ob_roles[@]+"${ob_roles[@]}"}; do
+      [ "$x" = "$r" ] && { dup=1; break; }
+    done
+    [ "$dup" -eq 0 ] && ob_roles+=("$r")
+    ob_seen="$ob_seen$r
+"
+  done <<<"$ob_raw"
+  ob_disp=""
+  for r in ${ob_roles[@]+"${ob_roles[@]}"}; do
+    c=$(printf '%s\n' "$ob_seen" | grep -cxF "$r")
+    if [ "$c" -eq 1 ]; then bit="$c $r"; else bit="$c ${r}s"; fi
+    ob_disp="${ob_disp:+$ob_disp, }$bit"
+  done
+  echo "over-budget reports: $ob_disp"
+fi
+
 # --- open tickets: one issue-list query, parsed with the common json helpers --------
 open_raw=""
 have_issues=0
@@ -373,8 +501,9 @@ if [ "$have_gh" -eq 1 ]; then
     have_issues=1
   fi
 fi
-# The closed-issue NUMBERS — mirroring the gate's listClosedIssueNumbers (--state closed,
-# limit 200). The hold expiry rule needs POSITIVE closed knowledge: absence from the
+# The closed-issue NUMBERS — mirroring the gate's listClosedIssues read (--state closed,
+# limit 200; the board needs the numbers only — the dl/merged labels are the gate's
+# dependency axis, ticket #186). The hold expiry rule needs POSITIVE closed knowledge: absence from the
 # open-issue list is {closed} ∪ {untracked} (review #164 round 1 MUST FIX 1). A failed
 # query leaves have_closed=0 and expiry 1 degrades to "unverifiable = ACTIVE".
 closed_raw=""
@@ -517,6 +646,46 @@ else
   [ "$cnt_prog" -gt 0 ] && bits="$bits${bits:+, }$cnt_prog in flight"
   echo "tickets: $n_open open — $bits"
   for i in $idx_blocked $idx_other; do render_ticket "$i"; done
+fi
+
+# --- spec ledger (ticket #193): the per-section done/merged state and the gap count ---
+# Rendered ONLY when docs.prd is set (dormant otherwise — no line at all). docs.ledger
+# (default docs/PROGRESS.md) resolves against the repo root; a value still holding a
+# {{placeholder}} stays silent (the board resolves no variables). The ledger is read from
+# the WORKING TREE — the same file the implementer ticks; the parse is dl_ledger_parse,
+# the shared grammar (gate, doctor, devloop_status). Absent ⇒ "not seeded yet" (the
+# normal phase-0 state); unparseable ⇒ the parser's line-naming warning. The rc contract
+# is untouched: a visibility line never gates.
+ledger_prd=$(cfg docs.prd)
+if [ -n "$ledger_prd" ] && [ "$ledger_prd" != "[]" ] && [ "$ledger_prd" != "null" ]; then
+  ledger_rel=$(cfg docs.ledger)
+  [ -n "$ledger_rel" ] || ledger_rel="docs/PROGRESS.md"
+  case "$ledger_rel" in
+    *'{{'*) : ;; # a variable the board cannot resolve — the surface stays silent
+    *)
+      ledger_abs=$(dl_resolve "$ledger_rel")
+      if [ ! -e "$ledger_abs" ]; then
+        echo "ledger: $ledger_rel — not seeded yet"
+      elif [ ! -r "$ledger_abs" ]; then
+        echo "ledger: $ledger_rel — unreadable"
+      elif ledger_tsv=$(dl_ledger_parse "$ledger_abs" 2>/dev/null); then
+        echo "ledger: $ledger_rel — gaps: $(printf '%s\n' "$ledger_tsv" | awk -F'\t' '$1 == "row" && $2 == "gap"' | wc -l)"
+        printf '%s\n' "$ledger_tsv" | awk -F'\t' '
+          $1 == "section" { ns++; title[ns] = $3; next }
+          $1 == "row" { if (ns > 0) { total[ns]++; if ($2 == "merged") merged[ns]++ }; next }
+          END {
+            for (i = 1; i <= ns; i++) {
+              if (total[i] == 0) continue
+              if (total[i] == merged[i]) printf "  %s: done\n", title[i]
+              else printf "  %s: %d/%d merged\n", title[i], merged[i], total[i]
+            }
+          }'
+      else
+        ledger_err=$(dl_ledger_parse "$ledger_abs" 2>&1 >/dev/null | head -1)
+        echo "ledger: $ledger_rel — unparseable at ${ledger_err#multipi: ledger: }"
+      fi
+      ;;
+  esac
 fi
 
 # --- blocked ages: worktree mtime of the ticket's dispatch entry (last activity),

@@ -17,18 +17,31 @@
 # not advancing escalates `WAKE-DEAD session=<pid>` + the kill-and-resume hint (once per
 # session per 3600 s; informational — the one-shot rc table is untouched).
 #
+# SEQ PROVENANCE (ticket #243): every daemon-composed wake message embeds the intent's
+# OWN seq — [seq=<seq>] right after the kind label — substituted by lv_write_intent at
+# the compose site, so the message's seq, the <seq>-<kind>.json filename and the INBOX
+# ledger line carry the SAME value by construction. The collector cross-references the
+# embedded seq against wake-inbox/consumed/; a wake whose seq is absent or unmatchable
+# is UNPROVENANCED — refuse it, ledger the refusal, never act on it. (Unprovenanced
+# "REPORT LANDED" wakes were observed arriving from outside every recorded delivery
+# path — pid alive, child mid-round; the seq is what makes such an injection
+# self-identifying.) The interrupt surface's operator text is not a daemon template and
+# carries no embedded seq — the operator's own action is its provenance.
+#
 # ONE-SHOT CHECK (the testable core) reads the sidecar and, against the pinned thresholds:
 #   • a tool in flight longer than MULTIPI_WATCH_TOOL_MS (default 720000 = 12 min — BEFORE the
-#     45-min bound) → wake:  WAKE (multipi-watch): <tool> has been in flight <N>min. …
+#     45-min bound) → wake:  WAKE [seq=<seq>] (multipi-watch): <tool> has been in flight <N>min. …
 #   • a heartbeat older than 5 × the stale bound (MULTIPI_STATUS_STALE_MS, default 120000,
 #     so the default wedge threshold is 10 min) → the stronger wake:
-#     WEDGE SUSPECTED (multipi-watch): no orchestrator heartbeat for <N>min. …
+#     WEDGE SUSPECTED [seq=<seq>] (multipi-watch): no orchestrator heartbeat for <N>min. …
 #   When BOTH fire, the WEDGE (the stronger wake) is chosen.
 #   • A zero-progress stall (ticket #157): K consecutive ticks (MULTIPI_WATCH_STALL_TICKS,
 #     default 6; 0 = disabled; malformed ⇒ the silent default, the runtime-threshold
 #     posture) where the session is spinning yet NOTHING LOOP-SIDE moved: (a) no loop-state
 #     artifact changed — the newest mtime of dispatch.json, the gate-train records
-#     (gate-last.txt, train-green.txt) and reports/ (the dir and its files) is unchanged,
+#     (gate-last.txt, train-green.txt), reports/ (the dir and its files) and the gate leg
+#     logs (logs/train-*.log — a synchronous gate run writes them leg by leg, ticket #249)
+#     is unchanged,
 #     and at least one artifact EXISTS (a loop with no state artifacts has nothing to
 #     measure — the pre-dispatch phase is the stop gate's business, not a stall), (b) every
 #     in-flight child is within its expected bound (MULTIPI_BOARD_CHILD_BOUND_MIN, the
@@ -44,7 +57,7 @@
 #     child, a stale heartbeat all reset it); K consecutive hits make the wake due. Same
 #     tick, same wake channel, one-shot rc table untouched; the WEDGE and the long-tool
 #     WAKE outrank it, it outranks the report wake. The wake line:
-#     ZERO-PROGRESS STALL (multipi-watch): no loop state progress for <N> ticks — last
+#     ZERO-PROGRESS STALL [seq=<seq>] (multipi-watch): no loop state progress for <N> ticks — last
 #     artifact move <age>, <k> children in flight. …  Accumulating ticks ledger
 #     `STALL n=<n>`; the delivered wake ledgers as a WAKE line (`WAKE stall ticks=<n>
 #     kids=<k>`) so the shared 3600 s wall axis sees it in BOTH directions (a recent
@@ -59,9 +72,10 @@
 #   • Blocked-ticket nudge (ticket #104): an open ticket labelled dl/blocked whose blocked
 #     age is older than MULTIPI_WATCH_BLOCKED_MS (default 14400000 = 4h) → an informational
 #     line in the watch log AND (where a live session exists to target) a wake:
-#     BLOCKED (multipi-watch): #<n> has awaited a human decision for <age> — "<question>".
-#     Resume or drop it.   (When every "Depends on #k" on the ticket is verifiably CLOSED,
-#     "Its dependencies are all closed — now resumable." is inserted before the last
+#     BLOCKED [seq=<seq>] (multipi-watch): #<n> has awaited a human decision for <age> — "<question>".
+#     Resume or drop it.   (When every "Depends on #k" on the ticket is verifiably MERGED
+#     — CLOSED AND carrying dl/merged, the merge bookkeeping's fact, ticket #186 —
+#     "Its dependencies are all merged — now resumable." is inserted before the last
 #     sentence.) Blocked age = the created_at of the newest dl/blocked label event on the
 #     issue's timeline (gh api --paginate --slurp — the newest event can sit past the
 #     first page of a chatty ticket; slurped into one array, the max() survives);
@@ -83,8 +97,12 @@
 #   • Report-landing wake (ticket #133, fire-and-poll dispatch): a child entry that turned
 #     terminal (done/crashed/no-status/interrupted) in <state>/dispatch.json whose generation is NOT in
 #     the ack ledger (<state>/reconcile-seen.json) → one wake intent PER uncollected report:
-#     REPORT LANDED (multipi-watch): #<key> <role> -> <status> — run devloop_status to collect it (act in this turn).
+#     REPORT LANDED [seq=<seq>] (multipi-watch): #<key> <role> -> <status> (landed <age> ago) — run devloop_status to collect it (act in this turn).
 #     (non-numeric keys — review-/analyst-/verifier- — name plainly, the late-report surface's rule).
+#     The landed-age token names the generation's age at compose time (ticket #252). A
+#     wall-axis-deferred wake can land after the orchestrator already collected the report
+#     by direct read. The age lets that receiver name the echo from the text alone. A report
+#     collected outside devloop_status books its generation with `scripts/multipi-ack.sh <key>`.
 #     Priority: the WEDGE and the tool WAKE outrank it (a report stays due — unacked — until
 #     collected, so losing the race only delays it a tick). Dedupe is a SEPARATE axis:
 #     per report (per key+generation, ledgered by `REPORT n=<key> t=<t>` lines in the watch
@@ -299,7 +317,7 @@ bl_check() {
   gh auth status >/dev/null 2>&1 || return 0
   local rows
   rows=$(gh issue list --state open --label dl/blocked --json number,title,labels,body,updatedAt --limit 500 2>/dev/null) || return 0
-  local ncount i num labs body upd tl iso approx t age last cview cc ctext q st deps ndeps d resumed=0 msg
+  local ncount i num labs body upd tl iso approx t age last cview cc ctext q st deps ndeps d dview dlabs resumed=0 msg
   ncount=$(( $(printf '%s\n' "$rows" | grep -oE '"number"[[:space:]]*:' | wc -l) ))
   i=0
   while [ "$i" -lt "$ncount" ]; do
@@ -335,7 +353,8 @@ bl_check() {
       i=$((i + 1)); continue
     fi
     # The question (comments newest to oldest, then the body — the board's same rule) and the
-    # resumable claim (every Depends-on verifiably CLOSED; unverifiable ⇒ never claimed).
+    # resumable claim (every Depends-on verifiably MERGED — CLOSED + dl/merged, #186;
+    # unverifiable ⇒ never claimed).
     cview=$(gh issue view "$num" --json comments 2>/dev/null || true)
     cc=$(( $(printf '%s\n' "$cview" | grep -oE '"body"[[:space:]]*:' | wc -l) ))
     ctext=""
@@ -353,13 +372,26 @@ bl_check() {
       if [ "$ndeps" -le 10 ]; then
         resumed=1
         for d in $deps; do
-          st=$(gh issue view "$d" --json state 2>/dev/null | json_get state)
+          # (#186) done = MERGED: the dependency must be CLOSED and carry dl/merged.
+          # Closed alone is the hand-closed shape and never earns the claim — the
+          # unverifiable-⇒-never-claim posture of #104, unchanged.
+          dview=$(gh issue view "$d" --json state,labels 2>/dev/null) || true
+          st=$(json_get state <<<"$dview")
           [ "$st" = CLOSED ] || { resumed=0; break; }
+          # The join (tr) matches the sibling extraction above: a multi-line dlabs would
+          # never match the spaced case pattern — and a merged dep carrying its area label
+          # too is the loop's NORMAL shape (review round 1, #186).
+          dlabs=$(grep -oE '"name"[[:space:]]*:[[:space:]]*"[^"]*"' <<<"$dview" \
+            | sed -E 's/^"name"[[:space:]]*:[[:space:]]*"//; s/"$//' | tr '\n' ' ')
+          case " $dlabs " in
+            *" dl/merged "*) : ;;
+            *) resumed=0; break ;;
+          esac
         done
       fi
     fi
-    msg="BLOCKED (multipi-watch): #$num has awaited a human decision for $(lv_human_dur "$age") — \"$q\"."
-    [ "$resumed" = 1 ] && msg="$msg Its dependencies are all closed — now resumable."
+    msg="BLOCKED [seq=__SEQ__] (multipi-watch): #$num has awaited a human decision for $(lv_human_dur "$age") — \"$q\"."
+    [ "$resumed" = 1 ] && msg="$msg Its dependencies are all merged — now resumable."
     msg="$msg Resume or drop it."
     resolve_target "$pid"
     # The nudge QUEUES an intent (ticket #163): delivered by whichever live session's
@@ -494,11 +526,11 @@ core_check() {
   # the race only delays it a tick).
   kind=WAKE
   min_n=$((tool_age / 60000))
-  msg="WAKE (multipi-watch): ${toolname} has been in flight ${min_n}min. If it is wedged, say so and abort/retry; otherwise continue."
+  msg="WAKE [seq=__SEQ__] (multipi-watch): ${toolname} has been in flight ${min_n}min. If it is wedged, say so and abort/retry; otherwise continue."
   if [ "$wedge_cond" = 1 ]; then
     kind=WEDGE
     min_n=$((wedge_age / 60000))
-    msg="WEDGE SUSPECTED (multipi-watch): no orchestrator heartbeat for ${min_n}min. Check scripts/multipi-status.sh; if dead, kill ${pid} and resume in a fresh session (step 0)."
+    msg="WEDGE SUSPECTED [seq=__SEQ__] (multipi-watch): no orchestrator heartbeat for ${min_n}min. Check scripts/multipi-status.sh; if dead, kill ${pid} and resume in a fresh session (step 0)."
   elif [ "$tool_cond" = 0 ] && [ "$stall_due" = 1 ]; then
     local rc
     stall_check "$now" "$pid" "$streak" "$kids" "$art_ms" || rc=$?
@@ -561,7 +593,10 @@ core_check() {
 # UNCOLLECTED when its generation is absent from the ack ledger (reconcile-seen.json) —
 # the same rule as the status surface's unseenTerminals. Missing or corrupt state reads
 # as NO REPORTS (soft read, the state surface's "history is lossy" stance — never a
-# spurious wake, never a crash). jq first, python3 second (the common.sh rule).
+# spurious wake, never a crash). The ledger stance is the same on BOTH readers. A missing
+# ledger books nothing — every terminal is due. A ledger present but unreadable or
+# unparseable reads as NO REPORTS, never every terminal at once (the #252 parity fold).
+# jq first, python3 second (the common.sh rule).
 report_scan() {
   local st="$DL_STATE/dispatch.json" sn="$DL_STATE/reconcile-seen.json"
   [ -f "$st" ] || return 0
@@ -573,60 +608,108 @@ report_scan() {
           | select((.value | type) == "object"
                    and ((.value.status? | type) == "string")
                    and .value.status != "running")
-          | ((.value.endedAt? // .value.startedAt? // 0) | if type == "number" then . else 0 end) as $t
+          | ((.value.endedAt? // .value.startedAt? // 0) | if type == "number" then floor else 0 end) as $t
           | select((($sn[.key]) // -1) != $t)
           | [.key, (.value.role? // "?"), .value.status, ($t | tostring)] | @tsv
         ]
       | .[]' 2>/dev/null || true
   else
     python3 -I - "$st" "$sn" <<'PY' 2>/dev/null || true
-import json, sys
-def load(p):
+import json, math, sys
+def load_state(p):
+    # Missing or corrupt state reads as {} — no entries, no reports (soft read).
     try:
         with open(p) as f:
             d = json.load(f)
         return d if isinstance(d, dict) else {}
     except Exception:
         return {}
-st, sn = load(sys.argv[1]), load(sys.argv[2])
+def load_ledger(p):
+    # The ledger stance mirrors the jq reader. A MISSING ledger reads as {}: every
+    # terminal is due. A ledger present but unreadable or unparseable yields None:
+    # the scan reports NOTHING (the jq path fails silent on the same input) — never
+    # every terminal at once.
+    try:
+        with open(p) as f:
+            d = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except Exception:
+        return None
+    return d if isinstance(d, dict) else {}
+st = load_state(sys.argv[1])
+sn = load_ledger(sys.argv[2])
+if sn is None:
+    sys.exit(0)
 for k, v in st.items():
     if not isinstance(v, dict):
         continue
     status = v.get("status")
     if not isinstance(status, str) or status == "running":
         continue
-    t = v.get("endedAt", v.get("startedAt", 0))
+    t = v.get("endedAt")
+    # Present-but-null falls back like jq's // chain: only a MISSING or NULL endedAt
+    # defers to startedAt (the legacy terminalTime rule). A .get default would miss the
+    # null key and score 0 — an echo no ack could ever suppress (ticket #252 r2).
+    if t is None:
+        t = v.get("startedAt", 0)
     if isinstance(t, bool) or not isinstance(t, (int, float)):
         t = 0
+    else:
+        t = math.floor(t)  # the integer-ms generation contract — the jq reader floors
     if sn.get(k, -1) == t:
         continue
-    print("\t".join([str(k), str(v.get("role", "?")), status, str(int(t))]))
+    print("\t".join([str(k), str(v.get("role", "?")), status, str(t)]))
 PY
   fi
   return 0
 }
 
 # watch_artifact_ms: the newest mtime (ms) of the zero-progress artifact set (0 when none
-# exist): dispatch.json, the gate-train records (gate-last.txt, train-green.txt) and
-# reports/ (the directory AND every file it holds — in-place edits move the file mtime,
-# additions/removals move the dir's). The deliberately loop-side proxy (ticket #157):
-# daemon-observable without session internals.
+# exist): dispatch.json, the gate-train records (gate-last.txt, train-green.txt), the
+# per-train ledger <state>/trains/ (ticket #251: a multi-branch merge rewrites its ledger
+# entry per merged branch, so each merged branch resets the streak — pre-fix the set did
+# not follow the ledger and false-fired against a healthy merge), reports/ (the directory
+# AND every file it holds — in-place edits move the file mtime, additions/removals move
+# the dir's) and the gate leg logs logs/train-*.log (ticket #249: a synchronous gate run
+# writes them leg by leg, so any in-progress gate keeps resetting the streak — pre-fix the
+# triad could not see them and false-fired against every train).
+# The deliberately loop-side proxy (ticket #157): daemon-observable without session
+# internals. The logs dir resolves through dl_logs_dir — the SAME resolution gate-train.sh
+# writes through (it honours a configured logs_dir); a dir that does not resolve or exist
+# contributes nothing (the daemon never dies on it).
 watch_artifact_ms() {
-  local d best=0 f m
+  local d t dir logs best=0 f m
   # The SESSION's reports folder (spec 2026-12-10-state-dir-variables §4.1); a folder that
   # does not resolve reads as the default (the daemon never dies on it).
   d=$(dl_reports_dir 2>/dev/null) || d="$DL_STATE/reports"
-  for f in "$DL_STATE/dispatch.json" "$DL_STATE/gate-last.txt" "$DL_STATE/train-green.txt" "$d"; do
+  # The per-train ledger dir (ticket #251), resolved through the SAME helper gate-train.sh
+  # writes its entries through.
+  t=$(dl_trains_dir 2>/dev/null) || t="$DL_STATE/trains"
+  for f in "$DL_STATE/dispatch.json" "$DL_STATE/gate-last.txt" "$DL_STATE/train-green.txt" "$d" "$t"; do
     [ -e "$f" ] || continue
     m=$(stat -c %Y "$f" 2>/dev/null || true)
     case "$m" in '' | *[!0-9]*) : ;; *) [ $((m * 1000)) -gt "$best" ] && best=$((m * 1000)) ;; esac
   done
-  if [ -d "$d" ]; then
+  # Every file under reports/ and trains/: an in-place edit moves the file mtime;
+  # additions and removals move the dirs' own mtimes (covered in the loop above).
+  for dir in "$d" "$t"; do
+    [ -d "$dir" ] || continue
     while IFS= read -r f; do
       [ -n "$f" ] || continue
       m=$(stat -c %Y "$f" 2>/dev/null || true)
       case "$m" in '' | *[!0-9]*) : ;; *) [ $((m * 1000)) -gt "$best" ] && best=$((m * 1000)) ;; esac
-    done < <(find "$d" -maxdepth 1 -type f 2>/dev/null)
+    done < <(find "$dir" -maxdepth 1 -type f 2>/dev/null)
+  done
+  # The gate leg logs (ticket #249): ONLY the train-*.log pattern — an unrelated write
+  # under logs/ (a judge log, a stray) must never mask a real zero-progress spin.
+  logs=$(dl_logs_dir 2>/dev/null) || logs=""
+  if [ -n "$logs" ] && [ -d "$logs" ]; then
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      m=$(stat -c %Y "$f" 2>/dev/null || true)
+      case "$m" in '' | *[!0-9]*) : ;; *) [ $((m * 1000)) -gt "$best" ] && best=$((m * 1000)) ;; esac
+    done < <(find "$logs" -maxdepth 1 -type f -name 'train-*.log' 2>/dev/null)
   fi
   printf '%s' "$best"
 }
@@ -696,7 +779,7 @@ stall_write() {
 # the existing row, with the kill-and-resume fallback printed).
 report_check() {
   local now=$1 pid=$2 reports=$3
-  local rk rr rs rt rid last lw ok ntt msg newlines due_keys tab=$'\t'
+  local rk rr rs rt rid last lw ok ntt msg newlines due_keys rta landed tab=$'\t'
   # Wall axis: a safety wake within the last 3600 s suppresses report wakes for the tick.
   lw=$(lv_last_wake_ts "$log")
   if [ "$lw" -gt 0 ] && [ $((now - lw)) -lt "$WAKE_DEDUPE_WALL_MS" ]; then
@@ -735,7 +818,11 @@ report_check() {
   while IFS=$'\t' read -r rk rr rs rt; do
     [ -n "$rk" ] || continue
     case "$rk" in '' | *[!0-9]*) rid="$rk" ;; *) rid="#$rk" ;; esac
-    msg="REPORT LANDED (multipi-watch): ${rid} ${rr} -> ${rs} — run devloop_status to collect it (act in this turn)."
+    # The landed-age token (ticket #252): the generation's age at compose time. The scan
+    # pins t to an integer-ms generation on both readers, so the arithmetic is safe.
+    rta=$((now - rt)); [ "$rta" -lt 0 ] && rta=0
+    landed=" (landed $(lv_human_dur "$rta") ago)"
+    msg="REPORT LANDED [seq=__SEQ__] (multipi-watch): ${rid} ${rr} -> ${rs}${landed} — run devloop_status to collect it (act in this turn)."
     # One intent per report: the inbox holds them independently (multiple reports queue,
     # one intent each), so no append-ordering hazard exists on this channel.
     if lv_write_intent report "$msg" >/dev/null; then
@@ -777,7 +864,7 @@ stall_check() {
     art_age="never"
   fi
   case "$kids" in 1) kids_txt="1 child" ;; *) kids_txt="${kids} children" ;; esac
-  msg="ZERO-PROGRESS STALL (multipi-watch): no loop state progress for ${streak} ticks — last artifact move ${art_age}, ${kids_txt} in flight. If nothing is advancing, say so and break the stall (abort/retry or re-dispatch)."
+  msg="ZERO-PROGRESS STALL [seq=__SEQ__] (multipi-watch): no loop state progress for ${streak} ticks — last artifact move ${art_age}, ${kids_txt} in flight. If nothing is advancing, say so and break the stall (abort/retry or re-dispatch)."
   resolve_target "$pid"
   if [ -z "$LV_TARGET_PID" ]; then
     wlog "$now" "STALL-NO-TARGET ticks=$streak"

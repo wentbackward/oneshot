@@ -3,6 +3,10 @@
   "remote": "origin",
   "notes_dir": "~/.multipi/oneshot/notes/{{sandbox}}",
   "reports_dir": "~/.multipi/oneshot/reports/{{sandbox}}",
+  "docs": {
+    "prd": "STILLWATER.PRD.md",
+    "ledger": "models/{{sandbox}}/docs/PROGRESS.md"
+  },
   "fast_check": "",
   "checks": [
     "node scripts/build-hub.mjs --check",
@@ -23,6 +27,9 @@
   "merge": {
     "method": "squash",
     "delete_branch": true
+  },
+  "review": {
+    "max_followup_depth": 0
   },
   "vars": {
     "sandbox": {
@@ -50,17 +57,13 @@
         "follows-direction",
         "design-values",
         "one-look",
-        "hierarchy",
         "readable",
-        "responsive",
-        "finished"
+        "responsive"
       ],
       "needs_image": [
         "one-look",
-        "hierarchy",
         "readable",
-        "responsive",
-        "finished"
+        "responsive"
       ],
       "threshold": 0.7
     }

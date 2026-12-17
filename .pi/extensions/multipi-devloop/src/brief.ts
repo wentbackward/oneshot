@@ -1,5 +1,32 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { HeavyConfig } from "./config.ts";
+import type { HeavyConfig, ProseConfig } from "./config.ts";
+
+// ---- the plain-language style block (spec 2026-12-13 §5, ticket #207) ------
+
+/**
+ * Resolve the style block every brief carries: the text of `<root>/templates/style.md`
+ * plus a report-budget line when `prose.report_words` names the role. Undefined — and
+ * the dispatch proceeds without a block — when `prose` is false (the only off-switch)
+ * or the template is missing, unreadable or empty: the block is guidance, never a
+ * dispatch precondition. An empty template is no block: there is nothing to state.
+ */
+export function resolveStyleBlock(root: string, prose: ProseConfig | false, role: string): string | undefined {
+	if (prose === false) return undefined;
+	let text: string;
+	try {
+		text = readFileSync(path.join(root, "templates", "style.md"), "utf8");
+	} catch {
+		return undefined;
+	}
+	const body = text.replace(/\r\n/g, "\n").replace(/\s+$/, "");
+	if (body.trim() === "") return undefined;
+	const words = prose.reportWords[role];
+	const budget = typeof words === "number"
+		? `\n\nYour report has a budget of ${words} words. Code blocks do not count.`
+		: "";
+	return body + budget;
+}
 
 /** Lowercase [a-z0-9] runs, up to 3, joined with '-', capped at 24 chars. Deterministic. */
 export function branchSlug(title: string): string {
@@ -46,6 +73,12 @@ export interface ImplementerBriefInput {
 	outstandingReview?: OutstandingReview;
 	/** Repo path of the design direction file, when it exists on the base (spec 2026-12-09 §4.4). */
 	designDirection?: string;
+	/** The resolved ledger path (repo-relative) when `docs.prd` is set AND the ledger exists
+	 * on the base (ticket #193): the brief then carries the tick-before-final-commit rule.
+	 * Omitted when the feature is dormant or the base has no ledger (the phase-0 state). */
+	ledger?: string;
+	/** The resolved plain-language style block (plain-language spec §5, #207); omitted when the block is off or the template is absent. */
+	style?: string;
 }
 
 /** The review-mission state of a stored review report (#172): an outstanding non-APPROVE
@@ -114,8 +147,21 @@ round, and verify-only reports are disallowed as fix-round outcomes. Cite each f
 address (finding + its commit) in a "## Findings addressed" section of your final report.
 `
 		: "";
+	// The ledger tick instruction (#193): the ledger on the base makes the implementer a
+	// writer of one row — tick it before the final commit, rc 1 is a normal outcome.
+	const ledgerBlock = i.ledger
+		? `
+## Spec ledger — tick your rows before the final commit
+The spec ledger lives at \`${i.ledger}\` (it exists on the base). Before your final commit run
+\`scripts/ledger.sh tick ${i.ticket}\` in this worktree: it flips \`[ ]\` to \`[x]\` on the
+ledger rows carrying \` — #${i.ticket}\` — and nothing else in the ledger changes. Commit the
+changed ledger row together with your work. rc 1 ("nothing to tick") is a NORMAL outcome for
+a ticket with no ledger row — report it and continue.
+`
+		: "";
+	const styleBlock = i.style ? `${i.style}\n\n` : "";
 	return `Implement ticket #${i.ticket}: ${i.title}
-${review}${reviewMission}
+${review}${reviewMission}${ledgerBlock}
 ## Grounds you were given (from the orchestrator — authoritative)
 - Worktree: ${i.worktree}   (branch ${i.branch}, based on ${base})
 - Notes file (outside git, do NOT commit): ${i.notes}
@@ -147,8 +193,11 @@ ${resume}
    and confirm they FAIL for the right reason. Commit: "test: what (Refs #${i.ticket})".
 4. Implement the smallest change that meets the criteria. Commit at every green step: small Conventional
    Commits (feat/fix/refactor/chore/docs), each ending "Refs #${i.ticket}".
-5. Where the spec is silent: choose the simplest option that fits, append one entry to docs/DECISIONS.md
-   (date, decision, reason, alternatives), continue. Stop and report only for the project's stop conditions.
+5. Where the spec is silent: choose the simplest option that fits. Append one entry to
+   docs/DECISIONS.md through \`scripts/decision.sh add --ticket <n> "<text>"\` (date, decision,
+   reason, alternatives), and continue. Never use the edit or write tool on docs/DECISIONS.md;
+   amend by appending an entry that starts \`Supersedes <date> #<n>:\`. Stop and report only for
+   the project's stop conditions.
 6. Self-review \`git diff ${base}...HEAD\` against the acceptance criteria and AGENTS.md: every criterion
    tested, no dead or commented-out code, no debug output, no secrets.
 7. Run ONLY the tests for what you touched plus the fast check ("${i.fastCheck}"). Both green.
@@ -158,7 +207,7 @@ ${resume}
 8. Push the branch: \`git push -u ${i.remote} ${i.branch}\`.
 9. Write the notes file at: ${i.notes} (format above).
 
-## Final report (short, then the status line)
+${styleBlock}## Final report (short, then the status line)
 Branch and head commit; tests added (which criterion each covers); commands run with results; decisions
 recorded; anything left open. End the report with EXACTLY one of:
 STATUS: DONE
@@ -176,6 +225,8 @@ export interface ReviewerBriefInput {
 	fastCheck: string;
 	/** Set when the diff touches money, orders, auth, secrets, deletion, migrations — enables the deeper checklist. */
 	safetyNote?: string;
+	/** The resolved plain-language style block (plain-language spec §5, #207); omitted when the block is off or the template is absent. */
+	style?: string;
 }
 
 export function assembleReviewerBrief(i: ReviewerBriefInput): string {
@@ -193,6 +244,7 @@ export function assembleReviewerBrief(i: ReviewerBriefInput): string {
 Any gap here is a MUST FIX.
 `
 		: "";
+	const styleBlock = i.style ? `${i.style}\n\n` : "";
 	return `Strictly review branch ${i.branch} (ticket #${i.ticket}) checked out at ${i.worktree}, against ${i.remote}/${i.baseBranch}.
 Your review is INDEPENDENT of the implementer's self-review: assume nothing it says; check the diff.
 
@@ -214,7 +266,7 @@ Your review is INDEPENDENT of the implementer's self-review: assume nothing it s
 5. Run the targeted tests of the changed modules and the fast check ("${i.fastCheck}"); report results.
    Do NOT run the full suite or e2e — the batch gate does that once for the whole train.
 ${safety}
-## Output
+${styleBlock}## Output
 Exactly two lists:
 - MUST FIX (blocks merge): file:line, problem, evidence (reproducing test output when you have one), fix.
 - SHOULD FIX (does not block): file:line, suggestion.
@@ -227,15 +279,18 @@ VERDICT: CHANGES REQUIRED
 export interface VerifierBriefInput {
 	task: string;
 	worktree: string;
+	/** The resolved plain-language style block (plain-language spec §5, #207); omitted when the block is off or the template is absent. */
+	style?: string;
 }
 
 export function assembleVerifierBrief(i: VerifierBriefInput): string {
+	const styleBlock = i.style ? `${i.style}\n\n` : "";
 	return `You are a read-only auditor. Work at ${i.worktree}.
 
 ## Assignment
 ${i.task}
 
-## Rules
+${styleBlock}## Rules
 - READ-ONLY: never modify tracked or untracked files, never push, never change any system state.
 - Spot-check real outputs against the ticket's expectation: data integrity, invariants, log plausibility,
   counts and ranges.
@@ -257,9 +312,12 @@ export interface ScenarioWriterBriefInput {
 	storeDir: string;
 	/** Repo root the child runs at; cited spec paths resolve against it. */
 	repoRoot: string;
+	/** The resolved plain-language style block (plain-language spec §5, #207); omitted when the block is off or the template is absent. */
+	style?: string;
 }
 
 export function assembleScenarioWriterBrief(i: ScenarioWriterBriefInput): string {
+	const styleBlock = i.style ? `${i.style}\n\n` : "";
 	return `Work at ${i.repoRoot}. You are writing the HOLDOUT SCENARIOS for ticket #${i.ticket} — the
 end-to-end user scenarios it will later be judged against, before any implementation exists.
 
@@ -287,7 +345,7 @@ ${i.body}
   sections (User and goal / Preconditions and fixtures / Steps / Satisfied when in the USER's
   terms — observable behaviour, not internals). Created scenarios are new; modified ones changed.
 
-## Report
+${styleBlock}## Report
 End your report with the scenario list — TITLES ONLY, one line per scenario; this list lands on
 the issue and is what the human reviews in dark mode (the bodies stay in the store, never in the
 report or the issue):
@@ -359,8 +417,19 @@ export interface AnalystBriefInput {
 	repoSlug?: string;
 	/** `plan.design_direction` (a repo path): the plan must decide the look (spec 2026-12-09 §4.4). */
 	designDirection?: string;
+	/** The ledger slice (spec-ledger §4, ticket #191): the resolved `docs.ledger` path, the
+	 * DETECTED slice mode ("first" — no ledger on the base: the plan carries a `## Ledger`
+	 * section; "next" — the ledger is on the base: the plan takes the next gap rows and
+	 * carries no section), and `heavy.slots` (the slice cap is 2 × slots). ABSENT — no
+	 * ledger sentence, no slice rule, no format block: a focus dispatch (unchanged, spec §4),
+	 * `docs.prd` unset, or docs paths that do not resolve — the call site omits the whole
+	 * ledger material then; the plan lint and the gate's ledger check own the fail-and-name
+	 * surfaces (spec §1), and the brief never leaks a placeholder. */
+	ledger?: { path: string; mode: "first" | "next"; slots: number };
 	/** A later round of the plan loop: what the previous plan owes (spec §4.3). */
 	round?: PlanRoundMission;
+	/** The resolved plain-language style block (plain-language spec §5, #207); omitted when the block is off or the template is absent. */
+	style?: string;
 }
 
 /** The mission of a re-dispatched analyst: fix the previous plan, keep what was accepted. */
@@ -375,15 +444,34 @@ export interface PlanRoundMission {
 }
 
 export function assembleAnalystBrief(i: AnalystBriefInput): string {
+	const styleBlock = i.style ? `${i.style}\n\n` : "";
 	const assignment = i.spec
 		? `Turn the spec at \`${i.spec}\` (relative to ${i.repoRoot}) into a complete implementation ticket plan.`
 		: `Turn the following operator feedback into 1–3 implementation tickets (1 for a bug report, up to 3 if the feedback implies distinct work):\n\n"""\n${i.focus}\n"""`;
-	const coverage = i.spec
+	const coverage = i.spec && !i.ledger
 		? `
 ## Coverage
 - <EVERY \`##\` and \`###\` heading of the spec: the heading text without the \`#\` marks> → <ticket title>[, <ticket title>…]
 - <a heading no ticket covers> → out of scope: <reason>
 (one line per heading; every ticket must appear in at least one line)
+`
+		: "";
+	// The ledger material (spec-ledger §4, ticket #191): the slice rule of the DETECTED mode
+	// ONLY — the other rule's text never appears — plus the `Ledger:` grammar every non-focus
+	// brief carries. Rendered in place of the coverage block: the coverage rule moved to the
+	// ledger when docs.prd is set.
+	const ledgerBlock = i.ledger
+		? `
+## The ledger — this slice's rules
+The spec ledger lives at \`${i.ledger.path}\`. One line per requirement; the state is on the line.
+${i.ledger.mode === "first"
+				? `This is the FIRST slice — the base has no ledger yet. The plan carries a \`## Ledger\` section: the FULL gap. One entry per PRD heading, in PRD order, carrying the PRD's own heading text (the \`##\`/\`###\` marker as in the PRD; markers and backticks are tolerated). Each entry carries its requirement rows as \`- [ ] <requirement>\` lines. An excluded heading instead appears as \`<heading> → out of scope: <reason>\` and carries no rows. The tickets cover only the FIRST slice: at most ${2 * i.ledger.slots} tickets (the slice cap: 2 × heavy.slots), the ones with no unmet dependency first.`
+				: `This is a LATER slice — the ledger is already on the base. Take the NEXT gap rows (\`- [ ]\` without a ticket number). The plan carries NO \`## Ledger\` section — the seed already wrote it. At most ${2 * i.ledger.slots} tickets (the slice cap: 2 × heavy.slots).`}
+Every ticket names the rows it covers with \`Ledger:\` lines: one \`Ledger:\` line per named row;
+the value is the row's requirement text VERBATIM — the exact string after the \`- [ ] \` checkbox
+prefix, trimmed; no checkbox in the value and no \` — #<n>\` suffix; several rows are several
+repeated \`Ledger:\` lines; \`Ledger: none\` is the single exception form, for a ticket with no PRD
+requirement. Every named row must be a gap row ${i.ledger.mode === "first" ? "of the plan's own `## Ledger` section" : "of the base ledger"}.
 `
 		: "";
 	const design = i.designDirection
@@ -434,22 +522,26 @@ at the end of your report. Exact format, tickets in dependency order:
 Why: <one or two sentences, anchored in the spec/feedback>
 Acceptance criteria:
 - [ ] <falsifiable: a test or a command proves it>
-Depends on: <earlier ticket title in this plan, or "none">
+Depends on: <earlier ticket title in this plan, an open ticket #<n>, or "none">
 Size: S|M   (S = one focused implementer pass)
 Visual: yes|no   (yes = the ticket changes what a user sees)
-${i.stamp ? `${i.stamp}\n` : ""}
+${i.ledger ? `Ledger: <the requirement text of one ledger row this ticket covers — one line per row; "none" when the ticket has no PRD requirement>\n` : ""}${i.stamp ? `${i.stamp}\n` : ""}
 After the tickets:
 
 ## Out of scope
 - <spec/feedback item deliberately not ticketed, and why>
-${coverage}${design}
+${coverage}${ledgerBlock}${design}
 A machine lints this plan before anyone reads it: a ticket with no criterion, no Size or no
 Visual line, a duplicate title, a title that holds \`,\` or \`;\` (they separate titles in
-\`Depends on\` and Coverage), a \`Depends on\` that names no EARLIER ticket title (verbatim),
-a missing section${i.spec ? ", a spec heading the coverage omits, a ticket no coverage line names" : ""} — each
+\`${i.ledger ? "Depends on" : "Depends on and Coverage"}\`), a \`Depends on\` that names no EARLIER ticket title (verbatim)
+nor an open ticket \`#<n>\`, a missing section${i.ledger
+	? i.ledger.mode === "first"
+		? ", a PRD heading the \`## Ledger\` section omits, a \`Ledger:\` line that names no gap row of the plan's \`## Ledger\` section"
+		: ", a \`Ledger:\` line that names no gap row of the base ledger"
+	: i.spec ? ", a spec heading the coverage omits, a ticket no coverage line names" : ""} — each
 sends the plan back to you. Then a reviewer scores every ticket alone, then the whole plan.
 ${i.stamp ? `\nEVERY ticket ends with this exact line, unchanged (the loop reads it; the lint fails a ticket without it):\n${i.stamp}\n` : ""}
-Rules:
+${styleBlock}Rules:
 - Falsifiable acceptance criteria only — "improve"/"clean up"/"robust" are not criteria.
 - Vertical slices, not horizontal layers.
 - Minimal-complete set for the Definition of Done: typical 4–12 tickets for a spec, 1–3 for
@@ -507,6 +599,8 @@ export interface RoleBriefInput {
 	textMode?: boolean;
 	/** Repo path of the design direction file, when it exists on the base (spec §4.4). */
 	designDirection?: string;
+	/** The resolved plain-language style block (plain-language spec §5, #207); omitted when the block is off or the template is absent. */
+	style?: string;
 }
 
 /** The design-direction rule every brief states once the file exists on the base (spec §4.4). */
@@ -549,6 +643,7 @@ export function assembleRoleBrief(i: RoleBriefInput): string {
 			"",
 		);
 	}
+	if (i.style) out.push(i.style, "");
 	out.push("## Report", contractText(i.contract, rubric), "");
 	return out.join("\n");
 }

@@ -31,8 +31,13 @@ export interface StopGateInputs {
 	currentBlocks: number;
 	/** Open issues (closed ones excluded by the caller). */
 	issues: IssueInfo[];
-	/** Numbers of closed issues (dependency satisfaction). */
+	/** Numbers of closed issues — the HOLD-EXPIRY axis only (#164: a hold expires when its
+	 * blocker is closed). Dependency satisfaction does NOT read this list: done = merged. */
 	closed: number[];
+	/** Subset of `closed` carrying `dl/merged` — the merged-dependency rule (ticket #186,
+	 * spec §6): a dependency counts as done only when MERGED (closed + `dl/merged`), or its
+	 * implementer is in flight (the stacking allowance, unchanged). */
+	merged: number[];
 	/** Numbers of issues with a child running (also satisfy dependencies, for loop drive). */
 	inFlight: number[];
 	/** Children currently running. */
@@ -70,6 +75,13 @@ export interface StopGateInputs {
 	 * is withheld; `next` (when set) is the next plan step the orchestrator owes. `next` is
 	 * absent while a plan child runs, and when the round budget is spent (stop and ask). */
 	planWork?: PlanWork;
+	/** The next-slice drive (spec-ledger §4, ticket #191): present when `docs.prd` is set
+	 * and the base ledger parses. `spec` is the first `docs.prd` entry (the analyst dispatch
+	 * the clause instructs); `gapRows` is the ledger's un-ticketed row count. The clause
+	 * fires when the ledger holds gap rows, the startable tickets are FEWER than the free
+	 * implementer slots, and the plan loop owes nothing (`planWork` absent): the analyst
+	 * plans the next slice while the queue runs low. */
+	nextSlice?: { spec: string; gapRows: number };
 }
 
 /** A drafted ticket plan, as the stop gate sees it. */
@@ -97,8 +109,9 @@ export interface DriveClasses {
 	pending: number[];
 	/** dl/approved not yet dl/gated, every dependency gate-ready — owned by the gate clause. */
 	approved: number[];
-	/** dl/approved, but a dependency is open and not itself gate-ready (ticket #184): the
-	 * branch is built on work that is not approved, so no clause drives it. */
+	/** dl/approved, but a dependency is open (or closed without `dl/merged`) and not itself
+	 * gate-ready (ticket #184): the branch is built on work that is not approved, so no
+	 * clause drives it. */
 	waiting: number[];
 	/** dl/gated — owned by the merge clause. */
 	gated: number[];
@@ -163,20 +176,26 @@ export type StopGateDecision =
  *                                               anomaly must not re-dispatch the implementer)
  *   otherwise (no entry, or terminal entry)   → dispatch clause (re-dispatch/resume),
  *                                               deps + scenario coverage gating stays HERE ONLY
+ *
+ * The merged-dependency rule (ticket #186): a dependency counts as done only when its ticket
+ * is MERGED (`merged`: closed AND carrying `dl/merged`) or its implementer is in flight
+ * (`inFlight`, the stacking allowance) — a ticket closed by hand without the label holds its
+ * dependents exactly like an open one. The gate chain (#184) reads the same set: `ready`
+ * starts from `merged` (plus the gated/approved chain), never from the raw closed list.
  */
 export function classifyDrive(
 	issues: IssueInfo[],
-	closed: number[],
+	merged: number[],
 	inFlight: number[],
 	store: StoreCoverage = { on: false, covered: [] },
 ): DriveClasses {
-	const done = new Set([...closed, ...inFlight]);
+	const done = new Set([...merged, ...inFlight]);
 	const covered = new Set(store.covered);
 	const cls: DriveClasses = { dispatchable: [], pending: [], approved: [], gated: [], waiting: [] };
-	// Gate-ready (ticket #184): closed, or gated, or approved with every dependency
-	// gate-ready (a chain is followed to its end). An approved ticket on a dependency that
-	// is not gate-ready cannot go to the gate: its branch holds work that is not approved.
-	const ready = new Set(closed);
+	// Gate-ready (ticket #184, merged-only per #186): merged, or gated, or approved with every
+	// dependency gate-ready (a chain is followed to its end). An approved ticket on a dependency
+	// that is not gate-ready cannot go to the gate: its branch holds work that is not approved.
+	const ready = new Set(merged);
 	const live = issues.filter((i) => !i.blocked);
 	for (const i of live) if ((i.labels ?? []).includes("dl/gated")) ready.add(i.number);
 	for (let grew = true; grew; ) {
@@ -212,11 +231,11 @@ export function classifyDrive(
 /** Backwards-compatible count of the dispatch class (spec §4 wording; the gate uses classifyDrive). */
 export function countStartable(
 	issues: IssueInfo[],
-	closed: number[],
+	merged: number[],
 	inFlight: number[] = [],
 	store: StoreCoverage = { on: false, covered: [] },
 ): number {
-	return classifyDrive(issues, closed, inFlight, store).dispatchable.length;
+	return classifyDrive(issues, merged, inFlight, store).dispatchable.length;
 }
 
 /**
@@ -365,7 +384,8 @@ function driveFooter(now: number | undefined): string {
  * Pure evaluation of the stop gate.
  * Priority: (1) red fast check, (2) dirty tree, (3) phased loop drive (ticket #147):
  * plan / dispatchable / delivered-awaiting-review / stage / approved-awaiting-gate /
- * gated-awaiting-merge. (1) and (2) are bounded by maxBlocks (bump the counter); the drive
+ * gated-awaiting-merge / next-slice (ticket #191). (1) and (2) are bounded by maxBlocks
+ * (bump the counter); the drive
  * never bumps the bounded counter. Each drive clause has its OWN repeat count (ticket #184):
  * the same instruction is given at most K times, then the clause is quiet until its tickets
  * change. When every clause that could nudge is quiet, the gate passes with an audit line.
@@ -396,7 +416,7 @@ export function evaluateStopGate(i: StopGateInputs): StopGateDecision {
 				"The main-branch working tree has UNCOMMITTED CHANGES. Stage, commit (or discard), then settle.",
 		};
 	}
-	const cls = classifyDrive(i.issues, i.closed, i.inFlight, {
+	const cls = classifyDrive(i.issues, i.merged, i.inFlight, {
 		on: i.scenariosOn === true,
 		covered: i.covered ?? [],
 	});
@@ -443,10 +463,24 @@ export function evaluateStopGate(i: StopGateInputs): StopGateDecision {
 		});
 	}
 	if (clsEff.dispatchable.length > 0) {
+		// The satisfaction basis must be truthful (ticket #238): a dependency satisfied only
+		// by the stacking allowance (in flight, not merged) is disclosed by number — the line
+		// never claims "dependencies merged" while an unmerged dependency still flies.
+		const inFlightSet = new Set(i.inFlight);
+		const mergedSet = new Set(i.merged);
+		const flying = [
+			...new Set(clsEff.dispatchable.flatMap((n) => i.issues.find((x) => x.number === n)?.deps ?? [])),
+		]
+			.filter((d) => inFlightSet.has(d) && !mergedSet.has(d))
+			.sort((a, b) => a - b);
+		const basis =
+			flying.length > 0
+				? `(unblocked; deps merged or in flight: ${name(flying)} running)`
+				: "(unblocked, dependencies merged)";
 		clauses.push({
 			key: clauseKey("dispatch", clsEff.dispatchable),
 			emit: i.running < i.cap,
-			text: `${clsEff.dispatchable.length} ticket(s) are startable (unblocked, dependencies closed) and a dispatch slot is free (running ${i.running}/${i.cap}): ${name(clsEff.dispatchable)}. Keep going: dispatch them with devloop_dispatch, gate and merge what is dl/gated.`,
+			text: `${clsEff.dispatchable.length} ticket(s) are startable ${basis} and a dispatch slot is free (running ${i.running}/${i.cap}): ${name(clsEff.dispatchable)}. Keep going: dispatch them with devloop_dispatch, gate and merge what is dl/gated.`,
 		});
 	}
 	if (clsEff.pending.length > 0) {
@@ -485,6 +519,20 @@ export function evaluateStopGate(i: StopGateInputs): StopGateDecision {
 			emit: true,
 			text: `${clsEff.gated.length} ticket(s) are dl/gated and await the merge: ${name(clsEff.gated)}. Keep going: merge them in gate order (devloop_merge).`,
 		});
+	}
+	// The next-slice drive (spec-ledger §4, ticket #191): the ledger has gap rows, the queue
+	// is running low (fewer startable tickets than free implementer slots), and the plan
+	// loop owes nothing — the ANALYST plans the next slice, not an implementer. The clause
+	// key carries the gap count: a new count is progress, and the repeat breaker re-arms.
+	if (i.nextSlice && i.nextSlice.gapRows > 0 && !i.planWork) {
+		const freeSlots = i.cap - i.running;
+		if (clsEff.dispatchable.length < freeSlots) {
+			clauses.push({
+				key: clauseKey("slice", [i.nextSlice.gapRows]),
+				emit: true,
+				text: `The ledger holds ${i.nextSlice.gapRows} un-ticketed gap row(s), but only ${clsEff.dispatchable.length} startable ticket(s) for ${freeSlots} free implementer slot(s): the queue runs low. Keep going: devloop_dispatch {role: "analyst", spec: "${i.nextSlice.spec}"} — the analyst plans the NEXT slice of the ledger (its brief names the ledger).`,
+			});
+		}
 	}
 	const liveKeys = clauses.map((c) => c.key);
 	const counts = i.clauseBlocks ?? {};
@@ -525,9 +573,10 @@ export function evaluateStopGate(i: StopGateInputs): StopGateDecision {
 	}
 	if (cls.waiting.length > 0) {
 		const byNum = new Map(i.issues.map((x) => [x.number, x]));
+		const mergedSet = new Set(i.merged);
 		segs.push(
 			`approved, waiting on a dependency that is not approved: ${cls.waiting
-				.map((n) => `#${n} (needs ${name((byNum.get(n)?.deps ?? []).filter((d) => !i.closed.includes(d)))})`)
+				.map((n) => `#${n} (needs ${name((byNum.get(n)?.deps ?? []).filter((d) => !mergedSet.has(d)))})`)
 				.join(", ")}`,
 		);
 	}

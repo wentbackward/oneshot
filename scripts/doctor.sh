@@ -412,7 +412,7 @@ if (cfg) {
   };
   walk(rawCfg, "");
   for (const key of literal) {
-    if (key === "notes_dir" || key === "reports_dir" || key === "plan.design_direction" || /^stages\[\d+\]\.(paths|trusted_paths)\[\d+\]$/.test(key) || key.startsWith("vars.")) continue;
+    if (key === "notes_dir" || key === "reports_dir" || key === "plan.design_direction" || /^stages\[\d+\]\.(paths|trusted_paths)\[\d+\]$/.test(key) || key === "docs.prd" || /^docs\.prd\[\d+\]$/.test(key) || key === "docs.ledger" || key.startsWith("vars.")) continue;
     console.log("note\t" + key + " holds a {{name}} placeholder, but this key does not expand variables: the text is literal" + (/\.prepare$/.test(key) ? " (a prepare command reads the MULTIPI_VAR_<NAME> exports)" : ""));
   }
   const wantImage = roles.filter((r) => r.inputs === "image");
@@ -442,6 +442,192 @@ if (cfg) {
           note) optional "$msg" ;;
         esac
       done <<<"$roles_out"
+    fi
+  fi
+fi
+
+# --- docs (spec ledger §1/§8, ticket #187): the PRD files and the ledger ---------------
+# Checked ONLY when docs.prd is set (dormant otherwise — spec 2026-12-12 §1). Resolution
+# goes through the ONE resolver (vars-cli path, the current project values) BEFORE the
+# exists/parse checks; the ledger is parsed by dl_ledger_parse (lib/common.sh — the same
+# parser the gate reads). Severity per defect class: a missing docs.prd file is a PROBLEM
+# naming the file; the ledger ABSENT is the not-seeded note, never a PROBLEM (the normal
+# phase-0/first-slice state); a ledger present but unparseable is a PROBLEM naming the line.
+# A resolver that cannot RUN (any failure other than its named rc 2 — a broken extension
+# copy under a foreign manifest, a node crash) is the factory posture: a note carrying the
+# reason, never a PROBLEM — and only when docs.prd is set (a dormant config has no docs
+# surface to report on). rc 2 is the resolver ANSWERING with a named defect (an unresolved
+# placeholder, no config found): that stays a PROBLEM.
+if [ -n "$DL_ROOT" ] && [ -f "$DL_CONFIG" ]; then
+  docs_src=$(dl_ext_src) || docs_src=""
+  docs_cfg=$(cfg docs.prd "")
+  docs_set=no
+  if [ -n "$docs_cfg" ] && [ "$docs_cfg" != "[]" ]; then docs_set=yes; fi
+  if [ -n "$docs_src" ] && command -v node >/dev/null 2>&1; then
+    docs_err=$(mktemp)
+    # EXIT trap owns the temp file until the normal path resets it (the factory pattern).
+    trap 'rm -f "$docs_err"' EXIT
+    docs_prd=$(cd "$DL_ROOT" && node "$docs_src/vars-cli.ts" path docs.prd 2>"$docs_err"); docs_rc=$?
+    docs_ledger=""; docs_lrc=0
+    if [ "$docs_rc" -eq 0 ] && [ -n "$docs_prd" ]; then
+      docs_ledger=$(cd "$DL_ROOT" && node "$docs_src/vars-cli.ts" path docs.ledger 2>"$docs_err"); docs_lrc=$?
+    fi
+    if [ "$docs_rc" -eq 2 ] || [ "$docs_lrc" -eq 2 ]; then
+      problem "$(head -n 1 "$docs_err" | sed 's/^multipi: //')"
+    elif [ "$docs_rc" -ne 0 ] || [ "$docs_lrc" -ne 0 ]; then
+      # The resolver itself failed: the factory posture (a note, never a PROBLEM), and
+      # only when docs.prd is set — a dormant config stays silent.
+      if [ "$docs_set" = yes ]; then
+        optional "docs report unavailable (resolver failed: $(head -n 1 "$docs_err"))"
+      fi
+    elif [ -n "$docs_prd" ]; then
+      while IFS= read -r pf; do
+        [ -n "$pf" ] || continue
+        if [ -f "$pf" ]; then ok "docs.prd: $pf"; else problem "docs.prd: the file is missing: $pf"; fi
+      done <<<"$docs_prd"
+      if [ ! -f "$docs_ledger" ]; then
+        optional "ledger not seeded yet: $docs_ledger"
+      elif docs_out=$(dl_ledger_parse "$docs_ledger" 2>"$docs_err"); then
+        ok "ledger $docs_ledger ($(grep -c '^section' <<<"$docs_out") sections, $(grep -c '^row' <<<"$docs_out") rows)"
+      else
+        problem "docs.ledger: $(head -n 1 "$docs_err" | sed 's/^multipi: ledger: //')"
+      fi
+    fi
+    rm -f "$docs_err"
+    trap - EXIT
+  elif [ "$docs_set" = yes ]; then
+    # docs.prd is set but the report cannot run — say so (a dormant config stays silent).
+    if [ -z "$docs_src" ]; then optional "docs report unavailable (extension source not found)"
+    else optional "docs report skipped (node not found)"; fi
+  fi
+
+  # --- prose trend (plain-language spec §4.5, ticket #210) ---------------------------
+  # ONE information line — never a PROBLEM, never counted (the ready count and the rc
+  # are untouched whatever the content: long text does not stop the loop). The share
+  # comes from the ONE engine (prose.ts lintProseWithTotals — findings + the sentence
+  # denominator over the WHOLE file, the trend surface, never a diff, never a second
+  # sentence splitter); a zero-sentence file prints the pinned `n/a` placeholder instead
+  # of a share — never NaN or Infinity. The open-ticket count lints each open body with
+  # all three rule ids; gh unusable (missing, unauthenticated, or the list query
+  # failing) degrades that part to an explicit unavailable note — the file shares still
+  # print. `prose: false` prints no line at all (the off-switch). Compute-then-tally:
+  # node prints one JSON object, doctor renders the line (the factory/policy pattern).
+  if [ "$cfg_valid" -eq 1 ]; then
+    prose_src=""
+    for cand in "$DL_ROOT/.pi/extensions/multipi-devloop/src" "$scripts_dir/../extension/src"; do
+      if [ -f "$cand/prose.ts" ] && [ -f "$cand/config.ts" ]; then prose_src=$cand; break; fi
+    done
+    if [ -z "$prose_src" ]; then
+      optional "prose trend report unavailable (prose engine source not found)"
+    elif ! command -v node >/dev/null 2>&1; then
+      optional "prose trend report skipped (node not found)"
+    else
+      # The open-issue bodies travel through a temp file (the env carries the PATH, never
+      # the data — the stage's pattern). Every unusable-tracker shape (no gh, no auth, a
+      # failed list query) leaves the file empty or the var unset: node reads an unusable
+      # list as UNAVAILABLE, never as zero.
+      prose_issues=""
+      if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+        prose_issues=$(mktemp)
+        gh issue list --state open --json number,body --limit 500 >"$prose_issues" 2>/dev/null || true
+      fi
+      prose_err=$(mktemp)
+      # EXIT trap owns the temp files until the normal path resets them (the factory pattern).
+      trap 'rm -f "$prose_err" "$prose_issues"' EXIT
+      prose_json=$(
+        cd "$DL_ROOT" && PROSE_SRC=$prose_src PROSE_ISSUES_FILE="$prose_issues" node --input-type=module -e '
+const { loadConfig } = await import(process.env.PROSE_SRC + "/config.ts");
+const { lintProseWithTotals, lintProse } = await import(process.env.PROSE_SRC + "/prose.ts");
+const { globSync, readFileSync } = await import("node:fs");
+const cfg = loadConfig(process.cwd());
+if (!cfg || cfg.prose === false) {
+  process.stdout.write(JSON.stringify({ enabled: false }));
+} else {
+  const rules = { maxSentenceWords: cfg.prose.maxSentenceWords, maxParagraphSentences: cfg.prose.maxParagraphSentences, banned: cfg.prose.banned };
+  const files = [];
+  const seen = new Set();
+  for (const pat of cfg.prose.paths) {
+    let matches = [];
+    try { matches = globSync(pat); } catch { matches = []; }
+    for (const f of matches.sort()) {
+      if (seen.has(f)) continue; // a file two patterns match is listed once
+      seen.add(f);
+      let text;
+      try { text = readFileSync(f, "utf8"); } catch { continue; } // unreadable: the trend skips what it cannot read
+      const r = lintProseWithTotals(text, rules);
+      const long = r.findings.filter((x) => x.rule === "long-sentence").length;
+      files.push({ path: f, total: r.totalSentences, long, pct: r.totalSentences > 0 ? Math.round((100 * long) / r.totalSentences) : null });
+    }
+  }
+  let tickets = { ok: false, count: 0 };
+  const issueFile = process.env.PROSE_ISSUES_FILE;
+  if (issueFile) {
+    try {
+      const rows = JSON.parse(readFileSync(issueFile, "utf8"));
+      if (Array.isArray(rows)) {
+        let count = 0;
+        for (const row of rows) {
+          if (row && typeof row.body === "string" && lintProse(row.body, rules).length > 0) count++;
+        }
+        tickets = { ok: true, count };
+      }
+    } catch { /* an unusable list reads as unavailable, never as zero */ }
+  }
+  process.stdout.write(JSON.stringify({ enabled: true, files, tickets }));
+}
+' 2>"$prose_err"
+      )
+      if [ -z "$prose_json" ]; then
+        perr_first=$(head -n 1 "$prose_err")
+        optional "prose trend report unavailable (node import failed${perr_first:+: $perr_first})"
+      elif [ "$(json_get enabled <<<"$prose_json")" = "true" ]; then
+        # Render ONE line: `<path> <long>/<total> (<pct>%)` per file — `n/a` when the
+        # file holds zero sentences — then the ticket part. An empty match set says so.
+        prose_line=""
+        prose_n=$(json_len files <<<"$prose_json")
+        pi=0
+        while [ "$pi" -lt "$prose_n" ]; do
+          pp=$(json_get "files.$pi.path" <<<"$prose_json")
+          pt=$(json_get "files.$pi.total" <<<"$prose_json")
+          pl=$(json_get "files.$pi.long" <<<"$prose_json")
+          if [ "$pt" = "0" ]; then pshare="n/a"; else pshare="$pl/$pt ($(json_get "files.$pi.pct" <<<"$prose_json")%)"; fi
+          if [ -n "$prose_line" ]; then prose_line+="; "; fi
+          prose_line+="$pp $pshare"
+          pi=$((pi + 1))
+        done
+        [ -n "$prose_line" ] || prose_line="no files matched prose.paths"
+        if [ "$(json_get tickets.ok <<<"$prose_json")" = "true" ]; then
+          echo "info prose: $prose_line; open tickets with findings: $(json_get tickets.count <<<"$prose_json")"
+        else
+          echo "info prose: $prose_line; open tickets: unavailable (gh)"
+        fi
+      fi
+      # enabled false (`prose: false`, or no config to read): silent by design.
+      rm -f "$prose_err" "$prose_issues"
+      trap - EXIT
+    fi
+    # --- decisions: compact (ticket #212) -------------------------------------------
+    # ONE information line — never a PROBLEM, never counted (the ready count and the
+    # rc are untouched whatever the content): the journal's live entries past
+    # prose.decision_entries name the compaction ticket the orchestrator raises. The
+    # count rides the ONE grammar (common.sh dl_journal_index — the same reading
+    # docs-archive.sh and the gate's compaction leg use). `prose: false` prints no
+    # line; an unreadable journal prints no line and writes no stderr (the -r guard
+    # keeps the grammar reader from ever opening it); a malformed knob is a NOTE,
+    # never a problem.
+    if [ "$(cfg prose '')" != false ] && [ -f "$DL_ROOT/docs/DECISIONS.md" ] && [ -r "$DL_ROOT/docs/DECISIONS.md" ]; then
+      dec_budget=$(cfg prose.decision_entries 60)
+      case $dec_budget in
+        "" | *[!0-9]* | 0)
+          optional "decisions journal count skipped (prose.decision_entries: \"$dec_budget\" is not a positive integer)"
+          ;;
+        *)
+          dec_n=$(dl_journal_index "$DL_ROOT/docs/DECISIONS.md" | LC_ALL=C awk 'END{print NR}')
+          if [ "$dec_n" -gt "$dec_budget" ]; then
+            echo "info decisions: compact — $dec_n entries over the prose.decision_entries budget ($dec_budget) — raise one compaction ticket (scripts/docs-archive.sh journal)"
+          fi
+          ;;
+      esac
     fi
   fi
 fi
