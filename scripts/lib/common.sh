@@ -16,6 +16,29 @@ dl_warn() {
   echo "multipi: $*" >&2
 }
 
+# dl_first_err FILE — the resolver's CAUSE line from a captured stderr (the #292 tempfile
+# idiom, refined by #294, then ticket #310): the first `multipi: `-prefixed line when one
+# is present. The config parser's fallback warnings (console.warn, `devloop config: ...`)
+# land in the SAME stream BEFORE real resolver errors, so a plain head -n 1 names the
+# warning and hides the cause in a doubly-broken config (review-292). When NO prefixed
+# line exists, the cause is named explicitly (review-294's SHOULD FIX, #310): the first
+# NON-warning line rides the "no parsable line" message, and a capture holding only
+# warnings says so — a warning is never named as the cause. Blank and whitespace-only
+# lines never win that match: a blank line carries no cause (#343). The caller strips the
+# prefix when it wants the bare text. Prints NOTHING when the capture is empty or absent:
+# the caller's own rc-based fallback then names the failure.
+dl_first_err() {
+  local line
+  line=$(grep -m1 '^multipi: ' "$1" 2>/dev/null) && { printf '%s\n' "$line"; return 0; }
+  [ -s "$1" ] || return 0
+  line=$(grep -m1 -v -e '^devloop config: ' -e '^[[:space:]]*$' "$1" 2>/dev/null)
+  if [ -n "$line" ]; then
+    printf '%s\n' "resolver produced no parsable line: $line"
+  else
+    printf '%s\n' "the resolver produced no parsable line — the captured stderr holds only config warnings"
+  fi
+}
+
 # json_get PATH < json  -> the value at a dotted path ("heavy.slots", "checks.0.name").
 # Strings print raw, other values as JSON, missing or null values print nothing.
 json_get() {
@@ -148,7 +171,8 @@ dl_canonical() {
 # `## Standing decisions` section. The section is the heading plus its tight list:
 # it ends at the first blank line, at the next `## ` heading, or at the last line —
 # whichever comes first (a LOOSE standing list, blank lines between its items, leaks
-# its later items into the entry count: the compaction ticket writes a tight one).
+# its later items into the entry count: the Standing decisions summary
+# ticket writes a tight one).
 # The fence rule (a line opening with up to three spaces then ``` or ~~~ toggles) is
 # repeated verbatim in the two awk programs below; they sit side by side on purpose.
 # A trailing CR is stripped from every line before any test. A CRLF journal therefore
@@ -475,7 +499,10 @@ dl_note_file() {
 #
 # dl_question_marked TEXT -> the question that a MARKER names: the first non-empty line of
 # the "## Questions" section, else the text after "STATUS: BLOCKED". rc 1 (nothing printed)
-# when the text holds no marker.
+# when the text holds no marker. The dash strip matches the em/en dashes as whole literal
+# sequences (an alternation, NOT a bracket class): under LC_ALL=C a bracket class matches
+# ONE byte of a multi-byte dash and leaks 0x80 0x94 / 0x80 0x93 into the output (ticket
+# #310). The result does not depend on the ambient locale.
 dl_question_marked() {
   local q
   q=$(printf '%s\n' "$1" | awk '
@@ -485,7 +512,7 @@ dl_question_marked() {
   q=$(printf '%s\n' "$1" | grep -m1 -E '^STATUS:[[:space:]]*BLOCKED' || true)
   [ -n "$q" ] || return 1
   printf '%s\n' "$q" \
-    | sed -E 's/^STATUS:[[:space:]]*BLOCKED[[:space:]]*[-—–][[:space:]]*//' \
+    | sed -E 's/^STATUS:[[:space:]]*BLOCKED[[:space:]]*(-|—|–)[[:space:]]*//' \
     | sed -E 's/^STATUS:[[:space:]]*BLOCKED[[:space:]]*//'
 }
 

@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync, unlinkSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { DEFAULT_TRAIN_MAX } from "./config.ts";
 import { parseReviewVerdict } from "./brief.ts";
 import { readReviewOverrules, reviewOverruled } from "./stages.ts";
 import { collectStream } from "./streamcap.ts";
@@ -16,6 +17,35 @@ export interface IssueInfo {
 	implementer?: "running" | "done" | "crashed" | "no-status" | "interrupted" | "blocked";
 	/** True when the ticket's code-reviewer entry (review-<n>) is currently running. */
 	reviewRunning?: boolean;
+}
+
+/** The tracker facts the shared issue builder reads (issues.ts's Issue fits). */
+export interface IssueFacts {
+	number: number;
+	labels?: string[];
+}
+
+/** The dispatch-state facts the shared issue builder reads (state.ts's DispatchEntry fits). */
+export type DispatchFacts = Record<string, { role?: string; status?: IssueInfo["implementer"] } | undefined>;
+
+/**
+ * Build the gate's issue facts from the tracker issues and the dispatch state — the ONE
+ * mapping the settle gate and devloop_status share (ticket #317). Both read the same issue
+ * shape. A divergent edit cannot make the status attribute the quiet gate clause to a fill
+ * the gate never applies. Pure: the caller supplies the dependency reader.
+ */
+export function buildIssueInfos<T extends IssueFacts>(issues: T[], state: DispatchFacts, depsOf: (issue: T) => number[]): IssueInfo[] {
+	return issues.map((i) => {
+		const impl = state[String(i.number)];
+		return {
+			number: i.number,
+			blocked: (i.labels ?? []).includes("dl/blocked"),
+			deps: depsOf(i),
+			labels: i.labels,
+			implementer: impl?.role === "implementer" ? impl.status : undefined,
+			reviewRunning: state[`review-${i.number}`]?.status === "running",
+		};
+	});
 }
 
 export interface StopGateInputs {
@@ -70,6 +100,10 @@ export interface StopGateInputs {
 	 * (spec 2026-12-09 §3.2). Computed by the caller from the stage records and the branch's
 	 * current content fingerprint; absent or [] = no stage configured or nothing owed. */
 	stageWork?: StageWork[];
+	/** gate.train_max (ticket #286): the most branches in one train — the fill rule holds an
+	 * approved branch while a related ticket is dl/in-review and fewer branches wait than this.
+	 * Absent = DEFAULT_TRAIN_MAX. */
+	trainMax?: number;
 	/** The plan loop (spec 2026-12-09 §4.3): present while a ticket plan is DRAFTED (not
 	 * approved). No ticket is dispatched to an implementer meanwhile, so the dispatch clause
 	 * is withheld; `next` (when set) is the next plan step the orchestrator owes. `next` is
@@ -238,6 +272,62 @@ export function countStartable(
 	return classifyDrive(issues, merged, inFlight, store).dispatchable.length;
 }
 
+/** Two tickets are RELATED (ticket #286) when they share a NAMED `dl/area/*` label or one
+ * depends on the other — the fill rule's pairing. A ticket is never related to itself, and a
+ * bare `dl/area/` label (no area name, ticket #317) is not a shared area: it relates nothing. */
+export function areRelated(a: IssueInfo, b: IssueInfo): boolean {
+	if (a.number === b.number) return false;
+	const areas = new Set((a.labels ?? []).filter((l) => l.startsWith("dl/area/") && l.length > "dl/area/".length));
+	if ([...areas].some((l) => (b.labels ?? []).includes(l))) return true;
+	return a.deps.includes(b.number) || b.deps.includes(a.number);
+}
+
+/** One fill hold (ticket #286): an approved branch the gate clause withholds while a related
+ * review runs, so the related branch can ride the same train instead of a solo one. */
+export interface TrainFill {
+	/** The approved (gate-ready) ticket the gate clause holds. */
+	ticket: number;
+	/** The related ticket whose dl/in-review review ends the hold. */
+	waitingOn: number;
+}
+
+/**
+ * The fill rule (ticket #286): the gate clause holds each approved branch that has a RELATED
+ * ticket in dl/in-review, while fewer branches wait approved than gate.train_max — a full
+ * train never waits. The hold ends with the related review: APPROVE brings the branch into
+ * the approved set (both ride the train), CHANGES sends it back to its implementer (the
+ * approved branch gates alone — an in-progress ticket never holds). A blocked related ticket
+ * never holds: its review does not end on its own. Deterministic: the named waiting-on
+ * ticket is the SMALLEST related in-review number.
+ */
+export function trainFills(approved: number[], issues: IssueInfo[], trainMax: number = DEFAULT_TRAIN_MAX): TrainFill[] {
+	if (approved.length >= trainMax) return [];
+	const byNum = new Map(issues.map((i) => [i.number, i]));
+	const out: TrainFill[] = [];
+	for (const a of approved) {
+		const ai = byNum.get(a);
+		if (!ai) continue;
+		let waitOn = -1;
+		for (const b of issues) {
+			if (b.number === a || b.blocked) continue;
+			if (!(b.labels ?? []).includes("dl/in-review")) continue;
+			if (!areRelated(ai, b)) continue;
+			if (waitOn === -1 || b.number < waitOn) waitOn = b.number;
+		}
+		if (waitOn > 0) out.push({ ticket: a, waitingOn: waitOn });
+	}
+	return out;
+}
+
+/** The fill state as ONE line (the settle audit and devloop_status share it):
+ * `train: filling #a (waiting on review of #b)` — one segment per held branch. An EMPTY fill
+ * set renders EMPTY, never a bare `train: ` (ticket #317): both callers guard, and so does
+ * the renderer itself. */
+export function renderTrainFills(fills: TrainFill[]): string {
+	if (fills.length === 0) return "";
+	return `train: ${fills.map((f) => `filling #${f.ticket} (waiting on review of #${f.waitingOn})`).join("; ")}`;
+}
+
 /**
  * Validate one parsed hold-registry value (ticket #164): a hold is usable ONLY when it
  * carries a non-empty list of positive ticket numbers, a string reason, a finite
@@ -277,6 +367,47 @@ export function readLoopHolds(stateDir: string): LoopHold[] {
 	} catch {
 		return [];
 	}
+}
+
+/**
+ * The #164 hold-expiry facts from the dispatch state: every TICKET whose entry exists and
+ * is not running (done/crashed/interrupted/blocked/no-status). Review and ad-hoc keys
+ * (`review-<n>`, `<role>-<ts>`) are not ticket keys and never count. Shared by the settle
+ * gate and the status fill line (ticket #317).
+ */
+export function terminalBlockersFrom(state: Record<string, { status?: string }>): number[] {
+	return Object.keys(state)
+		.filter((k) => /^\d+$/.test(k) && state[k].status !== "running")
+		.map(Number);
+}
+
+/**
+ * The active-hold view (tickets #164/#184): expiry runs FIRST. A hold whose blocker is
+ * closed has expired. A plain #164 hold has ALSO expired when its blocker's dispatch entry
+ * is terminal; an until-"closed" hold has not. `holds` = the surviving declarations;
+ * `dispatch` = the tickets every active hold withholds from the DISPATCH clause;
+ * `all` = the tickets the until-"closed" holds withhold from EVERY clause. The settle gate
+ * and the status fill line share this one step (ticket #317): neither surface can show a
+ * fill the other withholds.
+ */
+export function resolveActiveHolds(
+	holds: LoopHold[] | undefined,
+	closed: number[],
+	terminalBlockers: number[] | undefined,
+): { holds: LoopHold[]; dispatch: Set<number>; all: Set<number> } {
+	const term = new Set(terminalBlockers ?? []);
+	const active = (holds ?? []).filter(
+		(h) => !closed.includes(h.blocker) && (h.until === "closed" || !term.has(h.blocker)),
+	);
+	const dispatch = new Set<number>();
+	const all = new Set<number>();
+	for (const h of active) {
+		for (const t of h.tickets) {
+			dispatch.add(t);
+			if (h.until === "closed") all.add(t);
+		}
+	}
+	return { holds: active, dispatch, all };
 }
 
 /**
@@ -392,6 +523,9 @@ function driveFooter(now: number | undefined): string {
  * Declared orchestrator holds (ticket #164) sit INSIDE clause (3): a hold withholds its
  * tickets from the dispatch class — a hold `until: "closed"` (ticket #184) from every class —
  * before the clauses are built, and an all-held settle passes with one informational line.
+ * The fill rule (ticket #286) sits in the gate clause: while a related ticket is dl/in-review
+ * and fewer branches wait approved than gate.train_max, the approved branches are held from
+ * the clause and the settle names the fill (`train: filling #a (waiting on review of #b)`).
  * The gate pipeline (ticket #176) sits alongside: pipeline tickets leave the REVIEW class by
  * the same mechanism. An approved ticket on a dependency that is not gate-ready is in no
  * clause (ticket #184); the settle line names what it waits on.
@@ -425,18 +559,10 @@ export function evaluateStopGate(i: StopGateInputs): StopGateDecision {
 	// clause only. A hold `until: "closed"` (#184) expires only when the blocker closed, and
 	// withholds from every clause — the terminal-entry rule does not fit a ticket that is
 	// past dispatch (its blocker's child is usually terminal already).
-	const termBlockers = new Set(i.holdBlockersTerminal ?? []);
-	const activeHolds = (i.holds ?? []).filter(
-		(h) => !i.closed.includes(h.blocker) && (h.until === "closed" || !termBlockers.has(h.blocker)),
-	);
-	const heldDispatch = new Set<number>();
-	const heldAll = new Set<number>();
-	for (const h of activeHolds) {
-		for (const t of h.tickets) {
-			heldDispatch.add(t);
-			if (h.until === "closed") heldAll.add(t);
-		}
-	}
+	const holdView = resolveActiveHolds(i.holds, i.closed, i.holdBlockersTerminal);
+	const activeHolds = holdView.holds;
+	const heldDispatch = holdView.dispatch;
+	const heldAll = holdView.all;
 	// The gate pipeline (ticket #176): train-record riders and APPROVE'd reviews leave the
 	// REVIEW class only — the dispatch clause (red-train fix work) and the label-owned
 	// clauses stay untouched, so a pipeline fact can never mask work that still needs a hand.
@@ -450,6 +576,12 @@ export function evaluateStopGate(i: StopGateInputs): StopGateDecision {
 		gated: cls.gated.filter(free),
 	};
 	const stageWork = (i.stageWork ?? []).filter((w) => free(w.ticket));
+	// The fill rule (ticket #286): while a related ticket (shared dl/area/* or a dependency
+	// edge) is dl/in-review and fewer branches wait approved than gate.train_max, the gate
+	// clause holds the approved branches — the related review may approve into the same train.
+	// A full train never waits; the hold ends with the related review either way.
+	const fills = trainFills(clsEff.approved, i.issues, i.trainMax ?? DEFAULT_TRAIN_MAX);
+	const filling = new Set(fills.map((f) => f.ticket));
 	// The loop drive. Every clause names the tickets it counts — an unnamed count is the
 	// 2026-11-25 livelock shape. `emit` false = the clause exists (its count is kept) but it
 	// does not nudge now (no free slot).
@@ -507,11 +639,14 @@ export function evaluateStopGate(i: StopGateInputs): StopGateDecision {
 		});
 	}
 	if (clsEff.approved.length > 0) {
-		clauses.push({
-			key: clauseKey("gate", clsEff.approved),
-			emit: true,
-			text: `${clsEff.approved.length} ticket(s) are dl/approved and await the gate: ${name(clsEff.approved)}. Keep going: run the batch gate for them (devloop_gate), then merge what is dl/gated.`,
-		});
+		const gateReady = clsEff.approved.filter((n) => !filling.has(n));
+		if (gateReady.length > 0) {
+			clauses.push({
+				key: clauseKey("gate", gateReady),
+				emit: true,
+				text: `${gateReady.length} ticket(s) are dl/approved and await the gate: ${name(gateReady)}. Keep going: run the batch gate for them (devloop_gate), then merge what is dl/gated.`,
+			});
+		}
 	}
 	if (clsEff.gated.length > 0) {
 		clauses.push({
@@ -570,6 +705,9 @@ export function evaluateStopGate(i: StopGateInputs): StopGateDecision {
 	const piped = cls.pending.filter((n) => pipeline.has(n));
 	if (piped.length > 0 && clsEff.pending.length === 0) {
 		segs.push(`in gate pipeline: ${name(piped)} — review landed or rides a train record`);
+	}
+	if (fills.length > 0) {
+		segs.push(renderTrainFills(fills));
 	}
 	if (cls.waiting.length > 0) {
 		const byNum = new Map(i.issues.map((x) => [x.number, x]));

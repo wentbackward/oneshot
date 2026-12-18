@@ -5,7 +5,8 @@
   "reports_dir": "~/.multipi/oneshot/reports/{{sandbox}}",
   "docs": {
     "prd": "STILLWATER.PRD.md",
-    "ledger": "models/{{sandbox}}/docs/PROGRESS.md"
+    "ledger": "models/{{sandbox}}/docs/PROGRESS.md",
+    "decisions": "models/{{sandbox}}/docs/DECISIONS.md"
   },
   "fast_check": "",
   "checks": [

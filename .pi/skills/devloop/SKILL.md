@@ -18,10 +18,14 @@ and act on them.
    (`git show origin/<base>:<path>`). The ledger is the ground truth of the build: `[x]`
    rows are BUILT, numbered rows are TICKETED, unnumbered `- [ ]` rows are the GAP.
    The labels, `dispatch.json` and `HANDOFF.md` then describe only the work IN FLIGHT.
-   No ledger on the base means no seed yet — run the Phase 0 self-seeding (step 7),
+   No ledger on the base means no seed yet — run the Phase 0 self-seeding (step 8),
    then drive the next slice per §1.1's ledger slicing.
 2. Read `AGENTS.md`, the spec it names, `.devloop.json`, `docs/DECISIONS.md` and the repo's spec docs.
-3. `devloop_status` — in-flight children, open tickets with their `dl/` labels, capacity, last green
+3. **Loop-state repair:** run `scripts/doctor.sh --fix --apply` once (ticket #282). It repairs the
+   loop state outside git: stale lifecycle labels on closed tickets, dead dispatch entries, handoff
+   rows for closed tickets, detached scratch worktrees. It refuses while another live session holds
+   the state. rc 2 means the config is missing or broken — the devloop-setup step below handles it.
+4. `devloop_status` — in-flight children, open tickets with their `dl/` labels, capacity, last green
    gate. It RECONCILES as it runs: a child whose pid is dead is re-marked `crashed` (its slot frees
    and a re-dispatch is allowed — a "refused: already running" after a lost report means the child
    died unannounced), and children that finished since your last status are listed under
@@ -30,15 +34,15 @@ and act on them.
    with a live worktree → re-dispatch; `no-status` (the child ended normally, but its report has
    no valid STATUS line and its work did not prove the run) → read the report, then re-dispatch. Then `git worktree list`
    and `git fetch` for anything the state file misses.
-4. **Handoff:** if `HANDOFF.md` exists in the loop notes dir, read it — the loop was paused by the
+5. **Handoff:** if `HANDOFF.md` exists in the loop notes dir, read it — the loop was paused by the
    operator. Re-dispatch the listed interrupted children (same ticket -> same worktree; their
    committed and uncommitted work is intact) and continue the pipeline from the labels.
-5. Recover: a child marked `crashed`/`interrupted`/`no-status` with a live worktree is a RE-DISPATCH (it resumes
+6. Recover: a child marked `crashed`/`interrupted`/`no-status` with a live worktree is a RE-DISPATCH (it resumes
    from git state). A ticket labelled `dl/in-review` with a green branch is ready for the reviewer.
    A gated-but-unmerged train may be mergeable now.
-6. If `.devloop.json` is missing or `scripts/doctor.sh` reports MISSING items, run the `devloop-setup`
+7. If `.devloop.json` is missing or `scripts/doctor.sh` reports MISSING items, run the `devloop-setup`
    skill before anything else.
-7. **Self-seeding (Phase 0):** if there are NO open tickets and the spec named by `AGENTS.md`
+8. **Self-seeding (Phase 0):** if there are NO open tickets and the spec named by `AGENTS.md`
    exists, the loop seeds itself. Dispatch the analyst on the spec (§1.1), raise the tickets it
    plans, and continue. The user never has to pre-populate the board.
 
@@ -110,6 +114,19 @@ Focus dispatches are unchanged. A focus plan may queue `(new)` rows via
 focus path: a user steer, a verifier anomaly, a reviewer out-of-scope finding — the
 orchestrator queues the row with `add`, and it enters as a `(new)` enhancement row.
 
+**Maintenance lane: a job a script does alone is never a ticket** (ticket #283). A job a
+script finishes alone earns no ticket, no implementer and no review. It is a maintenance
+branch that joins the next gate train.
+
+Only loop scripts write one: `scripts/maint-branch.sh <name> -- <command>`, from the closed
+list of scripts in the extension (`extension/src/maint.ts`, `MAINTENANCE_LANE_SCRIPTS`; spec
+§14). The branch `dl/maint-<name>-<n>` joins the next `devloop_gate` train beside ticket
+branches — no ticket, no review, no stage record.
+
+Gate and merge it like any train member; `devloop_merge` labels and closes no ticket for it.
+Never fabricate a `dl/maint-*` branch yourself: the gate refuses one whose single commit
+lacks the writer's trailer. `ledger.sh` keeps its own `dl/ledger-*` branches.
+
 Then dispatch implementers per the normal rules. If the analyst came back `STATUS: BLOCKED`
 (spec unreadable/contradictory), label the situation, tell the user, and stop for a decision.
 
@@ -139,8 +156,10 @@ Then dispatch implementers per the normal rules. If the analyst came back `STATU
 
 ## 2. Scheduling
 
-- Up to `heavy.slots` implementers at once (check `devloop_status`); a fourth concurrent dispatch is
-  refused by the tool with the in-flight list — wait for the reports, do not retry in a tight loop.
+- Up to `implementers.max` implementers at once (default `heavy.slots`; check `devloop_status`).
+  A dispatch past the capacity is refused by the tool with the in-flight list. Wait for the
+  reports; do not retry in a tight loop. `heavy.slots` sizes the machine-wide heavy TEST jobs,
+  not the implementers.
 - **Area-aware scheduling (ticket #134):** every ticket declares its file areas, and you set them at
   ticket creation — one `dl/area/*` label per area (unlike the `dl/` state labels, which the
   extension's labelling self-heals, area labels are applied via raw gh: on a fresh install a
@@ -322,6 +341,13 @@ stage, once the code review is APPROVE:
 
 ## 5. Gate the train (batch, never per-branch)
 
+**Fill the train before you gate it** (#286). The stop gate holds an approved branch while a
+related ticket is `dl/in-review` — one sharing a `dl/area/*` label or a dependency edge. The
+hold lifts at `gate.train_max` waiting branches (default 3); a full train never waits. When
+the related review ends the gate clause nudges again: both branches when both are approved,
+the approved one alone otherwise. A related ticket back in `dl/in-progress` never holds. You
+may gate at once when you have a reason — say the reason in a ticket comment.
+
 When the set of `dl/approved` branches stabilises (nothing new expected this pass):
 1. Choose the merge order: foundations first, dependents later; pairs from different areas adjacent.
 2. `devloop_gate {branches: [...]}` in that order. Green: label every covered ticket `dl/gated` and
@@ -375,6 +401,9 @@ or a spec doc under `docs/superpowers/specs/`.
   lands, attach it to the train: `scripts/verify-brief.sh report <ticket>… < report.md`
   (one "Post-merge verification" comment per ticket; the header verdict rides the report's
   own verdict line — the script never re-judges it).
+- The verifier role file carries the conclusion contract (#273): the verdict line opens
+  its own line, before the STATUS line. The attach step warns on stderr when the body
+  lacks it — naming the defect and the template contract — and still attaches (rc 0).
 
 Afterwards, when the spec section is done: mark its issues closed, summarise what shipped
 and where, and stop ONLY then.
@@ -405,7 +434,7 @@ and where, and stop ONLY then.
 - **Pausing:** when the user asks to pause, stop, or checkpoint the loop, call `devloop_pause`:
   it interrupts every running child (worktrees kept), writes `HANDOFF.md` (per-child positions
   plus the board snapshot), and comments each interrupted ticket. Then settle — a fresh session
-  resumes from the handoff (step 0.4). It is also a safe checkpoint before an expected
+  resumes from the handoff (step 0.5). It is also a safe checkpoint before an expected
   interruption (lunch, overnight, laptop lid).
 - A requirement changes while a child runs: edit the ISSUE first (the child re-reads it on resume),
   then cancel, then re-dispatch. There is no live messaging into a running child.
@@ -434,16 +463,23 @@ and where, and stop ONLY then.
 - If your change alters a contract surface (tool, label, exit code, config key, protocol), update
   `docs/SPEC.md` in the same change — the freshness check (`tests/unit/spec-freshness.test.ts`) will
   catch it if you don't.
-- Never edit an old line of `docs/DECISIONS.md`: the journal is append-only. Append entries through
-  `scripts/decision.sh add --ticket <n> "<text>"`, and never use the edit or write tool on the file.
-  To amend a decision, append a new entry that starts `Supersedes <date> #<n>:`. The gate's built-in
-  `decisions` check reddens any mid-file change.
-- When `scripts/doctor.sh` or `devloop_status` prints `decisions: compact`, the journal is over
-  `prose.decision_entries`: raise ONE compaction ticket whose implementer runs
-  `scripts/docs-archive.sh journal` (dry run first, then `--apply`) and writes the
-  `## Standing decisions` section. Never compact the journal by hand — the gate's `decisions`
-  check accepts only a verified compaction: every old entry must reconstruct from
-  `docs/archive/`.
+- Never edit an old line of the decisions journal: it is append-only. Append entries through
+  `scripts/decision.sh add --ticket <n> "<text>"`, and never use the edit or write tool on the
+  journal. To amend a decision, append a new entry that starts `Supersedes <date> #<n>:`. The
+  gate's built-in `decisions` check reddens any mid-file change.
+- When `scripts/doctor.sh` or `devloop_status` prints `decisions: compact`, the journal is
+  over the `prose.decision_entries` trigger: the GATE compacts it. `gate-train.sh` runs
+  `scripts/docs-archive.sh journal --apply` on the stacked train, down to the
+  `prose.decision_keep` floor, as one extra commit before the checks. The `decisions` check
+  verifies the reconstruction. NEVER raise a compaction ticket. Never compact the journal
+  by hand: the `decisions` check accepts only a verified compaction, and every old entry
+  must reconstruct from `docs/archive/`.
+- Raise a Standing decisions summary ticket only after every third compaction archive file.
+  The counting rule: each journal compaction creates one `docs/archive/DECISIONS-*.md` file
+  on main. Count those files on main. When the count is a multiple of three (3, 6, 9, …),
+  raise ONE "Standing decisions summary" ticket. Its implementer condenses the archived
+  entries into the journal's `## Standing decisions` section, a tight list: the entry
+  grammar never counts its lines.
 - Never push to the base branch from the main worktree for a ticket; ticket work travels branches only
   (docs/config commits to the base are fine and get merged immediately).
 - Never let a `dl/blocked` ticket silently age: every session start revisits them.
@@ -459,10 +495,12 @@ Going dark is a normal config change on a branch — a preset, not a new pipelin
    the repo root, reads the ticket + spec (never the code) and writes the holdout scenarios outside
    the codebase. A ticket is startable only when its scenarios exist, so the board must be seeded
    first — that is what makes the self-seed → write scenarios → implement pipeline safe to leave alone.
-3. Record the switch in docs/DECISIONS.md (date, the preset, the reason) and merge through the
-   ordinary pipeline — review, gate, merge. Nothing dark-specific about the merge. (The gate OF the
-   flip branch still reads the main-root config with main checked out, so it is collaborative: the
-   first gate AFTER the switch merges is the moment the scenario stage activates.)
+3. Record the switch through `scripts/decision.sh add --ticket <n> "<text>"` (date, the preset,
+   the reason); the script routes the entry to the configured journal.
+   Merge through the ordinary pipeline — review, gate, merge. Nothing dark-specific about the
+   merge. (The gate OF the flip branch still reads the main-root config with main checked out,
+   so it is collaborative. The first gate AFTER the switch merges is the moment the scenario
+   stage activates.)
 
 While the factory is dark, where the human looks changes — and so does yours. The human reviews
 the scenario title lists (in the issues), the gate outcomes, the verifier reports and the parked

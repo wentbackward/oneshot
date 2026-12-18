@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # docs-archive.sh — the decisions journal compaction (plain-language spec §7.2,
-# ticket #212). Moves the OLDEST entries of docs/DECISIONS.md, verbatim, to
-# docs/archive/DECISIONS-<first date>--<last date>.md until the live journal is
-# within the prose.decision_entries budget. The preamble and a "## Standing decisions"
+# ticket #212; resolved journal path, ticket #274; hysteresis, ticket #280). Moves the
+# OLDEST entries of the RESOLVED journal — `docs.decisions` when the config sets one,
+# else docs/DECISIONS.md — verbatim, to <journal-dir>/archive/DECISIONS-<first date>--<last date>.md
+# (the default journal keeps today's docs/archive/) when the live journal is OVER the
+# prose.decision_entries TRIGGER; the move lands the journal at the prose.decision_keep
+# FLOOR, never at the trigger (the hysteresis: the trigger fires rarely and the next
+# one is far away). The preamble and a "## Standing decisions"
 # section stay in place (the moved span never crosses the section); the newest entry
 # never moves; a newest-first journal is refused. An archive file is never edited: a
 # taken name gets -2, -3, ... A dry run by default: it prints exactly what would move
@@ -12,6 +16,12 @@
 # phase itself is all-or-nothing: both files are staged next to their targets and
 # renamed in, the archive first — a failed staging writes nothing.
 #
+# The journal path resolves through the ONE resolver (vars-cli path docs.decisions —
+# the same grammar the extension runs); an unresolved placeholder is a config refusal
+# (rc 2) naming the key and the variable, never a literal path. In a linked worktree
+# the resolved journal maps into the CURRENT checkout — the ledger's tick precedent —
+# so the carrier compacts the child's own journal.
+#
 # The entry grammar and the fence/Standing rules are the shared reading in
 # scripts/lib/common.sh (dl_journal_index / dl_journal_standing) — the same lines the
 # gate's `decisions` compaction leg and doctor's `decisions: compact` line count.
@@ -19,10 +29,14 @@
 # Usage: docs-archive.sh journal [--apply]
 #
 # Exit codes (pinned — docs/SPEC.md §12 carries the same table):
-#   0 done — dry run or --apply; a within-budget journal moves nothing (idempotent)
+#   0 done — dry run or --apply; a journal within the trigger moves nothing (idempotent)
 #   2 usage or config — bad arguments; not inside a git repository; no .devloop.json;
 #     `prose: false` (the off-switch covers compaction); the journal is missing;
-#     `prose.decision_entries` is not a positive integer; a newest-first journal
+#     `docs.decisions` cannot resolve (an unresolved placeholder names the key and the
+#     variable; a path outside the repository is refused — the archive rides the repo);
+#     `prose.decision_entries` (the trigger) is not a positive integer; a newest-first
+#     journal; `prose.decision_keep` (the floor) is not a positive integer — read only
+#     when the journal is over the trigger
 #   3 verification failed — the byte-identity check reddened; nothing written
 #
 # Test seam: MULTIPI_DOCS_ARCHIVE_TEST_CORRUPT set makes the run corrupt its temporary
@@ -55,16 +69,54 @@ done
 dl_load_config required
 top=$(git rev-parse --show-toplevel 2>/dev/null) || dl_die "not inside a git repository"
 top=$(cd "$top" && pwd -P)
-file=docs/DECISIONS.md
+# The journal path is RESOLVED (docs.decisions, ticket #274) through the ONE resolver —
+# the same grammar the extension runs. An unresolved placeholder is a config refusal
+# naming the key and the variable; a path outside the repository is refused (the archive
+# rides the repo beside the journal).
+ext_src=$(dl_ext_src) || dl_die "the extension source (vars-cli.ts) was not found — the decisions journal path cannot resolve"
+command -v node >/dev/null 2>&1 || dl_die "node is not installed — the decisions journal path cannot resolve"
+# stderr is a SEPARATE stream: the config parser's fallback warnings (console.warn)
+# must never pollute the resolved path — the capture rides a tempfile (the doctor's
+# dec_err idiom).
+dec_err=$(mktemp) || dec_err=/dev/null
+file=$(cd "$top" && node "$ext_src/vars-cli.ts" path docs.decisions 2>"$dec_err"); dec_rc=$?
+if [ "$dec_rc" -ne 0 ]; then
+  dec_cause=$(dl_first_err "$dec_err" | sed 's/^multipi: //')
+  [ -n "$dec_cause" ] || dec_cause="the decisions journal path resolver failed (rc $dec_rc)"
+  if [ "$dec_err" != /dev/null ]; then rm -f "$dec_err"; fi
+  dl_die "$dec_cause"
+fi
+if [ "$dec_err" != /dev/null ]; then rm -f "$dec_err"; fi
+[ -n "$file" ] || dl_die "docs.decisions did not resolve"
+# The resolver anchors at the MAIN worktree's root (DL_ROOT — config.ts mainRoot). The
+# carrier runs in the CURRENT checkout, so the resolved path maps into it the way the
+# ledger's tick does. An implementer compacts its OWN worktree's journal, never the
+# main root's copy. A journal configured outside the repository has no per-worktree
+# form: it stays absolute and the refusal below answers it — the archive rides the repo.
+case $file in
+"$DL_ROOT"/*)
+  rel=${file#"$DL_ROOT"/}
+  case $rel in .. | ../*) ;; *) file="$top/$rel" ;; esac
+  ;;
+esac
+case $file in
+  "$top"/*) file=${file#"$top"/} ;;
+  /*) dl_die "docs.decisions resolves outside the repository: $file" ;;
+esac
+# The archive directory rides the journal: <journal-dir>/archive/ (the default journal
+# docs/DECISIONS.md keeps today's docs/archive/ — bit-identical).
+jdir=$(dirname "$file")
+[ "$jdir" = "." ] && jdir=""
+arch_prefix="${jdir:+$jdir/}archive"
 [ "$(cfg prose '')" != false ] || refuse "the prose block is false — compaction is off with the whole spec"
 [ -f "$top/$file" ] || refuse "$file does not exist"
-budget=$(cfg prose.decision_entries 60)
-case $budget in
-"" | *[!0-9]* | 0) refuse "prose.decision_entries: \"$budget\" is not a positive number" ;;
+trigger=$(cfg prose.decision_entries 100)
+case $trigger in
+"" | *[!0-9]* | 0) refuse "prose.decision_entries: \"$trigger\" is not a positive number" ;;
 # A leading-zero value ("009") passes a digit test, but bash reads it decimal in
 # `[ -le ]` and OCTAL in arithmetic — the run would die "value too great for base"
 # with an unpinned exit. Refuse the non-canonical form here, naming the knob.
-0*) refuse "prose.decision_entries: \"$budget\" is not a canonical number: drop the leading zeros" ;;
+0*) refuse "prose.decision_entries: \"$trigger\" is not a canonical number: drop the leading zeros" ;;
 esac
 
 # The entry index: "<line>\t<date>\t<text>" per entry, file order (oldest first).
@@ -79,8 +131,8 @@ while IFS=$'\t' read -r ln dt tx; do
 done <<<"$(dl_journal_index "$top/$file")"
 count=${#lines[@]}
 
-if [ "$count" -le "$budget" ]; then
-  say "$file has $count entries, within $budget: nothing to move"
+if [ "$count" -le "$trigger" ]; then
+  say "$file has $count entries, within the trigger $trigger: nothing to move"
   exit 0
 fi
 # A journal must be newest last: the first dated entry newer than the last is refused.
@@ -88,11 +140,24 @@ if [ "$count" -ge 2 ] && [[ "${dates[0]}" > "${dates[count - 1]}" ]]; then
   refuse "$file starts with ${dates[0]} and ends with ${dates[count - 1]}: a journal must be newest last"
 fi
 
-# The move: exactly count-budget oldest entries — but the span never crosses the
+# The keep floor (ticket #280): the move lands the journal at `prose.decision_keep`,
+# not at the trigger — the hysteresis. Validated WHERE IT IS USED: an at-or-under-
+# trigger run exits above and never reads the knob.
+keep=$(cfg prose.decision_keep 40)
+case $keep in
+"" | *[!0-9]* | 0) refuse "prose.decision_keep: \"$keep\" is not a positive number" ;;
+0*) refuse "prose.decision_keep: \"$keep\" is not a canonical number: drop the leading zeros" ;;
+esac
+if [ "$count" -le "$keep" ]; then
+  say "$file has $count entries, over the trigger $trigger but within the keep floor $keep: nothing to move"
+  exit 0
+fi
+
+# The move: exactly count-keep oldest entries — but the span never crosses the
 # Standing decisions section, so the move clamps to the entries before it (the
-# reference's run-before-the-section rule). The newest entry never moves: the budget
-# is positive, so count-budget <= count-1 always leaves one entry live.
-move=$((count - budget))
+# reference's run-before-the-section rule). The newest entry never moves: the floor
+# is positive, so count-keep <= count-1 always leaves one entry live.
+move=$((count - keep))
 standing=$(dl_journal_standing "$top/$file")
 if [ -n "$standing" ]; then
   s_start=${standing%%$'\t'*}
@@ -106,7 +171,7 @@ if [ -n "$standing" ]; then
   fi
 fi
 if [ "$move" -le 0 ]; then
-  say "$file has $count entries, over $budget, but no entry can move around the Standing decisions section"
+  say "$file has $count entries, over the trigger $trigger, but no entry can move around the Standing decisions section"
   exit 0
 fi
 
@@ -115,7 +180,7 @@ last=${lines[move - 1]}
 moved=$((last - first + 1))
 from=${dates[0]}
 to=${dates[move - 1]}
-stem=docs/archive/DECISIONS-${from}--${to}
+stem=${arch_prefix}/DECISIONS-${from}--${to}
 name=$stem.md
 n=2
 while [ -e "$top/$name" ]; do
@@ -123,10 +188,10 @@ while [ -e "$top/$name" ]; do
   n=$((n + 1))
 done
 
-say "$file has $count entries, over $budget: $([ -n "$apply" ] && echo moving || echo would move) $move entries (lines ${first}-${last}) to $name, keeping $((count - move)) entries"
+say "$file has $count entries, over the trigger $trigger: $([ -n "$apply" ] && echo moving || echo would move) $move entries (lines ${first}-${last}) to $name, keeping $((count - move)) entries"
 for ((i = 0; i < move; i++)); do say "  ${texts[i]}"; done
-if [ "$((count - move))" -gt "$budget" ]; then
-  say "$file stays over $budget: the entries around the Standing decisions section cannot move"
+if [ "$((count - move))" -gt "$trigger" ]; then
+  say "$file stays over the trigger $trigger: the entries around the Standing decisions section cannot move"
 fi
 [ -n "$apply" ] || {
   say "dry run, nothing written (--apply to write)"

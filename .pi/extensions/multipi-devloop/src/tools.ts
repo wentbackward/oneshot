@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Type, type TSchema } from "typebox";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import type { AgentToolResult, AgentToolUpdateCallback, ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { allStages, loadConfig, proseRules, resolveDocsPaths, resolvePaths, resolveState, repoSlugFromRemote, scenariosOn, type DevloopConfig, type Paths, type ProseConfig, type StageSpec } from "./config.ts";
+import { allStages, loadConfig, proseRules, resolveDecisionsPath, resolveDocsPaths, resolvePaths, resolveState, repoSlugFromRemote, scenariosOn, type DevloopConfig, type Paths, type ProseConfig, type StageSpec } from "./config.ts";
 import { decisionsCompact, journalEntries } from "./decision.ts";
 import { changedLine, changedVar, scopeMismatch, sessionPaths } from "./sessionpaths.ts";
 import { expand, expandAll, formatPairs, formatStamp, parseStamp, placeholders, resolveVars, specVar, varEnv, SPEC_VAR, type VarValues } from "./vars.ts";
@@ -27,6 +27,9 @@ import {
 	scenarioLinesForTicket,
 	buildScenarioComment,
 	resolveStyleBlock,
+	resolveChildContext,
+	probePreamble,
+	applyChildContext,
 	type OutstandingReview,
 } from "./brief.ts";
 import * as childreg from "./childreg.ts";
@@ -39,6 +42,7 @@ import { resolveRoleModel, selectRoleModel, TEXT_MODE_MARK, type RegistryModel }
 import { ticketDeps, listOpenIssues, listClosedIssues, setLifecycleLabel, closeIssue, issueDepState, latestComment, issueComments, addComment, type Issue } from "./issues.ts";
 import { countShouldFixRounds, acceptTailDue } from "./polish.ts";
 import { scanStore, coveredTicketsFromScan } from "./scenarios.ts";
+import { isMaintenanceBranch } from "./maint.ts";
 import {
 	evaluateStopGate,
 	runFastCheck,
@@ -54,6 +58,12 @@ import {
 	readLoopHolds,
 	readGatePipeline,
 	ticketFromBranch,
+	classifyDrive,
+	buildIssueInfos,
+	resolveActiveHolds,
+	terminalBlockersFrom,
+	trainFills,
+	renderTrainFills,
 	type PlanWork,
 	type StageWork,
 } from "./stopgate.ts";
@@ -790,6 +800,10 @@ export function pendingStageLines(ctx: ToolContext, branches: readonly string[])
 	}
 	const lines: string[] = [];
 	for (const branch of branches) {
+		// The maintenance lane (ticket #283): a dl/maint-* branch rides the gate with
+		// no ticket, no review and no stage record — the stage check has nothing to
+		// ask of it. Every other branch keeps the fail-closed posture.
+		if (isMaintenanceBranch(branch)) continue;
 		const ticket = ticketOfBranch(state, branch);
 		const issue = issues && ticket !== null ? issues.find((i) => i.number === ticket) : undefined;
 		const labels = issue?.labels ?? null;
@@ -1026,6 +1040,20 @@ function ledgerOnBase(ctx: ToolContext, values: VarValues): string | undefined {
 	} catch {
 		return undefined;
 	}
+}
+
+/**
+ * The resolved decisions-journal path (REPO-RELATIVE) for the implementer brief (ticket
+ * #274): the brief names the journal the child actually writes. Undefined when the path
+ * cannot resolve — the brief then names the default, and a misconfigured path is answered
+ * by the writer's own named rc 2 (never a silent literal). Outside the repository the
+ * absolute path is named as-is: the child writes it through the filesystem, not git.
+ */
+function decisionsRel(ctx: ToolContext, values: VarValues): string | undefined {
+	const res = resolveDecisionsPath(ctx.cfg, values);
+	if (res.status !== "ok") return undefined;
+	const rel = path.relative(ctx.cfg.root, res.path);
+	return rel === "" || rel.startsWith("..") ? res.path : rel;
 }
 
 const readText = (p: string): string | null => {
@@ -1339,7 +1367,7 @@ function analystCompletion(planPath: string, spec: string | undefined, focus: st
 /**
  * Dispatch a `ticket` or a `plan` stage of the plan loop (spec §4.3). The loop's order is
  * enforced here: a stage runs only when `nextPlanStep` names it. A ticket stage spawns one
- * child per ticket that has no result for its current text (at most `heavy.slots` at a
+ * child per ticket that has no result for its current text (at most `implementers.max` at a
  * time, in the background); a plan stage spawns one child for the whole plan.
  */
 async function dispatchPlanStage(ctx: ToolContext, stage: StageSpec, role: SpawnRole, signal: AbortSignal | undefined, onUpdate: AgentToolUpdateCallback<unknown> | undefined): Promise<AgentToolResult<DispatchDetails | undefined>> {
@@ -1405,11 +1433,11 @@ async function dispatchPlanStage(ctx: ToolContext, stage: StageSpec, role: Spawn
 			await runOne(job);
 		}
 	};
-	void Promise.all(Array.from({ length: Math.max(1, Math.min(ctx.cfg.heavy.slots, jobs.length)) }, worker)).catch(() => {
+	void Promise.all(Array.from({ length: Math.max(1, Math.min(ctx.cfg.implementers.max, jobs.length)) }, worker)).catch(() => {
 		/* runOne never rejects: completeChild guards its own failures */
 	});
 	return text([
-		`DISPATCHED stage ${stage.name} (${role.name}) -> ${jobs.length} ticket review(s), at most ${ctx.cfg.heavy.slots} at a time`,
+		`DISPATCHED stage ${stage.name} (${role.name}) -> ${jobs.length} ticket review(s), at most ${ctx.cfg.implementers.max} at a time`,
 		...jobs.map((j) => `  ${prefix}-t${j.idx + 1}: "${j.t.title}"`),
 		`  reports: ${ctx.paths.reportsDir}/${prefix}-t<n>.md (written as each child finishes)`,
 		"  The children run in the BACKGROUND; this session stays free. Poll devloop_status to collect the reports; its Plan section names the next step.",
@@ -1549,6 +1577,14 @@ async function dispatchImpl(ctx: ToolContext, params: DispatchParams, signal: Ab
 	if (found.name === "scenario-judge") {
 		return { ...text("scenario-judge is spawned by the scenario stage of the gate; it is never dispatched."), isError: true };
 	}
+	// The preamble gate (#285, probe-only per #306): a configured children.preamble that
+	// cannot be read is a dispatch error naming the path. It fires before model selection
+	// (which may spawn a probe) and before any worktree/label side effect. The gate probes
+	// ONLY the preamble: the directory's AGENTS.md is read where the brief wrap needs it,
+	// at spawn. spawnAndTrack re-resolves the same path against the same base, so the
+	// gate's verdict and the child's context always agree.
+	const preambleGate = probePreamble(ctx.cfg.children.preamble, ctx.cfg.root);
+	if (!preambleGate.ok) return { ...text(preambleGate.error), isError: true };
 	// Model selection (spec 2026-12-09 §1.6/§1.7): config > frontmatter > parent; an
 	// `inputs: image` role gets a probed vision model, else it runs in text mode.
 	const override = ctx.cfg.roles[found.name];
@@ -1622,7 +1658,7 @@ async function dispatchImpl(ctx: ToolContext, params: DispatchParams, signal: Ab
 		// surfaces, spec §1).
 		const docs = docsLedger(ctx, values, params.focus);
 		const ledgerSlice = docs.surface
-			? { path: docs.surface.ledger, mode: docs.surface.base === null ? ("first" as const) : ("next" as const), slots: ctx.cfg.heavy.slots }
+			? { path: docs.surface.ledger, mode: docs.surface.base === null ? ("first" as const) : ("next" as const), slots: ctx.cfg.implementers.max }
 			: undefined;
 		// The plan file as it is NOW: the completion compares the result with it (the work
 		// decides, not the words). A file that is already there stays in place.
@@ -1807,7 +1843,7 @@ async function dispatchImpl(ctx: ToolContext, params: DispatchParams, signal: Ab
 		return { ...text(`plan-pending: the ticket plan at ${planRec.planPath} is not approved yet, so no implementer starts. Next: ${planNext(ctx, planRec, planOf(planRec)).text}`), isError: true };
 	}
 	const runningImplementers = Object.entries(state).filter(([, e]) => e.status === "running" && e.role === "implementer");
-	const cap = ctx.cfg.heavy.slots;
+	const cap = ctx.cfg.implementers.max;
 	if (runningImplementers.length >= cap) {
 		return { ...text(`capacity full: ${runningImplementers.length}/${cap} implementers in flight: ${inFlightList(state)}. Wait for a report (or cancel a ticket) and dispatch again.`), isError: true };
 	}
@@ -1865,6 +1901,7 @@ async function dispatchImpl(ctx: ToolContext, params: DispatchParams, signal: Ab
 		outstandingReview,
 		designDirection: designDirectionOnBase(ctx, ticketValues(ctx, issue.body)),
 		ledger: ledgerOnBase(ctx, ticketValues(ctx, issue.body)),
+		decisions: decisionsRel(ctx, ticketValues(ctx, issue.body)),
 		style: resolveStyleBlock(ctx.cfg.root, ctx.cfg.prose, role.name),
 	});
 	persistEntry(ctx, key, entry);
@@ -1905,8 +1942,28 @@ function spawnAndTrack(
 	});
 	let lastTurnText = "";
 	let lastActivity = "";
+	// #285: the child context — the operator preamble and the directory's AGENTS.md — wraps
+	// the role brief, and the entry records the sha256 of both texts: the run can say exactly
+	// which text its child read. The dispatch gate already refused an unreadable preamble; a
+	// file vanishing in the milliseconds between gate and spawn degrades to "no context, no
+	// hash" — the record then still says exactly what the child got.
+	const cc = resolveChildContext(opts.worktree, ctx.cfg.children.preamble, ctx.cfg.root);
+	let task = opts.task;
+	if (cc.ok) {
+		const { preambleSha, agentsSha } = cc.context;
+		if (preambleSha !== undefined || agentsSha !== undefined) {
+			updateState(ctx.stateDir, (st) => {
+				const e = st[key];
+				if (e?.status === "running") {
+					if (preambleSha !== undefined) e.preambleSha = preambleSha;
+					if (agentsSha !== undefined) e.agentsSha = agentsSha;
+				}
+			});
+		}
+		task = applyChildContext(opts.task, opts.worktree, cc.context);
+	}
 	const promise = spawnPi({
-		task: opts.task,
+		task,
 		appendSystemPrompt: role.filePath,
 		tools: role.tools,
 		model: role.model,
@@ -1991,7 +2048,15 @@ export function finishEntry(ctx: ToolContext, key: string, entry: DispatchEntry,
 		entry.status = res.aborted || signal?.aborted ? "interrupted" : settledStatus(entry.role, res, entry.contract);
 		entry.endedAt = Date.now();
 		// Keep the live pid recorded at spawn time (the entry object still carries the 0 placeholder).
-		state[key] = { ...entry, pid: state[key]?.pid ?? entry.pid };
+		// Same for the #285 context hashes: spawnAndTrack stamps them onto the STATE entry, the
+		// in-memory object never saw them — the spread must carry both over, or the record dies
+		// with the running entry.
+		state[key] = {
+			...entry,
+			pid: state[key]?.pid ?? entry.pid,
+			preambleSha: state[key]?.preambleSha ?? entry.preambleSha,
+			agentsSha: state[key]?.agentsSha ?? entry.agentsSha,
+		};
 	});
 }
 
@@ -2329,9 +2394,7 @@ export async function evaluateSettle(cwd: string): Promise<{ entries: { type: "c
 		// Declared orchestrator holds (ticket #164): the raw registry read (missing/corrupt ⇒
 		// []) plus the expiry facts — every ticket whose dispatch entry is terminal. Expiry is
 		// evaluated inside the gate, BEFORE any suppression (the anti-masking invariant).
-		const holdBlockersTerminal = Object.keys(state)
-			.filter((k) => /^\d+$/.test(k) && state[k].status !== "running")
-			.map(Number);
+		const holdBlockersTerminal = terminalBlockersFrom(state);
 		// Required review stages (spec 2026-12-09 §3.2 rule 2): for each in-review ticket whose
 		// code review is APPROVE and whose branch is at rest, the stages that still owe work.
 		// A ticket whose implementer finished AFTER its review landed while a stage asked for
@@ -2373,17 +2436,7 @@ export async function evaluateSettle(cwd: string): Promise<{ entries: { type: "c
 			requireCleanTree: cfg.stopGate.requireCleanTree,
 			maxBlocks: cfg.stopGate.maxBlocks,
 			currentBlocks: readCounter(counterPath(ctx.cfg.root)),
-			issues: issues.map((i) => {
-				const impl = state[String(i.number)];
-				return {
-					number: i.number,
-					blocked: i.labels.includes("dl/blocked"),
-					deps: depsOf(i),
-					labels: i.labels,
-					implementer: impl?.role === "implementer" ? impl.status : undefined,
-					reviewRunning: state[`review-${i.number}`]?.status === "running",
-				};
-			}),
+			issues: buildIssueInfos(issues, state, depsOf),
 			closed,
 			merged,
 			inFlight: Object.entries(state)
@@ -2391,7 +2444,7 @@ export async function evaluateSettle(cwd: string): Promise<{ entries: { type: "c
 				.map(([k]) => Number(k))
 				.filter((n) => Number.isFinite(n)),
 			running,
-			cap: cfg.heavy.slots,
+			cap: cfg.implementers.max,
 			scenariosOn: storeOn,
 			covered: storeOn ? coveredTicketsFromScan(scanStore(ctx.paths.scenariosDir)) : [],
 			clauseBlocks: dcounts,
@@ -2404,6 +2457,7 @@ export async function evaluateSettle(cwd: string): Promise<{ entries: { type: "c
 			stageWork,
 			planWork,
 			nextSlice,
+			trainMax: cfg.gate.trainMax,
 		});
 		// The clause counts that stay: only the keys that exist now (ticket #184). A clause
 		// whose tickets changed has a new key, so its count starts again.
@@ -2757,7 +2811,7 @@ export function makeTools(instructions?: string): Array<ToolDefinition<TSchema, 
 		label: "Dispatch dev-loop role agent",
 		promptGuidelines: instructions ? [instructions] : undefined,
 		description:
-			"Dispatch one role agent (implementer / code-reviewer / verifier / analyst / scenario-writer, or a project role from the base branch's .pi/agents) as an isolated headless child. A project role takes a ticket and/or a free-form task and runs at the repo root (or in the ticket's worktree when its file says cwd: worktree). Implementer runs in its own git worktree; analyst and scenario-writer run at the repo root (no worktree, no capacity slot). For implementer and scenario-writer pass the ticket; everything else (branch, worktree, ports, notes path, brief) is computed deterministically. FIRE-AND-POLL: spawns the child and returns a RECEIPT immediately (child key, branch, worktree, notes path, report file path, expected duration) — the child keeps running in the background and the session stays free; the report is collected at the next devloop_status (presented exactly once; the watchdog wakes the session when a report lands). At most N implementers run concurrently (N = heavy.slots); a further dispatch is refused with the in-flight list. An implementer dispatch is refused with `deps-unmerged` while any of the ticket's dependencies is not merged (closed and labelled dl/merged) and not in flight; the resolution is local-first (the dispatch state's merged-train record and the merge follow-ups ledger answer before the tracker) and fail-closed when neither source can answer a dependency.",
+			"Dispatch one role agent (implementer / code-reviewer / verifier / analyst / scenario-writer, or a project role from the base branch's .pi/agents) as an isolated headless child. A project role takes a ticket and/or a free-form task and runs at the repo root (or in the ticket's worktree when its file says cwd: worktree). Implementer runs in its own git worktree; analyst and scenario-writer run at the repo root (no worktree, no capacity slot). For implementer and scenario-writer pass the ticket; everything else (branch, worktree, ports, notes path, brief) is computed deterministically. FIRE-AND-POLL: spawns the child and returns a RECEIPT immediately (child key, branch, worktree, notes path, report file path, expected duration) — the child keeps running in the background and the session stays free; the report is collected at the next devloop_status (presented exactly once; the watchdog wakes the session when a report lands). At most N implementers run concurrently (N = implementers.max, defaulting to heavy.slots); a further dispatch is refused with the in-flight list. An implementer dispatch is refused with `deps-unmerged` while any of the ticket's dependencies is not merged (closed and labelled dl/merged) and not in flight; the resolution is local-first (the dispatch state's merged-train record and the merge follow-ups ledger answer before the tracker) and fail-closed when neither source can answer a dependency.",
 		parameters: DispatchSchema,
 		execute: (_id, params: Params<typeof DispatchSchema>, signal, onUpdate, toolCtx) => {
 			// The child outlives the tool call (fire-and-poll, #133): once the receipt resolves,
@@ -2883,20 +2937,25 @@ export function makeTools(instructions?: string): Array<ToolDefinition<TSchema, 
 					overByRole.set(e.role, (overByRole.get(e.role) ?? 0) + 1);
 				}
 				const overBudgetLine = [...overByRole.entries()].map(([r, c]) => (c === 1 ? `1 ${r}` : `${c} ${r}s`)).join(", ");
-				// (#212) decisions: compact — an informational line: the journal's live
-				// entries past prose.decision_entries name the compaction ticket the
-				// orchestrator raises (plain-language spec §7.2). Suppressed at
-				// prose: false, within budget, or when the journal cannot be read — a
-				// display line never fails the status.
+				// (#212, #280) decisions: compact — an informational line: the journal's
+				// live entries past the prose.decision_entries TRIGGER report the trigger
+				// state only (plain-language spec §7.2). The GATE compacts an over-trigger
+				// journal on the next train — no ticket is ever raised for it. The journal
+				// is the RESOLVED docs.decisions path (ticket #274). Suppressed at
+				// prose: false, within the trigger, when the path cannot resolve, or when
+				// the journal cannot be read — a display line never fails the status.
 				let compactNote: string | null = null;
 				if (ctx.cfg.prose !== false) {
-					try {
-						const entries = journalEntries(readFileSync(path.join(ctx.cfg.root, "docs", "DECISIONS.md"), "utf8"));
-						if (decisionsCompact(entries, ctx.cfg.prose.decisionEntries)) {
-							compactNote = `decisions: compact — ${entries.length} entries over the prose.decision_entries budget (${ctx.cfg.prose.decisionEntries}): raise one compaction ticket (scripts/docs-archive.sh journal)`;
+					const journal = resolveDecisionsPath(ctx.cfg);
+					if (journal.status === "ok") {
+						try {
+							const entries = journalEntries(readFileSync(journal.path, "utf8"));
+							if (decisionsCompact(entries, ctx.cfg.prose.decisionEntries)) {
+								compactNote = `decisions: compact — ${entries.length} entries over the prose.decision_entries trigger (${ctx.cfg.prose.decisionEntries}): the gate compacts to prose.decision_keep (${ctx.cfg.prose.decisionKeep}) on the next train`;
+							}
+						} catch {
+							/* no journal to measure — no line */
 						}
-					} catch {
-						/* no journal to measure — no line */
 					}
 				}
 				// (#186) Retry the pending merge follow-ups BEFORE rendering: the lines below
@@ -2913,9 +2972,26 @@ export function makeTools(instructions?: string): Array<ToolDefinition<TSchema, 
 					.join("\n");
 				const openIssues = listOpenIssues(ctx.repoSlug);
 				const depsOf = ticketDeps(ctx.repoSlug);
+				// (#186) The closed list feeds the merged set below AND the hold-expiry axis
+				// (#164) of the fill line below.
+				const closedIssues = listClosedIssues(ctx.repoSlug);
 				// (#186) The merged set feeds the depends column: a dependency is DONE only when
 				// its ticket is closed AND carries dl/merged (the merge bookkeeping's fact).
-				const mergedSet = new Set(listClosedIssues(ctx.repoSlug).filter((i) => i.labels.includes("dl/merged")).map((i) => i.number));
+				const mergedSet = new Set(closedIssues.filter((i) => i.labels.includes("dl/merged")).map((i) => i.number));
+				// (#286, #317) The train fill state: the SAME pure rule, the SAME issue-fact
+				// builder (buildIssueInfos) and the SAME hold resolution (resolveActiveHolds)
+				// the stop gate applies. An approved branch waits while a related ticket
+				// (shared dl/area/* or a dependency edge) is dl/in-review, below gate.train_max.
+				// An active until-closed hold withholds its tickets from the set, as at the gate.
+				// The line names why the gate clause is quiet; structurally, it cannot disagree.
+				const fillIssues = buildIssueInfos(openIssues, state, depsOf);
+				const inFlightNums = Object.entries(state)
+					.filter(([, e]) => e.status === "running" && e.role === "implementer")
+					.map(([k]) => Number(k))
+					.filter((n) => Number.isFinite(n));
+				const holdView = resolveActiveHolds(readLoopHolds(ctx.stateDir), closedIssues.map((i) => i.number), terminalBlockersFrom(state));
+				const fills = trainFills(classifyDrive(fillIssues, [...mergedSet], inFlightNums).approved.filter((n) => !holdView.all.has(n)), fillIssues, ctx.cfg.gate.trainMax);
+				const fillLine = renderTrainFills(fills);
 				// Review stages (spec 2026-12-09 §3.2 rule 3): per in-review ticket, each applicable
 				// stage and its state. The section exists only when a review stage is configured.
 				const stageRows: string[] = [];
@@ -2988,7 +3064,7 @@ export function makeTools(instructions?: string): Array<ToolDefinition<TSchema, 
 					ackTerminals(ctx.stateDir, Object.fromEntries(late.map(([k, e]) => [k, terminalTime(e)])));
 				}
 				return text(
-					[`# devloop status`, "", `Implementers in flight: ${running}/${ctx.cfg.heavy.slots}`, ...variablesLine(ctx), ...sessionFoldersLines(ctx), ...(compactNote ? [compactNote] : []), "", "## Children", "| ticket | role | branch | status | since |", "|---|---|---|---|---|", kids || "| - | - | - | (none) | - |", ...(hidden > 0 ? [`(${hidden} historical ${hidden === 1 ? "row" : "rows"} not shown — the focused view keeps in-flight, anomalous and last-48h terminals; call devloop_status with scope="full" for the complete children history)`] : []), "", "## Late reports (terminal since your last status)", ...lateReportsBlock(ctx, late), ...(overBudgetLine ? ["", `Over-budget reports: ${overBudgetLine}`] : []), ...(followupLines.length > 0 ? ["", "## Merge follow-ups (devloop_merge bookkeeping)", ...followupLines] : []), "", "## Open tickets", "| # | title | dl/ labels | depends | polish |", "|---|---|---|---|---|", issues || "| - | (none) | - | - | - |", "", ...stagesBlock, ...planStatusBlock(ctx, state), ...ledgerStatusBlock(ctx), `## Last green gate`, train, ""].join("\n"),
+					[`# devloop status`, "", `Implementers in flight: ${running}/${ctx.cfg.implementers.max}`, ...(fillLine ? [fillLine] : []), ...variablesLine(ctx), ...sessionFoldersLines(ctx), ...(compactNote ? [compactNote] : []), "", "## Children", "| ticket | role | branch | status | since |", "|---|---|---|---|---|", kids || "| - | - | - | (none) | - |", ...(hidden > 0 ? [`(${hidden} historical ${hidden === 1 ? "row" : "rows"} not shown — the focused view keeps in-flight, anomalous and last-48h terminals; call devloop_status with scope="full" for the complete children history)`] : []), "", "## Late reports (terminal since your last status)", ...lateReportsBlock(ctx, late), ...(overBudgetLine ? ["", `Over-budget reports: ${overBudgetLine}`] : []), ...(followupLines.length > 0 ? ["", "## Merge follow-ups (devloop_merge bookkeeping)", ...followupLines] : []), "", "## Open tickets", "| # | title | dl/ labels | depends | polish |", "|---|---|---|---|---|", issues || "| - | (none) | - | - | - |", "", ...stagesBlock, ...planStatusBlock(ctx, state), ...ledgerStatusBlock(ctx), `## Last green gate`, train, ""].join("\n"),
 				);
 		}),
 	});

@@ -27,6 +27,12 @@ export interface DispatchEntry {
 	contract?: "status" | "verdict" | "score";
 	/** True when an `inputs: image` role ran on a model that cannot see (spec §1.7). */
 	textMode?: boolean;
+	/** sha256 (hex) of the operator preamble text in this child's brief (`children.preamble`,
+	 * ticket #285); absent = the dispatch had no preamble. */
+	preambleSha?: string;
+	/** sha256 (hex) of the `<cwd>/AGENTS.md` text included in this child's brief (ticket #285);
+	 * absent = the directory held no readable AGENTS.md. */
+	agentsSha?: string;
 }
 export type DispatchState = Record<string, DispatchEntry>;
 
@@ -143,6 +149,27 @@ export function updateJsonFile<V, R>(stateDir: string, file: string, fn: (obj: R
 /** Exclusive lock around a read-modify-write on the shared dispatch state. */
 export function updateState<T>(stateDir: string, fn: (state: DispatchState) => T): T {
 	return lockedJson(stateDir, FILE, () => readState(stateDir), (s) => writeState(stateDir, s), (s) => ({ result: fn(s), write: true }));
+}
+
+/**
+ * Exclusive read-modify-write that DELETES every entry the predicate matches (ticket #282:
+ * the doctor's dispatch repair). Same lock and atomic write as updateState; the predicate is
+ * RE-EVALUATED under the lock on the freshly read state, so a concurrent writer's newer status
+ * spares an entry that stopped matching between plan and lock. Write-only-on-change: a run
+ * that removes nothing rewrites nothing (the state file's mtime feeds the watchdog's staleness
+ * axes, and a dry run must never create or touch the file). Returns the keys actually removed.
+ */
+export function removeEntries(stateDir: string, isMatched: (key: string, e: DispatchEntry) => boolean): string[] {
+	return lockedJson(stateDir, FILE, () => readState(stateDir), (s) => writeState(stateDir, s), (s) => {
+		const removed: string[] = [];
+		for (const [k, e] of Object.entries(s)) {
+			if (isMatched(k, e)) {
+				delete s[k];
+				removed.push(k);
+			}
+		}
+		return { result: removed, write: removed.length > 0 };
+	});
 }
 
 /**

@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { DECISIONS_DEFAULT } from "./config.ts";
 import type { HeavyConfig, ProseConfig } from "./config.ts";
+import { sha256 } from "./plan.ts";
 
 // ---- the plain-language style block (spec 2026-12-13 §5, ticket #207) ------
 
@@ -26,6 +29,107 @@ export function resolveStyleBlock(root: string, prose: ProseConfig | false, role
 		? `\n\nYour report has a budget of ${words} words. Code blocks do not count.`
 		: "";
 	return body + budget;
+}
+
+// ---- child context (ticket #285): the explicit, recorded preamble ------------
+//
+// A child inherits nothing from the operator's global pi context: the project rules
+// ride the brief (the AGENTS.md of the directory the child runs in), and an operator
+// preamble (`children.preamble`) rides ahead of the role brief. Both texts are hashed,
+// so the dispatch entry can say exactly which text its child read.
+
+/** The texts a child reads around its role brief. Each hash pins its text exactly. */
+export interface ChildContext {
+	/** The preamble file's text (`children.preamble`); absent when the key is unset. */
+	preamble?: string;
+	/** sha256 (hex) of `preamble`; absent exactly when `preamble` is absent. */
+	preambleSha?: string;
+	/** The text of `<cwd>/AGENTS.md`; absent when the file is missing or unreadable. */
+	agents?: string;
+	/** sha256 (hex) of `agents`; absent exactly when `agents` is absent. */
+	agentsSha?: string;
+}
+
+export type ChildContextResolution = { ok: true; context: ChildContext } | { ok: false; error: string };
+
+/** Path keys resolve like notes_dir/reports_dir (spec §6): absolute passes through, `~/`
+ * expands to the home directory, relative resolves against baseDir (the repo root). */
+function resolvePreamblePath(p: string, baseDir: string): string {
+	if (path.isAbsolute(p)) return p;
+	if (p.startsWith("~/")) return path.join(os.homedir(), p.slice(2));
+	return path.resolve(baseDir, p);
+}
+
+/** The outcome of reading the configured preamble: the text with its hash (ok), or the
+ * named ERROR of an unreadable set path. An unset key reads as ok with no text, and
+ * touches no file. Discriminated on `ok`: a caller narrows once and never inspects the
+ * other side's fields. */
+type PreambleRead =
+	| { ok: true; text?: string; sha?: string }
+	| { ok: false; error: string };
+
+/** Read the configured preamble, if any. The error line is the dispatch refusal's one
+ * contract sentence; the gate probe and resolveChildContext share it, so the two never drift. */
+function readPreamble(preamblePath: string | undefined, baseDir: string): PreambleRead {
+	if (preamblePath === undefined || preamblePath === "") return { ok: true };
+	const p = resolvePreamblePath(preamblePath, baseDir);
+	try {
+		const text = readFileSync(p, "utf8");
+		return { ok: true, text, sha: sha256(text) };
+	} catch (e) {
+		return { ok: false, error: `children.preamble cannot be read: ${p} (${e instanceof Error ? e.message : String(e)}). No child is dispatched — fix the path or unset children.preamble.` };
+	}
+}
+
+/**
+ * The dispatch gate's probe (ticket #306): reads ONLY the configured children.preamble.
+ * Unset — the common case — it touches no file at all. The gate gates the preamble; the
+ * directory's AGENTS.md belongs to the brief wrap at spawn, where resolveChildContext reads
+ * it. A set path that cannot be read returns the same named error resolveChildContext
+ * returns, byte for byte: the refusal-before-side-effects contract of #285 is unchanged.
+ */
+export function probePreamble(preamblePath: string | undefined, baseDir: string): { ok: true } | { ok: false; error: string } {
+	const pre = readPreamble(preamblePath, baseDir);
+	return pre.ok ? { ok: true } : { ok: false, error: pre.error };
+}
+
+/**
+ * Resolve what a child reads around its role brief. `preamblePath` is the configured
+ * `children.preamble` value — absolute, `~/`, or relative to `baseDir` (the repo root). A set
+ * path that cannot be read is an ERROR result naming the path: the dispatch refuses, the
+ * child does not start. `agents` is `<cwd>/AGENTS.md` — the directory the child runs in —
+ * read from there when it exists; missing or unreadable is absence, never an error (the
+ * project rules are guidance, like the style block: a repo without one dispatches fine).
+ */
+export function resolveChildContext(cwd: string, preamblePath: string | undefined, baseDir: string): ChildContextResolution {
+	const pre = readPreamble(preamblePath, baseDir);
+	if (!pre.ok) return { ok: false, error: pre.error };
+	let agents: string | undefined;
+	let agentsSha: string | undefined;
+	try {
+		agents = readFileSync(path.join(cwd, "AGENTS.md"), "utf8");
+		agentsSha = sha256(agents);
+	} catch {
+		/* missing or unreadable: the child runs without project rules */
+	}
+	return { ok: true, context: { preamble: pre.text, preambleSha: pre.sha, agents, agentsSha } };
+}
+
+/**
+ * Wrap a role brief with the child context: the preamble first (verbatim), then the
+ * project rules (the directory's AGENTS.md), a rule line, then the role brief itself.
+ * An empty context returns the brief untouched — nothing to add, nothing added.
+ */
+export function applyChildContext(brief: string, cwd: string, context: ChildContext): string {
+	const parts: string[] = [];
+	if (context.preamble !== undefined) {
+		parts.push(`## Operator preamble (children.preamble)\n${context.preamble}`);
+	}
+	if (context.agents !== undefined) {
+		parts.push(`## Project rules — the AGENTS.md of the directory you run in (${path.join(cwd, "AGENTS.md")})\nFollow these rules; they override the brief below where they differ.\n\n${context.agents}`);
+	}
+	if (parts.length === 0) return brief;
+	return `${parts.join("\n\n")}\n\n---\n\n${brief}`;
 }
 
 /** Lowercase [a-z0-9] runs, up to 3, joined with '-', capped at 24 chars. Deterministic. */
@@ -77,6 +181,10 @@ export interface ImplementerBriefInput {
 	 * on the base (ticket #193): the brief then carries the tick-before-final-commit rule.
 	 * Omitted when the feature is dormant or the base has no ledger (the phase-0 state). */
 	ledger?: string;
+	/** The resolved decisions-journal path (repo-relative, ticket #274): the brief names it
+	 * wherever it names the journal. Omitted when the path cannot resolve (the brief then
+	 * names the default — the writer answers a misconfigured path with its own named rc 2). */
+	decisions?: string;
 	/** The resolved plain-language style block (plain-language spec §5, #207); omitted when the block is off or the template is absent. */
 	style?: string;
 }
@@ -112,12 +220,15 @@ export function parseReviewVerdict(report: string): string | null {
 
 export function assembleImplementerBrief(i: ImplementerBriefInput): string {
 	const base = i.stackOn ? `${i.remote}/${i.stackOn}` : `${i.remote}/${i.baseBranch}`;
+	// The decisions journal the child writes (ticket #274): the resolved docs.decisions path
+	// when given, else the default — the child never learns WHICH config produced the name.
+	const journal = i.decisions ?? DECISIONS_DEFAULT;
 	const resume = i.resumed
 		? `
 ## Resume: there is work in progress in this worktree
 A previous run was interrupted. Before anything else: \`git status && git log --oneline -5\` to see what
 exists, re-read the ticket (it may have changed), and either finish or discard invalidated work
-(decision to docs/DECISIONS.md). Do not blindly redo committed work.
+(decision to ${journal}). Do not blindly redo committed work.
 `
 		: "";
 	const review = i.reviewNote
@@ -194,8 +305,8 @@ ${resume}
 4. Implement the smallest change that meets the criteria. Commit at every green step: small Conventional
    Commits (feat/fix/refactor/chore/docs), each ending "Refs #${i.ticket}".
 5. Where the spec is silent: choose the simplest option that fits. Append one entry to
-   docs/DECISIONS.md through \`scripts/decision.sh add --ticket <n> "<text>"\` (date, decision,
-   reason, alternatives), and continue. Never use the edit or write tool on docs/DECISIONS.md;
+   ${journal} through \`scripts/decision.sh add --ticket <n> "<text>"\` (date, decision,
+   reason, alternatives), and continue. Never use the edit or write tool on ${journal};
    amend by appending an entry that starts \`Supersedes <date> #<n>:\`. Stop and report only for
    the project's stop conditions.
 6. Self-review \`git diff ${base}...HEAD\` against the acceptance criteria and AGENTS.md: every criterion
@@ -420,7 +531,7 @@ export interface AnalystBriefInput {
 	/** The ledger slice (spec-ledger §4, ticket #191): the resolved `docs.ledger` path, the
 	 * DETECTED slice mode ("first" — no ledger on the base: the plan carries a `## Ledger`
 	 * section; "next" — the ledger is on the base: the plan takes the next gap rows and
-	 * carries no section), and `heavy.slots` (the slice cap is 2 × slots). ABSENT — no
+	 * carries no section), and `implementers.max` (the slice cap is 2 × it, ticket #287). ABSENT — no
 	 * ledger sentence, no slice rule, no format block: a focus dispatch (unchanged, spec §4),
 	 * `docs.prd` unset, or docs paths that do not resolve — the call site omits the whole
 	 * ledger material then; the plan lint and the gate's ledger check own the fail-and-name
@@ -465,8 +576,8 @@ export function assembleAnalystBrief(i: AnalystBriefInput): string {
 ## The ledger — this slice's rules
 The spec ledger lives at \`${i.ledger.path}\`. One line per requirement; the state is on the line.
 ${i.ledger.mode === "first"
-				? `This is the FIRST slice — the base has no ledger yet. The plan carries a \`## Ledger\` section: the FULL gap. One entry per PRD heading, in PRD order, carrying the PRD's own heading text (the \`##\`/\`###\` marker as in the PRD; markers and backticks are tolerated). Each entry carries its requirement rows as \`- [ ] <requirement>\` lines. An excluded heading instead appears as \`<heading> → out of scope: <reason>\` and carries no rows. The tickets cover only the FIRST slice: at most ${2 * i.ledger.slots} tickets (the slice cap: 2 × heavy.slots), the ones with no unmet dependency first.`
-				: `This is a LATER slice — the ledger is already on the base. Take the NEXT gap rows (\`- [ ]\` without a ticket number). The plan carries NO \`## Ledger\` section — the seed already wrote it. At most ${2 * i.ledger.slots} tickets (the slice cap: 2 × heavy.slots).`}
+				? `This is the FIRST slice — the base has no ledger yet. The plan carries a \`## Ledger\` section: the FULL gap. One entry per PRD heading, in PRD order, carrying the PRD's own heading text (the \`##\`/\`###\` marker as in the PRD; markers and backticks are tolerated). Each entry carries its requirement rows as \`- [ ] <requirement>\` lines. An excluded heading instead appears as \`<heading> → out of scope: <reason>\` and carries no rows. The tickets cover only the FIRST slice: at most ${2 * i.ledger.slots} tickets (the slice cap: 2 × implementers.max), the ones with no unmet dependency first.`
+				: `This is a LATER slice — the ledger is already on the base. Take the NEXT gap rows (\`- [ ]\` without a ticket number). The plan carries NO \`## Ledger\` section — the seed already wrote it. At most ${2 * i.ledger.slots} tickets (the slice cap: 2 × implementers.max).`}
 Every ticket names the rows it covers with \`Ledger:\` lines: one \`Ledger:\` line per named row;
 the value is the row's requirement text VERBATIM — the exact string after the \`- [ ] \` checkbox
 prefix, trimmed; no checkbox in the value and no \` — #<n>\` suffix; several rows are several

@@ -6,8 +6,13 @@
 # In the gate worktree, stacks each <remote>/<branch> on the latest <remote>/<base> in order, keeping each
 # branch's rebased head as train-<branch>. A branch already stacked on the previous one in the train replays
 # only its own commits (rebase --onto), so no branch ever carries foreign commits. Then it runs every check
-# of .devloop.json "checks" once on the top of the stack; heavy checks run through heavy.sh, so the
-# machine-wide slot limit and memory cap apply. Whenever docs.prd is set a BUILT-IN check named `ledger`
+# of .devloop.json "checks" once on the top of the stack (ticket #288): the checks that are not marked
+# `serial: true` run in PARALLEL, each keeping its own log file; heavy checks still take their slot through
+# heavy.sh, so the machine-wide slot limit and memory cap apply; a `serial: true` check runs alone, after
+# the parallel set drains; a check carrying `stall_minutes` is stopped when its log goes quiet for that
+# long (the whole process group is killed, rc 124) without stopping the others. The report lines keep the
+# config order and the same shape as the old sequential runner, and the result waits for every check.
+# Whenever docs.prd is set a BUILT-IN check named `ledger`
 # runs on the stacked train too (ticket #189, spec 2026-12-12-spec-ledger §5): the ledger parses and is
 # present fail-closed, every train-ticket row is ticked, no base-ticked row is unticked on the train,
 # no row is ticked whose ticket is neither in the train nor merged on the tracker, and the train-shape
@@ -25,10 +30,19 @@
 # archive holds verbatim old journal text, and the skip is that directory and nothing
 # else. Whenever the
 # config's `prose` block is not `false` a BUILT-IN check named `decisions` runs on the stacked train too
-# (ticket #211, spec 2026-12-13-plain-language §7.1): the journal docs/DECISIONS.md is append-only —
+# (ticket #211, spec 2026-12-13-plain-language §7.1): the journal — the RESOLVED
+# docs.decisions path (default docs/DECISIONS.md, ticket #274) — is append-only —
 # green exactly when the train's change to it only adds lines at the end, red naming the first changed
 # old line otherwise; `prose: false` removes it entirely like the prose step; its output lands in
-# $logs/train-decisions.log and a red step joins the failing list. The gate's own git work and every check run with
+# $logs/train-decisions.log and a red step joins the failing list. Whenever the config's
+# `prose` block is not `false` and the resolved journal exists on the train, an in-gate
+# journal compaction step runs BEFORE every check (ticket #280): when the stacked journal
+# is OVER the `prose.decision_entries` trigger (default 100),
+# `scripts/docs-archive.sh journal --apply` compacts it to the `prose.decision_keep` floor
+# (default 40) as ONE extra commit on the stacked train, and the `decisions` step then
+# verifies the reconstruction. A failed compaction reddens the train (`compact` joins the
+# failing list); `prose: false` removes the step entirely — no line, no log file.
+# The gate's own git work and every check run with
 # the dogfood policy-shim dirs SCRUBBED from PATH (entries whose git or gh is an interpreted
 # script, 2-byte `#!` magic — ticket #70, authority separation); the seam
 # MULTIPI_GATE_SCRUB_POLICY_SHIMS controls it (default 1 = scrub; 0 restores the armed PATH).
@@ -47,8 +61,16 @@
 # train-green.txt stays the global last-green record (board, stop-gate, dependency check)
 # and the fallback acceptance for a train gated before the ledger existed.
 #
+# A `dl/maint-*` branch is the maintenance lane (ticket #283): a branch a loop SCRIPT
+# wrote alone for a job no ticket carries — `scripts/maint-branch.sh` is its only
+# writer. The gate refuses one whose commits on the base are not exactly ONE carrying
+# the writer trailer `Maintenance-Branch: <branch>` (rc 2, before any stacking — a
+# hand-made branch never joins a train). A genuine lane branch stacks and runs every
+# check like any other, and merges with no ticket to label or close.
+#
 # Exit: 0 TRAIN GREEN (recorded for merge-train.sh), 1 TRAIN RED (includes gate_setup failure),
-# 2 usage/config (includes a stage usage/config error), 3 rebase conflict (the output names the branch:
+# 2 usage/config (includes a stage usage/config error and a dl/maint-* branch the writer
+# did not write), 3 rebase conflict (the output names the branch:
 # drop it from the train, rebase it after the others merge).
 set -u
 # Pure-bash bootstrap (no dirname, no pwd(1)): a PATH the scrub below empties entirely
@@ -79,8 +101,74 @@ if [ "${MULTIPI_GATE_SCRUB_POLICY_SHIMS:-1}" != 0 ]; then
   export PATH
 fi
 
+# --- per-run temp directory (ticket #390) -------------------------------------------------
+# Every temp file the gate creates lives under this ONE directory, and the traps remove
+# it on EVERY terminal path — a normal exit, a dl_die, or a stop signal — so a killed
+# run (the fixture's --gate-timeout bound, ticket #340; an operator Ctrl-C) leaves
+# nothing behind in TMPDIR. Before this directory the gate's bare mktemp files survived
+# a timeout kill at unlucky timings, and the next run's cleanup tripped over them.
+# It sits AFTER the PATH scrub on purpose: a kill during the scrub finds no directory
+# yet (nothing to leak), and a kill after it sees the stable scrubbed PATH — a kill
+# mid-scrub would otherwise leave PATH half-assigned and the cleanup's rm unreachable
+# (review of #390). The pid-derived name is assigned BEFORE the traps and the mkdir:
+# a kill at ANY point after the traps are installed finds the variable set, so no
+# birth window can strand the directory. (A mktemp capture lags the creation by one
+# scheduling quantum — the very window this closes; a stale same-pid directory
+# refuses by name instead — and the refused run's EXIT trap sweeps it too, safe
+# because a live process cannot share this run's pid, so the directory has no
+# live owner. The mkdir's success itself proves coreutils is present, rm
+# included.) The traps answer every stop signal this script controls; SIGKILL cannot
+# be trapped — the timeout's KILL backstop fires only when TERM went unanswered for
+# the whole kill-after window, and no path below leaves TERM unanswered. The late
+# traps (check execution) replace these and route through gate_stop_runners, which
+# removes the same directory.
+GT_TMP=""
+# Invoked via the traps below (trap-by-name; shellcheck cannot trace it — the same
+# disable gate_stop_runners carries further down).
+# shellcheck disable=SC2329
+gt_remove_run_temp() { [ -n "$GT_TMP" ] && rm -rf "$GT_TMP"; }
+trap gt_remove_run_temp EXIT
+trap 'gt_remove_run_temp; exit 143' INT TERM HUP
+GT_TMP="${TMPDIR:-/tmp}/gate-train.$$"
+mkdir -m 700 "$GT_TMP" || dl_die "cannot create the gate's temp directory $GT_TMP — remove a stale one and rerun"
+
 dl_load_config required
-[ "$(cfg_len checks)" -gt 0 ] || dl_die "no \"checks\" in $DL_CONFIG"
+count=$(cfg_len checks)
+[ "$count" -gt 0 ] || dl_die "no \"checks\" in $DL_CONFIG"
+
+# check_field INDEX FIELD DEFAULT: a field of checks[INDEX]; a plain string entry is its own command.
+check_field() {
+  local entry
+  entry=$(cfg "checks.$1" "")
+  case "$entry" in
+    "{"*) cfg "checks.$1.$2" "$3" ;;
+    *) if [ "$2" = command ]; then printf '%s\n' "$entry"; else printf '%s\n' "$3"; fi ;;
+  esac
+}
+
+# --- duplicate check names (ticket #309): the config contract, refused at load ----------
+# A check's name identifies its report line — and (pre-#309) its log: two checks sharing
+# a name made the parallel runner write ONE log from two processes at the same time, so
+# lines interleaved and the summary extraction read mixed output. The gate verdict could
+# then be wrong in either direction. The contract (config.ts loadConfig refuses the same
+# config): names are unique. Fail fast, before any stacking or check runs, naming every
+# duplicate and the 1-based positions of its checks.
+declare -A check_positions=()
+declare -a check_names=()
+for ((i = 0; i < count; i++)); do
+  cname=$(check_field "$i" name "check-$((i + 1))")
+  check_names[i]=$cname
+  prev_pos=${check_positions["$cname"]-}
+  if [ -n "$prev_pos" ]; then check_positions["$cname"]="$prev_pos, $((i + 1))"; else check_positions["$cname"]=$((i + 1)); fi
+done
+dups=""
+for ((i = 0; i < count; i++)); do
+  pos=${check_positions["${check_names[i]}"]}
+  case "$pos" in *,*) ;; *) continue ;; esac
+  [ "${pos%%,*}" = "$((i + 1))" ] || continue # emit each duplicate once, at its first position
+  dups="${dups:+$dups; }duplicate check name \"${check_names[i]}\" at positions $pos"
+done
+[ -z "$dups" ] || dl_die "$dups — every check needs a unique name"
 
 gate=$(dl_ensure_gate_worktree) || exit 2
 logs=$(dl_logs_dir)
@@ -109,19 +197,25 @@ if [ -n "$(cfg docs.prd "")" ]; then
     LEDGER_MODE=error
     LEDGER_ERR="node is not installed — the docs keys cannot resolve"
   else
-    lprd=$(cd "$DL_ROOT" && node "$ledger_src/vars-cli.ts" path docs.prd 2>&1)
+    # stderr is a SEPARATE stream: the config parser's fallback warnings (console.warn)
+    # must never pollute the resolved paths (the doctor's dec_err idiom, ticket #274 —
+    # these two captures carried the 2>&1 pollution shape until ticket #292).
+    led_err=$(mktemp "$GT_TMP/lederr.XXXXXX") || led_err=/dev/null
+    lprd=$(cd "$DL_ROOT" && node "$ledger_src/vars-cli.ts" path docs.prd 2>"$led_err")
     lrc=$?
     if [ "$lrc" -ne 0 ]; then
       LEDGER_MODE=error
-      LEDGER_ERR="${lprd#multipi: }"
+      LEDGER_ERR=$(dl_first_err "$led_err" | sed 's/^multipi: //')
+      [ -n "$LEDGER_ERR" ] || LEDGER_ERR="the docs.prd path resolver failed (rc $lrc)"
     elif [ -z "$lprd" ]; then
       : # docs.prd configured but empty — the resolver's off: dormant
     else
-      lled=$(cd "$DL_ROOT" && node "$ledger_src/vars-cli.ts" path docs.ledger 2>&1)
+      lled=$(cd "$DL_ROOT" && node "$ledger_src/vars-cli.ts" path docs.ledger 2>"$led_err")
       llrc=$?
       if [ "$llrc" -ne 0 ]; then
         LEDGER_MODE=error
-        LEDGER_ERR="${lled#multipi: }"
+        LEDGER_ERR=$(dl_first_err "$led_err" | sed 's/^multipi: //')
+        [ -n "$LEDGER_ERR" ] || LEDGER_ERR="the docs.ledger path resolver failed (rc $llrc)"
       elif [ -z "$lled" ]; then
         LEDGER_MODE=error
         LEDGER_ERR="docs.ledger did not resolve although docs.prd is set"
@@ -142,7 +236,64 @@ if [ -n "$(cfg docs.prd "")" ]; then
         esac
       fi
     fi
+    if [ "$led_err" != /dev/null ]; then rm -f "$led_err"; fi
   fi
+fi
+
+# --- the decisions-journal surface (ticket #274) -----------------------------------------
+# docs.decisions (default docs/DECISIONS.md) resolves through the ONE resolver (vars-cli
+# path docs.decisions) from the MAIN worktree's config — the same single source the
+# writer, the doctor and docs-archive read. DECISIONS_MODE: active (DECISIONS_REL = the
+# repo-relative journal path, DECISIONS_ARCH = the archive dir beside it) | error (the
+# decisions check reddens naming DECISIONS_ERR — an undeterminable journal path is never
+# a green light — and no conflict rule covers the journal).
+DECISIONS_MODE=active
+DECISIONS_REL=""
+DECISIONS_ERR=""
+DECISIONS_ARCH=""
+if ! command -v node >/dev/null 2>&1; then
+  DECISIONS_MODE=error
+  DECISIONS_ERR="node is not installed — the decisions journal path cannot resolve"
+elif ! dec_src=$(dl_ext_src 2>/dev/null); then
+  DECISIONS_MODE=error
+  DECISIONS_ERR="the extension source (vars-cli.ts) was not found — the decisions journal path cannot resolve"
+else
+  # stderr is a SEPARATE stream: the config parser's fallback warnings (console.warn)
+  # must never pollute the resolved path (the doctor's dec_err idiom).
+  dec_err=$(mktemp "$GT_TMP/decerr.XXXXXX") || dec_err=/dev/null
+  dec_abs=$(cd "$DL_ROOT" && node "$dec_src/vars-cli.ts" path docs.decisions 2>"$dec_err"); dec_rc=$?
+  if [ "$dec_rc" -ne 0 ]; then
+    DECISIONS_MODE=error
+    DECISIONS_ERR=$(dl_first_err "$dec_err" | sed 's/^multipi: //')
+    [ -n "$DECISIONS_ERR" ] || DECISIONS_ERR="the decisions journal path resolver failed (rc $dec_rc)"
+  else
+    case "$dec_abs" in
+      "$DL_ROOT"/*)
+        DECISIONS_MODE=active
+        DECISIONS_REL=${dec_abs#"$DL_ROOT"/}
+        dec_jdir=$(dirname "$DECISIONS_REL")
+        [ "$dec_jdir" = "." ] && dec_jdir=""
+        DECISIONS_ARCH="${dec_jdir:+$dec_jdir/}archive"
+        ;;
+      /*)
+        DECISIONS_MODE=error
+        DECISIONS_ERR="docs.decisions resolves outside the repository ($dec_abs) — the journal must ride a branch inside it"
+        ;;
+      *)
+        DECISIONS_MODE=error
+        DECISIONS_ERR="docs.decisions resolved to an unexpected form ($dec_abs)"
+        ;;
+    esac
+  fi
+  if [ "$dec_err" != /dev/null ]; then rm -f "$dec_err"; fi
+fi
+# An undeterminable journal path leaves the archive dir undeterminable too (ticket #294):
+# fall back to the DEFAULT archive dir — the one location the loop can name without the
+# resolver — so verbatim archive text is never linted (the train stays red via the
+# decisions check, fail-closed). The skip stays pinned to THE directory: the same text at
+# any other path still reddens the check (the #206 section's leg 6).
+if [ "$DECISIONS_MODE" = error ] && [ -z "$DECISIONS_ARCH" ]; then
+  DECISIONS_ARCH="docs/archive"
 fi
 
 # The train's branch names in stacking order (ticket #176): filled BEFORE each branch stacks,
@@ -172,6 +323,11 @@ git checkout -q --detach "$DL_REMOTE/$DL_BASE" || dl_die "cannot check out $DL_R
 base_ref="$DL_REMOTE/$DL_BASE"
 previous=""
 records=""
+# The record's per-branch facts (the train record's fields 2 and 3): the remote head at
+# gate time and the stacked head. The compaction step (ticket #280) rewrites the TOP
+# branch's stacked head when the gate adds a compaction commit on the stack.
+stack_src=()
+stack_gated=()
 
 # upstream_of BRANCH: the commit after which the branch's own commits start.
 upstream_of() {
@@ -186,7 +342,8 @@ upstream_of() {
 # The rebase step auto-resolves a conflict only when EVERY unmerged file is covered by
 # a deterministic rule; a single uncovered file refuses exactly as before (exit 3,
 # branch named). The rules:
-#   docs/DECISIONS.md — decisions-chronological-union: keep both additions, ordered by
+#   the resolved docs.decisions path (default docs/DECISIONS.md, ticket #274) —
+#     decisions-chronological-union: keep both additions, ordered by
 #     the date line (`- YYYY-MM-DD …`), the lower train branch breaking ties; entries
 #     already present in the shared context collapse (union, not concatenation) — and a
 #     context entry that the upper side rewrote to a same-dated amendment is dropped
@@ -198,8 +355,11 @@ upstream_of() {
 #     the dated entries and pushes the non-entry remainder to the tail, reordering
 #     body content (a section header landed at the tail of the 2026-11-30 feat/134
 #     rebase) instead of refusing.
-#   tests/smoke.sh — smoke-additive-both: an additive hunk on either side survives
-#     (`git merge-file --union` keeps both, in file order, lower branch first).
+#   tests/smoke.sh and tests/smoke-parts/* — smoke-additive-both: an additive hunk on
+#     either side survives (`git merge-file --union` keeps both, in file order, lower
+#     branch first). The part directory joined in #326: two smoke-area branches each
+#     adding parts collide on the shared manifest (the part files themselves stack
+#     cleanly), and the union keeps both sides' lines.
 #   the resolved docs.ledger path (when docs.prd is set) — ledger-row-union: the spec
 #     ledger's rows compose — every row of both sides survives, a row one side ticked is
 #     ticked, a row one side numbered keeps its number; anything else (row text changed
@@ -221,10 +381,11 @@ RULE_LEDGER="ledger-row-union"
 # conflict_rule FILE — echo the rule covering FILE, or nothing.
 conflict_rule() {
   case "$1" in
-    docs/DECISIONS.md) printf '%s\n' "$RULE_DECISIONS" ;;
-    tests/smoke.sh) printf '%s\n' "$RULE_SMOKE" ;;
+    tests/smoke.sh | tests/smoke-parts/*) printf '%s\n' "$RULE_SMOKE" ;;
     *)
-      if [ "$LEDGER_MODE" = active ] && [ -n "$LEDGER_UNION" ] && [ "$1" = "$LEDGER_REL" ]; then
+      if [ "$DECISIONS_MODE" = active ] && [ -n "$DECISIONS_REL" ] && [ "$1" = "$DECISIONS_REL" ]; then
+        printf '%s\n' "$RULE_DECISIONS"
+      elif [ "$LEDGER_MODE" = active ] && [ -n "$LEDGER_UNION" ] && [ "$1" = "$LEDGER_REL" ]; then
         printf '%s\n' "$RULE_LEDGER"
       fi
       ;;
@@ -294,7 +455,7 @@ resolve_decisions() {
   fi
   for ((i = 0; i < p; i++)); do printf '%s\n' "${a[$i]}"; done
   local seen drop btmp ctmp d cs cn
-  seen=$(mktemp); drop=$(mktemp); btmp=$(mktemp); ctmp=$(mktemp)
+  seen=$(mktemp "$GT_TMP/seen.XXXXXX"); drop=$(mktemp "$GT_TMP/drop.XXXXXX"); btmp=$(mktemp "$GT_TMP/btmp.XXXXXX"); ctmp=$(mktemp "$GT_TMP/ctmp.XXXXXX")
   # Seed the dedup map with the shared head: a tail entry the context ALREADY
   # carries in the prefix must not be re-appended (dedup against the context,
   # not only against the tails).
@@ -449,9 +610,31 @@ stack_branch() {
   exit 3
 }
 
+# --- the maintenance lane's provenance (ticket #283) --------------------------------------
+# A dl/maint-* branch is written only by scripts/maint-branch.sh: ONE commit on the
+# base, carrying the trailer `Maintenance-Branch: <branch>`. Anything else wearing the
+# name — a hand-made branch, a reused round — refuses the train before any stacking or
+# check runs (rc 2, the usage family, like a branch that does not exist). The prefix
+# mirrors MAINT_BRANCH_PREFIX in extension/src/maint.ts; the extension's stage check
+# skips the same class, and the merge books no ticket for it.
+check_maint_provenance() {
+  local mb=$1 count trailer
+  count=$(git rev-list --count "$DL_REMOTE/$DL_BASE..$DL_REMOTE/$mb")
+  if [ "$count" != 1 ]; then
+    dl_die "$mb wears the maintenance name dl/maint-* but was not written by scripts/maint-branch.sh — it carries $count commits on the base, not one"
+  fi
+  trailer=$(git log -1 --format='%(trailers:key=Maintenance-Branch,valueonly=true)' "$DL_REMOTE/$mb" 2>/dev/null)
+  if [ "$trailer" != "$mb" ]; then
+    dl_die "$mb wears the maintenance name dl/maint-* but was not written by scripts/maint-branch.sh — its commit carries no Maintenance-Branch trailer naming it"
+  fi
+}
+
 for branch in "$@"; do
   git rev-parse -q --verify "$DL_REMOTE/$branch^{commit}" >/dev/null ||
     dl_die "$DL_REMOTE/$branch does not exist (push the branch first)"
+  case "$branch" in
+    dl/maint-*) check_maint_provenance "$branch" ;;
+  esac
   source_head=$(git rev-parse "$DL_REMOTE/$branch")
   git branch -q -f "train-$branch" "$source_head"
   git checkout -q "train-$branch"
@@ -459,7 +642,8 @@ for branch in "$@"; do
   stack_branch "$branch"
   base_ref="train-$branch"
   previous=$branch
-  records+="$branch $source_head $(git rev-parse HEAD) pending"$'\n'
+  stack_src+=("$source_head")
+  stack_gated+=("$(git rev-parse HEAD)")
   echo "stacked $branch -> $(git rev-parse --short HEAD)"
 done
 
@@ -473,15 +657,95 @@ if [ -n "$setup" ]; then
   fi
 fi
 
-# check_field INDEX FIELD DEFAULT: a field of checks[INDEX]; a plain string entry is its own command.
-check_field() {
-  local entry
-  entry=$(cfg "checks.$1" "")
-  case "$entry" in
-    "{"*) cfg "checks.$1.$2" "$3" ;;
-    *) if [ "$2" = command ]; then printf '%s\n' "$entry"; else printf '%s\n' "$3"; fi ;;
+# --- the in-gate journal compaction step (ticket #280) ------------------------------------
+# The gate's verdict accumulators live from here on: every step below (this one,
+# ledger, prose, decisions) and every configured check folds its verdict into them.
+all_green=yes
+summary=""
+failures=""
+# The hysteresis's gate side. When the STACKED journal is OVER the trigger
+# (prose.decision_entries, default 100), the gate compacts it with
+# scripts/docs-archive.sh journal --apply — the move lands at the prose.decision_keep
+# floor (default 40) — and commits the result as ONE extra commit on the stacked
+# train, BEFORE any check runs. The built-in decisions step then verifies the
+# reconstruction (the #212 contract, unchanged). The compaction commit rides the TOP
+# of the stack: the train-<last> ref and the record's gated head follow it, so
+# merge-train replays and merges it with the last branch — the compaction reaches
+# main without a ticket, ever.
+#
+# The arms mirror the decisions step's: `prose: false` removes the step entirely (no
+# line, no log file); an undeterminable journal path leaves the train to the decisions
+# check, which reddens fail-closed; a missing journal has nothing to compact. A
+# MALFORMED trigger is a NOTE, never a failure: the over/under call is undeterminable,
+# so the step suspends with one line and the train proceeds (a warning-riding config
+# still gates — the #292/#294 posture). A FAILED compaction is the opposite: fail
+# closed, `compact` joins the failing list.
+#
+# run_compact_step — the step body; its lines go to stdout (the caller tees them to
+# the log AND the gate output). rc 0 = done, within the trigger, or suspended; rc 1 = red.
+run_compact_step() {
+  local knob n last
+  knob=$(cfg prose.decision_entries 100)
+  case $knob in
+    "" | *[!0-9]* | 0 | 0*)
+      echo "compact: prose.decision_entries \"$knob\" is not a positive integer — gate compaction suspended; fix the config"
+      return 0
+      ;;
   esac
+  if [ ! -f "$DECISIONS_REL" ]; then
+    echo "compact: no $DECISIONS_REL in the train — nothing to compact"
+    return 0
+  fi
+  n=$(dl_journal_index "$DECISIONS_REL" | LC_ALL=C awk 'END{print NR}')
+  if [ "$n" -le "$knob" ]; then
+    echo "compact: $DECISIONS_REL has $n entries, within the trigger $knob — nothing to do"
+    return 0
+  fi
+  echo "compact: $DECISIONS_REL has $n entries, over the trigger $knob — compacting to the keep floor"
+  if ! "$scripts_dir/docs-archive.sh" journal --apply 2>&1; then
+    echo "compact: the compaction failed (the carrier's refusal or a failed verification) — nothing committed"
+    return 1
+  fi
+  if [ -z "$(git status --porcelain -- "$DECISIONS_REL" "$DECISIONS_ARCH")" ]; then
+    echo "compact: the carrier moved nothing (the Standing decisions section clamps the span) — no commit"
+    return 0
+  fi
+  git add -A -- "$DECISIONS_REL"
+  [ -d "$DECISIONS_ARCH" ] && git add -A -- "$DECISIONS_ARCH"
+  if ! git commit -q -m "docs: compact the decisions journal to the keep floor (gate step)"; then
+    echo "compact: the compaction commit failed — the train is red"
+    return 1
+  fi
+  # The commit rides the TOP of the stack: the record's gated head follows it (the
+  # parent reads the move off HEAD itself — this function runs in a command
+  # substitution, a subshell whose array writes cannot cross the boundary). The ref:
+  # the commit already advanced the checked-out train ref; only a detached HEAD (a
+  # gate_setup that left it so) needs the ref moved by hand.
+  last=${stacked[$((${#stacked[@]} - 1))]}
+  if [ "$(git symbolic-ref -q HEAD 2>/dev/null || true)" != "refs/heads/train-$last" ]; then
+    git update-ref "refs/heads/train-$last" HEAD
+  fi
+  echo "compact: committed $(git rev-parse --short HEAD) — one compaction commit on train-$last"
+  return 0
 }
+
+if [ "$(cfg prose '')" != false ] && [ "$DECISIONS_MODE" = active ]; then
+  compact_pre=$(git rev-parse HEAD)
+  compact_out=$(run_compact_step 2>&1)
+  compact_rc=$?
+  # A moved HEAD is the compaction commit: the TOP branch's gated head follows it.
+  compact_post=$(git rev-parse HEAD)
+  if [ "$compact_pre" != "$compact_post" ]; then
+    stack_gated[${#stack_gated[@]} - 1]=$compact_post
+  fi
+  printf '%s\n' "$compact_out" >"$logs/train-compact.log"
+  [ -n "$compact_out" ] && printf '%s\n' "$compact_out"
+  echo "compact rc=$compact_rc (log: $logs/train-compact.log)"
+  if [ "$compact_rc" -ne 0 ]; then
+    all_green=""
+    failures="${failures:+$failures,}compact"
+  fi
+fi
 
 # --- the built-in ledger step (ticket #189) ---------------------------------------------
 # A BUILT-IN check named `ledger` running on the stacked train whenever docs.prd is set
@@ -576,7 +840,7 @@ run_ledger_step() {
   fi
   if git cat-file -e "$DL_REMOTE/$DL_BASE:$LEDGER_REL" 2>/dev/null; then
     has_base=yes
-    base_file=$(mktemp) || { echo "ledger: cannot create a temporary file"; return 1; }
+    base_file=$(mktemp "$GT_TMP/ledgerbase.XXXXXX") || { echo "ledger: cannot create a temporary file"; return 1; }
     if ! git show "$DL_REMOTE/$DL_BASE:$LEDGER_REL" >"$base_file" 2>/dev/null; then
       rc2=1
     else
@@ -656,7 +920,7 @@ run_ledger_step() {
     if ! command -v gh >/dev/null 2>&1; then
       qcause="gh is not on PATH"
     else
-      errf=$(mktemp) || errf=/dev/null
+      errf=$(mktemp "$GT_TMP/gherr.XXXXXX") || errf=/dev/null
       if rows=$(gh issue list --state closed --limit 200 --json number,labels 2>"$errf"); then
         if [ -z "$rows" ]; then
           qcause="the tracker returned an empty body"
@@ -739,7 +1003,7 @@ for r in rows:
   else
     shape_ok=yes
     for ((shape_i = 0; shape_i < ${#stacked[@]}; shape_i++)); do
-      shape_tmp=$(mktemp) || { shape_ok=no; break; }
+      shape_tmp=$(mktemp "$GT_TMP/shape.XXXXXX") || { shape_ok=no; break; }
       shape_temps+=("$shape_tmp")
       if [ "$shape_i" -eq 0 ]; then
         if [ "$has_base" = yes ]; then
@@ -787,9 +1051,6 @@ for r in rows:
   return 0
 }
 
-all_green=yes
-summary=""
-failures=""
 # The built-in ledger step (ticket #189): detail lines to $logs/train-ledger.log AND the
 # gate output; a red step joins the failing list like any configured check.
 ledger_out=$(run_ledger_step 2>&1)
@@ -827,7 +1088,7 @@ else
   # The selector's stderr is CAPTURED, not dropped: a stale/corrupt installed selector
   # crashes node, and the `*` fallback below names that crash (ticket #206 review round 2).
   # The mktemp-else-/dev/null fallback is the errf idiom of the ledger step above.
-  prose_sel_stderr=$(mktemp) || prose_sel_stderr=/dev/null
+  prose_sel_stderr=$(mktemp "$GT_TMP/prosesel.XXXXXX") || prose_sel_stderr=/dev/null
   prose_sel=$(node "$prose_src/prose-gate.ts" "$DL_REMOTE/$DL_BASE" 2>"$prose_sel_stderr")
   prose_selrc=$?
   prose_lines=()
@@ -866,18 +1127,22 @@ else
   [ "$prose_sel_stderr" != /dev/null ] && rm -f "$prose_sel_stderr"
 fi
 
-# The compaction-archive skip (ticket #213): docs-archive.sh moves the OLDEST journal
-# entries VERBATIM to docs/archive/DECISIONS-*.md, and the old text carries banned
+# The compaction-archive skip (ticket #213; derived archive dir, ticket #274):
+# docs-archive.sh moves the OLDEST journal entries VERBATIM to the archive dir beside
+# the journal (<journal-dir>/archive/, DECISIONS-*.md — docs/archive/ with the default
+# path), and the old text carries banned
 # words and over-limit sentences — they are the archive's content, never new prose.
-# Every file under docs/archive/ is dropped from the lint set BEFORE the lint runs.
-# The skip is pinned to that directory (the smoke's legs 5/6 of the #206 section):
-# the same text at any other path still reddens the check.
+# Every file under that directory is dropped from the lint set BEFORE the lint runs.
+# The skip is pinned to the directory (the smoke's legs 5/6 of the #206 section):
+# the same text at any other path still reddens the check. Under DECISIONS_MODE=error
+# the journal — and with it the derived archive dir — is unknown: DECISIONS_ARCH falls
+# back to the default dir at the resolution block above (ticket #294), and the skip holds.
 prose_skipped=0
 if [ "$prose_mode" = on ] && [ ${#prose_files[@]} -gt 0 ]; then
   prose_kept=()
   for prose_pf in "${prose_files[@]}"; do
     case $prose_pf in
-      docs/archive/*) prose_skipped=$((prose_skipped + 1)) ;;
+      "$DECISIONS_ARCH"/*) prose_skipped=$((prose_skipped + 1)) ;;
       *) prose_kept+=("$prose_pf") ;;
     esac
   done
@@ -894,7 +1159,7 @@ run_prose_step() {
   local n=${#prose_files[@]} out rc=0
   if [ "$n" -eq 0 ]; then
     if [ "$prose_skipped" -gt 0 ]; then
-      echo "prose ok ($prose_skipped docs/archive/ file(s) skipped — the compaction archive holds verbatim old text)"
+      echo "prose ok ($prose_skipped $DECISIONS_ARCH/ file(s) skipped — the compaction archive holds verbatim old text)"
     else
       echo "prose ok (no prose.paths file changed in the train)"
     fi
@@ -905,7 +1170,7 @@ run_prose_step() {
   case "$rc" in
     0)
       if [ "$prose_skipped" -gt 0 ]; then
-        echo "prose ok ($n file(s) checked, no findings; $prose_skipped docs/archive/ file(s) skipped)"
+        echo "prose ok ($n file(s) checked, no findings; $prose_skipped $DECISIONS_ARCH/ file(s) skipped)"
       else
         echo "prose ok ($n file(s) checked, no findings)"
       fi
@@ -931,19 +1196,19 @@ fi
 
 # --- the built-in decisions step (ticket #211) --------------------------------------
 # A BUILT-IN check named `decisions` riding the SAME on/off as the prose check
-# (plain-language spec §7.1): the journal docs/DECISIONS.md is append-only, and the
-# check is green exactly when the train's change to it only adds lines at the end.
-# A mid-file edit, a deletion or a reorder reddens it, naming the first changed old
-# line — UNLESS the train carries a verified compaction (ticket #212): a red append
-# verdict accepts when the train ADDS docs/archive/DECISIONS-*.md files whose entries,
-# put back in date order, plus the surviving live entries, carry every base entry in
-# order (decisions_compact_ok below; SPEC §14). The base blob comes from the gate's own base
-# ref; the train side is the
-# working-tree file (the train top, checked out here). `docs/DECISIONS.md` absent OR
+# (plain-language spec §7.1): the journal — the RESOLVED docs.decisions path (ticket
+# #274) — is append-only, and the check is green exactly when the train's change to it
+# only adds lines at the end. A mid-file edit, a deletion or a reorder reddens it, naming
+# the first changed old line — UNLESS the train carries a verified compaction (ticket
+# #212): a red append verdict accepts when the train ADDS archive files under the
+# directory beside the journal (decisions_compact_ok below; SPEC §14). The base blob comes
+# from the gate's own base ref; the train side is the
+# working-tree file (the train top, checked out here). The journal absent OR
 # EMPTY on the base passes — there is no old line to preserve, so every line of the
 # train is an append. `prose: false` removes
 # the check entirely (no line, no log file), exactly like the prose step; the
-# undeterminable case (the selector errored) reddens naming the same cause.
+# undeterminable case (the selector errored, or the journal path cannot resolve) reddens
+# naming the same cause.
 # The base blob's EXISTENCE is settled with `git cat-file -e` before the absent/
 # empty green applies (review-211 round 2 finding 2): a present-but-unreadable
 # journal is a crash, never an absent journal — fail-closed.
@@ -952,24 +1217,30 @@ run_decisions_step() {
     echo "decisions: $prose_err"
     return 1
   fi
-  local base_file head_file=docs/DECISIONS.md out
-  base_file=$(mktemp) || { echo "decisions: the check could not build its temp file"; return 1; }
-  if ! git cat-file -e "$DL_REMOTE/$DL_BASE:docs/DECISIONS.md" 2>/dev/null; then
+  # The journal path resolved at the top (ticket #274): an undeterminable path reddens
+  # fail-closed, exactly like an undeterminable selector.
+  if [ "$DECISIONS_MODE" = error ]; then
+    echo "decisions: $DECISIONS_ERR"
+    return 1
+  fi
+  local base_file head_file="$DECISIONS_REL" out
+  base_file=$(mktemp "$GT_TMP/decbase.XXXXXX") || { echo "decisions: the check could not build its temp file"; return 1; }
+  if ! git cat-file -e "$DL_REMOTE/$DL_BASE:$DECISIONS_REL" 2>/dev/null; then
     # Absent on the base: there is no old line to preserve, so every train line
     # is an append.
     rm -f "$base_file"
     if [ -e "$head_file" ]; then
-      echo "decisions ok (docs/DECISIONS.md is new on the base — every line is an append)"
+      echo "decisions ok ($DECISIONS_REL is new on the base — every line is an append)"
     else
-      echo "decisions ok (no docs/DECISIONS.md in the train)"
+      echo "decisions ok (no $DECISIONS_REL in the train)"
     fi
     return 0
   fi
-  if ! git show "$DL_REMOTE/$DL_BASE:docs/DECISIONS.md" >"$base_file" 2>/dev/null; then
+  if ! git show "$DL_REMOTE/$DL_BASE:$DECISIONS_REL" >"$base_file" 2>/dev/null; then
     # The path EXISTS on the base but could not be read: undeterminable, not
     # absent. An object-store crash must never green the check (review-211
     # round 2 finding 2 — the fail-open posture the old folded condition carried).
-    echo "decisions: docs/DECISIONS.md exists on $DL_REMOTE/$DL_BASE but could not be read — the check is undeterminable (fail-closed)"
+    echo "decisions: $DECISIONS_REL exists on $DL_REMOTE/$DL_BASE but could not be read — the check is undeterminable (fail-closed)"
     rm -f "$base_file"
     return 1
   fi
@@ -980,15 +1251,15 @@ run_decisions_step() {
     # The guard keeps "green exactly when only appends" true in that state.
     rm -f "$base_file"
     if [ -e "$head_file" ]; then
-      echo "decisions ok (docs/DECISIONS.md is empty on the base — every line is an append)"
+      echo "decisions ok ($DECISIONS_REL is empty on the base — every line is an append)"
     else
-      echo "decisions ok (no docs/DECISIONS.md in the train)"
+      echo "decisions ok (no $DECISIONS_REL in the train)"
     fi
     return 0
   fi
   if [ ! -e "$head_file" ]; then
     rm -f "$base_file"
-    echo "decisions: the train deleted docs/DECISIONS.md — the journal is append-only (scripts/decision.sh)"
+    echo "decisions: the train deleted $DECISIONS_REL — the journal is append-only (scripts/decision.sh)"
     return 1
   fi
   # The first changed old line: the first line where base and train-top differ, or the
@@ -1016,26 +1287,27 @@ run_decisions_step() {
   esac
   if [ -n "$compact_ok" ]; then
     rm -f "$base_file"
-    echo "decisions ok (the train compacted docs/DECISIONS.md — every base entry survives in the archive files the train adds, in order)"
+    echo "decisions ok (the train compacted $DECISIONS_REL — every base entry survives in the archive files the train adds, in order)"
     return 0
   fi
   case "$out" in
     *" c")
       rm -f "$base_file"
-      echo "decisions: the train changed docs/DECISIONS.md at old line ${out%% *} — the journal is append-only (scripts/decision.sh)"
+      echo "decisions: the train changed $DECISIONS_REL at old line ${out%% *} — the journal is append-only (scripts/decision.sh)"
       return 1 ;;
     *" r")
       rm -f "$base_file"
-      echo "decisions: the train removed docs/DECISIONS.md old line ${out%% *} — the journal is append-only (scripts/decision.sh)"
+      echo "decisions: the train removed $DECISIONS_REL old line ${out%% *} — the journal is append-only (scripts/decision.sh)"
       return 1 ;;
   esac
   rm -f "$base_file"
-  echo "decisions ok (the train only appends to docs/DECISIONS.md)"
+  echo "decisions ok (the train only appends to $DECISIONS_REL)"
   return 0
 }
 # decisions_compact_ok BASE_FILE — the compaction leg of the decisions check (ticket
-# #212). Green exactly when the train ADDS at least one docs/archive/DECISIONS-*.md
-# file AND the entries of those archives — put back in filename-date order, the name
+# #212; derived archive dir, ticket #274). Green exactly when the train ADDS at least
+# one archive file under the directory beside the journal (DECISIONS-*.md) AND the
+# entries of those archives — put back in filename-date order, the name
 # breaking ties, a name the script did not mint sorting first — followed by the
 # surviving entries of the train-top journal, carry every entry of the base journal IN
 # ORDER (a prefix of the reconstruction). Entries appended at the tail of the same
@@ -1043,10 +1315,10 @@ run_decisions_step() {
 # reconstruction. A dropped or altered old entry breaks the prefix and stays red. No
 # added archive is no compaction: the caller keeps leg one's verdict.
 decisions_compact_ok() {
-  local base_file=$1 head_file=docs/DECISIONS.md f date comb bfile rc
+  local base_file=$1 head_file="$DECISIONS_REL" f date comb bfile rest rc
   local -a archives=()
   # The archive files the train ADDS: present on the train top, absent on the base.
-  for f in docs/archive/DECISIONS-*.md; do
+  for f in "$DECISIONS_ARCH"/DECISIONS-*.md; do
     [ -e "$f" ] || continue
     git cat-file -e "$DL_REMOTE/$DL_BASE:$f" 2>/dev/null && continue
     archives+=("$f")
@@ -1056,12 +1328,13 @@ decisions_compact_ok() {
   # hand-minted names read 0000-00-00 and sort first, deterministically).
   local sorted
   sorted=$(for f in "${archives[@]}"; do
-    date=$(printf '%s\n' "$f" | sed -E 's#^docs/archive/DECISIONS-([0-9]{4}-[0-9]{2}-[0-9]{2})--.*#\1#')
+    rest=${f#"$DECISIONS_ARCH"/DECISIONS-}
+    date=${rest%%--*}
     case $date in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) date=0000-00-00 ;; esac
     printf '%s\t%s\n' "$date" "$f"
   done | LC_ALL=C sort -t$'\t' -k1,1 -k2,2 | cut -f2-)
-  comb=$(mktemp) || return 1
-  bfile=$(mktemp) || { rm -f "$comb"; return 1; }
+  comb=$(mktemp "$GT_TMP/comb.XXXXXX") || return 1
+  bfile=$(mktemp "$GT_TMP/bfile.XXXXXX") || { rm -f "$comb"; return 1; }
   dl_journal_index "$base_file" | cut -f3- >"$bfile"
   {
     while IFS= read -r f; do
@@ -1093,18 +1366,176 @@ if [ "$prose_mode" != off ]; then
   fi
 fi
 
-count=$(cfg_len checks)
-for ((i = 0; i < count; i++)); do
-  name=$(check_field "$i" name "check-$((i + 1))")
+# --- check execution (ticket #288: the configured checks run in parallel) ---------------
+# Every configured check runs on the stacked train top, each with its own log file.
+# The non-serial checks launch together and run at the same time; a heavy check still
+# takes its slot through heavy.sh, so the machine-wide heavy.slots limit holds. A
+# check carrying `serial: true` is kept out of the parallel set: it runs alone, after
+# the set drains, in config order. Every check finishes before the result is decided,
+# and the report lines keep the config order and the old shape — the first failing
+# check in config order is named first.
+check_rc_dir=$(mktemp -d "$GT_TMP/rc.XXXXXX") || dl_die "cannot create the check rc directory"
+# The runner pids still in flight (indexed by check position, cleared once waited).
+# Every index starts bound: a serial check is never launched in the parallel phase,
+# and `set -u` refuses an unbound ELEMENT reference even on a declared array.
+declare -a check_pids=()
+for ((i = 0; i < count; i++)); do check_pids[i]=""; done
+
+# check_stall_secs INDEX — the stall bound of checks[INDEX] in whole seconds, or ""
+# when the check carries no usable stall_minutes (absent, zero, negative, malformed).
+# A fraction is allowed (0.05 = 3 s); the bound never drops below one second.
+# The value may arrive in EXPONENTIAL notation: the JSON readers render a tiny bound
+# exponentially (jq `1E-7`, python3 `1e-05`), so the parser accepts either case and
+# sign — a valid bound is never dropped as malformed (ticket #309).
+check_stall_secs() {
+  awk -v m="$(check_field "$1" stall_minutes "")" 'BEGIN {
+    if (m !~ /^[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$/) exit 1
+    if (m + 0 <= 0) exit 1
+    s = int(m * 60)
+    print (s < 1 ? 1 : s)
+  }'
+}
+
+# check_log_mtime LOG — the log's last-modification epoch seconds, "" when unreadable
+# (the stall guard then treats the log as fresh: a stat failure never stops a check).
+check_log_mtime() {
+  local mt
+  mt=$(stat -c %Y "$1" 2>/dev/null) || mt=$(stat -f %m "$1" 2>/dev/null) || true
+  printf '%s' "$mt"
+}
+
+# check_log INDEX — the check's log path. The index folds in ahead of the sanitised name
+# (ticket #309), so no two checks can ever share a log path: the duplicate-name refusal
+# at config load is the contract, the index is the belt — a config that slips past the
+# refusal (this script reads the config with its own jq/python3, not loadConfig) still
+# gives every check its own log.
+check_log() {
+  local name
+  name=$(check_field "$1" name "check-$(( $1 + 1 ))")
+  printf '%s\n' "$logs/train-$1-${name//[^A-Za-z0-9_.-]/_}.log"
+}
+
+# check_runner INDEX — run checks[INDEX] to its end and record its rc in the rc dir.
+# The check runs in its OWN process group (job control), so a stall kill reaches the
+# whole tree — a heavy check's slot fd rides with it. The wrapper writes the check's
+# rc when the check ends; the runner reads the rcfile's existence as the completion
+# signal, so no process-state probing is needed. Launched in the background for a
+# parallel check and for a serial one (waited on at once): the body is the same.
+check_runner() {
+  local i=$1
+  local command heavy stall log rcfile inner mt idle
   command=$(check_field "$i" command "")
   heavy=$(check_field "$i" heavy true)
-  log="$logs/train-${name//[^A-Za-z0-9_.-]/_}.log"
+  stall=$(check_stall_secs "$i")
+  log=$(check_log "$i")
+  rcfile="$check_rc_dir/$i"
+  set -m
   if [ "$heavy" = false ]; then
-    bash -c "$command" >"$log" 2>&1
+    { bash -c "$command"; printf '%s' "$?" >"$rcfile"; } >"$log" 2>&1 &
   else
-    "$scripts_dir/heavy.sh" bash -c "$command" >"$log" 2>&1
+    { "$scripts_dir/heavy.sh" bash -c "$command"; printf '%s' "$?" >"$rcfile"; } >"$log" 2>&1 &
   fi
-  rc=$?
+  inner=$!
+  set +m
+  # A gate that is interrupted must not orphan its checks: they sit in their own
+  # process groups, so a signal to the gate alone would miss them. The runner's
+  # trap forwards the stop to the check's group, escalating TERM to KILL.
+  stop_inner() {
+    kill -TERM -- "-$inner" 2>/dev/null
+    local n=0
+    while [ "$n" -lt 5 ] && kill -0 "$inner" 2>/dev/null; do sleep 0.2; n=$((n + 1)); done
+    kill -KILL -- "-$inner" 2>/dev/null
+  }
+  trap 'stop_inner; exit 143' TERM INT HUP
+  if [ -z "$stall" ]; then
+    wait "$inner"
+    return 0
+  fi
+  # The stall guard: a log quiet for `stall` seconds stops the whole group. The
+  # quiet window opens at launch, so a heavy check queued behind a busy slot
+  # counts too — a check that cannot start is a check that cannot pass.
+  while [ ! -e "$rcfile" ]; do
+    sleep 1
+    [ -e "$rcfile" ] && break
+    mt=$(check_log_mtime "$log")
+    [ -n "$mt" ] || continue
+    idle=$(( $(date +%s) - mt ))
+    [ "$idle" -ge "$stall" ] || continue
+    stop_inner
+    printf 'stalled: no output for %s minute(s) — the check was stopped (rc 124)\n' \
+      "$(check_field "$i" stall_minutes "")" >>"$log"
+    wait "$inner" 2>/dev/null
+    # The rc is the runner's (124, the watchdog's stopped-child code) — unless the
+    # check finished inside the kill race and the wrapper wrote its own rc first.
+    [ -e "$rcfile" ] || printf '%s' 124 >"$rcfile"
+    return 0
+  done
+  wait "$inner" 2>/dev/null
+  return 0
+}
+
+# gate_stop_runners — the gate's own stop: remove the run's temp directory (ticket #390),
+# TERM every runner in flight (each forwards to its check's group), give the escalation
+# a moment, then KILL the runners left.
+# Cleared entries keep a recycled pid out of every kill. Invoked via the traps below
+# (shellcheck cannot trace trap-by-name).
+# shellcheck disable=SC2329
+gate_stop_runners() {
+  trap - EXIT INT TERM HUP
+  rm -rf "$GT_TMP"
+  local p any=""
+  for p in ${check_pids[@]+"${check_pids[@]}"}; do
+    [ -n "$p" ] && any=yes
+  done
+  rm -rf "$check_rc_dir"
+  [ -n "$any" ] || return 0
+  for p in ${check_pids[@]+"${check_pids[@]}"}; do
+    [ -n "$p" ] && kill -TERM "$p" 2>/dev/null
+  done
+  sleep 1.5
+  for p in ${check_pids[@]+"${check_pids[@]}"}; do
+    [ -n "$p" ] && kill -KILL "$p" 2>/dev/null
+  done
+}
+trap gate_stop_runners EXIT
+trap 'gate_stop_runners; exit 143' INT TERM HUP
+
+# The parallel set: every non-serial check launches at once. Heavy checks queue inside
+# heavy.sh, so the machine-wide slot limit holds without any gate-side coordination.
+for ((i = 0; i < count; i++)); do
+  if [ "$(check_field "$i" serial false)" = false ]; then
+    check_runner "$i" &
+    check_pids[i]=$!
+  fi
+done
+for ((i = 0; i < count; i++)); do
+  [ -n "${check_pids[i]}" ] || continue
+  wait "${check_pids[i]}"
+  check_pids[i]=""
+done
+# The serial set: each runs alone, after the parallel set has drained, in config order.
+# Membership comes from the config field, not from the pid array (cleared entries mark
+# "waited", not "serial").
+for ((i = 0; i < count; i++)); do
+  [ "$(check_field "$i" serial false)" = false ] && continue
+  check_runner "$i" &
+  check_pids[i]=$!
+  wait "${check_pids[i]}"
+  check_pids[i]=""
+done
+
+# The report: config order, the old line shape, the old summary extraction. A check
+# whose runner died without recording an rc is red (fail-closed).
+for ((i = 0; i < count; i++)); do
+  name=$(check_field "$i" name "check-$((i + 1))")
+  log=$(check_log "$i")
+  rcfile="$check_rc_dir/$i"
+  if [ -e "$rcfile" ]; then
+    rc=$(cat "$rcfile")
+    [[ "$rc" =~ ^[0-9]+$ ]] || rc=1
+  else
+    rc=1
+  fi
   echo "$name rc=$rc (log: $log)"
   [ "$rc" -eq 0 ] || {
     all_green=""
@@ -1170,6 +1601,13 @@ fi
 
 git checkout -q --detach "$DL_REMOTE/$DL_BASE"
 if [ -n "$all_green" ]; then
+  # The record rows: the stacking loop's per-branch facts. The TOP branch's gated
+  # head carries the gate's compaction commit when the gate added one — the merge
+  # replays train-<branch> ranges against this head and verifies it (#251, #280).
+  records=""
+  for ((ri = 0; ri < ${#stacked[@]}; ri++)); do
+    records+="${stacked[ri]} ${stack_src[ri]} ${stack_gated[ri]} pending"$'\n'
+  done
   printf '%s' "$records" >"$train_file"
   # Per-train green ledger (ticket #251): one entry per green train, keyed by the base oid
   # and the ordered branch list; the ts-prefixed name lets the merge pick the newest entry

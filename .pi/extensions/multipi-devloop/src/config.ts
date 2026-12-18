@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import os from "node:os";
 
-export interface CheckSpec { name: string; command: string; heavy: boolean; summary?: string; }
+export interface CheckSpec { name: string; command: string; heavy: boolean; summary?: string; /** Keeps the check out of the gate's parallel set (ticket #288); it runs alone. Default false. */ serial: boolean; /** Stall guard bound in minutes (fractional allowed); absent when missing, zero, negative or malformed (ticket #288). */ stallMinutes?: number; }
 export interface HeavyConfig {
 	slots: number;
 	memoryMax?: string;
@@ -17,7 +17,22 @@ export interface HeavyConfig {
 	cleanTempMinutes: number;
 	pollSeconds: number;
 }
+/** The implementer capacity (ticket #287): the in-flight implementers of `devloop_dispatch`,
+ * the stop gate, the board census, the plan-loop ticket review and the ledger slice cap
+ * (2 × it). `heavy.slots` stays the machine-wide heavy-JOB limit of `heavy.sh` and the gate;
+ * the two limits have different costs and are configured apart. */
+export interface ImplementersConfig {
+	max: number;
+}
 export interface StopGateConfig { requireCleanTree: boolean; maxBlocks: number; }
+/** The gate block (ticket #286): train-composition settings. */
+export interface GateConfig {
+	/** The most branches in one gate train. The stop-gate fill rule holds an approved
+	 * branch while a related ticket is dl/in-review and fewer branches wait than this. */
+	trainMax: number;
+}
+/** The default gate.train_max (ticket #286): three branches per train. */
+export const DEFAULT_TRAIN_MAX = 3;
 export interface MergeConfig { method: string; deleteBranch: boolean; }
 
 /** Orchestrator-side bounds (spec 2026-11-15 §2): the devloop_* tool-call ceiling. */
@@ -69,7 +84,11 @@ export const DEVLOOP_CONFIG_KEYS = [
 	"checks[].name",
 	"checks[].command",
 	"checks[].heavy",
+	"checks[].serial",
+	"checks[].stall_minutes",
 	"checks[].summary",
+	"gate",
+	"gate.train_max",
 	"gate_setup",
 	"gate_worktree",
 	"worktree_dir",
@@ -84,6 +103,8 @@ export const DEVLOOP_CONFIG_KEYS = [
 	"scenarios.min_satisfaction",
 	"scenarios.sealed",
 	"child_silence_minutes",
+	"children",
+	"children.preamble",
 	"notes_dir",
 	"reports_dir",
 	"logs_dir",
@@ -96,6 +117,8 @@ export const DEVLOOP_CONFIG_KEYS = [
 	"heavy.clean_temp",
 	"heavy.clean_temp_minutes",
 	"heavy.poll_seconds",
+	"implementers",
+	"implementers.max",
 	"stop_gate",
 	"stop_gate.require_clean_tree",
 	"stop_gate.max_blocks",
@@ -139,6 +162,7 @@ export const DEVLOOP_CONFIG_KEYS = [
 	"docs",
 	"docs.prd",
 	"docs.ledger",
+	"docs.decisions",
 	"prose",
 	"prose.max_sentence_words",
 	"prose.max_paragraph_sentences",
@@ -148,6 +172,7 @@ export const DEVLOOP_CONFIG_KEYS = [
 	"prose.report_words.<role>",
 	"prose.decision_words",
 	"prose.decision_entries",
+	"prose.decision_keep",
 	"vars",
 	"vars.<name>",
 	"vars.<name>.file",
@@ -191,6 +216,13 @@ export interface ScenariosConfig {
 	sealed: number;
 }
 
+/** The children block (ticket #285): what every child reads around its role brief. */
+export interface ChildrenConfig {
+	/** Path to the operator preamble text (absolute, `~/`, or relative to the repo root).
+	 * Unset = no preamble; a set path that cannot be read refuses the dispatch. */
+	preamble?: string;
+}
+
 export interface DevloopConfig {
 	/** Main worktree root (where .devloop.json lives). */
 	root: string;
@@ -202,6 +234,8 @@ export interface DevloopConfig {
 	checks: CheckSpec[];
 	gateSetup?: string;
 	gateWorktree?: string;
+	/** The gate block (ticket #286); always present, defaults when the block is absent. */
+	gate: GateConfig;
 	/** Single dir holding all issue worktrees (default: <stateDir>/worktrees/<repo>; relative resolves against the repo PARENT). */
 	worktreeDir?: string;
 	/** Operating mode preset: "dark" turns scenarios on unless explicitly off; anything else is "collaborative". */
@@ -210,12 +244,16 @@ export interface DevloopConfig {
 	scenarios?: ScenariosConfig | false;
 	/** Watchdog: kill a child that emits no output for this many minutes (default 30). */
 	childSilenceMinutes: number;
+	/** What every child reads around its role brief (ticket #285); always present. */
+	children: ChildrenConfig;
 	/** May hold `{{name}}` placeholders of project variables (spec 2026-12-10-state-dir-variables). */
 	notesDir?: string;
 	/** Child reports folder (default <stateDir>/reports); may hold placeholders like `notesDir`. */
 	reportsDir?: string;
 	logsDir?: string;
 	heavy: HeavyConfig;
+	/** The implementer capacity (ticket #287); always present, defaults to `heavy.slots`. */
+	implementers: ImplementersConfig;
 	stopGate: StopGateConfig;
 	merge: MergeConfig;
 	/** Ask-token TTL / repo allowlist / posture (spec §11-P1); always present, defaults when the block is absent. */
@@ -243,14 +281,21 @@ export interface DevloopConfig {
 /** The docs keys (spec 2026-12-12-spec-ledger §1, ticket #187): the spec-ledger feature.
  * `prd` names the PRD file(s) — the intent, read-only to the loop; unset leaves the whole
  * feature dormant (spec §1: off by default). `ledger` names the ledger file; the default
- * `docs/PROGRESS.md` applies ONLY when `prd` is set. Both expand `{{name}}` variables. */
+ * `docs/PROGRESS.md` applies ONLY when `prd` is set. `decisions` names the decisions
+ * journal (ticket #274): its default applies ALWAYS — the journal has no dormancy. All
+ * three expand `{{name}}` variables. */
 export interface DocsConfig {
 	prd?: string[];
 	ledger?: string;
+	decisions?: string;
 }
 
 /** The default ledger path, applied only when `docs.prd` is set (spec ledger §1). */
 export const LEDGER_DEFAULT = "docs/PROGRESS.md";
+
+/** The default decisions-journal path (ticket #274): applied ALWAYS — the journal exists
+ * in every installation, with or without `docs.prd`, unlike the ledger default. */
+export const DECISIONS_DEFAULT = "docs/DECISIONS.md";
 
 /** The prose lint knobs (plain-language spec §2/§7.4, ticket #204): the `prose` block of
  * .devloop.json. `false` (the only off-switch) turns every part of the spec off; an
@@ -269,15 +314,21 @@ export interface ProseConfig {
 	reportWords: Record<string, number>;
 	/** The longest `decision.sh` entry (spec §7.4). */
 	decisionWords: number;
-	/** Entries after Standing decisions before `decisions: compact` (spec §7.4). */
+	/** The compaction TRIGGER (ticket #280): the journal is compact when its live
+	 * entries pass it — STRICTLY past, never at it. */
 	decisionEntries: number;
+	/** The compaction FLOOR (ticket #280): an over-trigger compaction moves the oldest
+	 * entries until the journal holds this many. The pair (trigger > floor) is the
+	 * hysteresis: compaction fires rarely and lands far from the trigger. */
+	decisionKeep: number;
 }
 
 /** The §2/§7.4 defaults of the prose block (the engine's rule defaults live in prose.ts). */
 export const DEFAULT_PROSE_PATHS: readonly string[] = ["*.md", "docs/**/*.md"];
 export const DEFAULT_PROSE_REPORT_WORDS: Readonly<Record<string, number>> = { implementer: 400, "code-reviewer": 600, verifier: 600, analyst: 800 };
 export const DEFAULT_DECISION_WORDS = 150;
-export const DEFAULT_DECISION_ENTRIES = 60;
+export const DEFAULT_DECISION_ENTRIES = 100;
+export const DEFAULT_DECISION_KEEP = 40;
 
 /** A fresh copy of the default prose config (the block is ON by default). */
 export function defaultProseConfig(): ProseConfig {
@@ -289,6 +340,7 @@ export function defaultProseConfig(): ProseConfig {
 		reportWords: { ...DEFAULT_PROSE_REPORT_WORDS },
 		decisionWords: DEFAULT_DECISION_WORDS,
 		decisionEntries: DEFAULT_DECISION_ENTRIES,
+		decisionKeep: DEFAULT_DECISION_KEEP,
 	};
 }
 
@@ -327,6 +379,7 @@ export function parseProseBlock(raw: unknown, warn: (m: string) => void, varValu
 	if ("max_paragraph_sentences" in o) cfg.maxParagraphSentences = knob("max_paragraph_sentences", o.max_paragraph_sentences, cfg.maxParagraphSentences);
 	if ("decision_words" in o) cfg.decisionWords = knob("decision_words", o.decision_words, cfg.decisionWords);
 	if ("decision_entries" in o) cfg.decisionEntries = knob("decision_entries", o.decision_entries, cfg.decisionEntries);
+	if ("decision_keep" in o) cfg.decisionKeep = knob("decision_keep", o.decision_keep, cfg.decisionKeep);
 	const strListKey = (key: string, v: unknown, d: readonly string[]): string[] => {
 		if (!Array.isArray(v)) {
 			warn(`prose.${key}: ${JSON.stringify(v)} is not a string array — falling back to the defaults`);
@@ -367,7 +420,7 @@ export function parseProseBlock(raw: unknown, warn: (m: string) => void, varValu
 
 /** Parse the `docs` block. Config-layer discipline: a malformed block coerces to `{}`;
  * `prd` accepts a single path or an array of paths (empty/non-string entries drop);
- * a non-string `ledger` reads as unset. */
+ * a non-string `ledger` or `decisions` reads as unset. */
 export function parseDocsBlock(raw: unknown): DocsConfig {
 	const o = (typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
 	const prdRaw = o.prd;
@@ -381,6 +434,8 @@ export function parseDocsBlock(raw: unknown): DocsConfig {
 	if (prd && prd.length > 0) out.prd = prd;
 	const ledger = str(o.ledger);
 	if (ledger) out.ledger = ledger;
+	const decisions = str(o.decisions);
+	if (decisions) out.decisions = decisions;
 	return out;
 }
 
@@ -391,6 +446,14 @@ export type DocsResolution =
 	| { status: "off" }
 	| { status: "ok"; prd: string[]; ledger: string }
 	| { status: "error"; error: string };
+
+/** The shared error of an unresolved placeholder in a docs key — the §6 wording
+ * (`docs/SPEC.md`: "cannot resolve `{{name}}`"), shared by both resolvers (ticket #187/#274). */
+function docsUnresolvedError(key: string, text: string, values: VarValues): string | null {
+	const missing = expand(text, values).missing;
+	if (missing.length === 0) return null;
+	return `${key}: cannot resolve \`{{${missing[0]}}}\` — the variable has no value (a config error: fix .devloop.json or the variable's file)`;
+}
 
 /**
  * The ONE resolver of the docs keys (spec ledger §1, ticket #187 — the gate ledger check
@@ -405,20 +468,33 @@ export function resolveDocsPaths(cfg: DevloopConfig, stamp?: VarValues | null): 
 	const prd = cfg.docs.prd;
 	if (!prd || prd.length === 0) return { status: "off" };
 	const values = stamp ?? resolveVars(cfg).values;
-	const unresolved = (key: string, text: string): string | null => {
-		const missing = expand(text, values).missing;
-		if (missing.length === 0) return null;
-		return `${key}: cannot resolve \`{{${missing[0]}}}\` — the variable has no value (a config error: fix .devloop.json or the variable's file)`;
-	};
 	for (const p of prd) {
-		const e = unresolved("docs.prd", p);
+		const e = docsUnresolvedError("docs.prd", p, values);
 		if (e) return { status: "error", error: e };
 	}
 	const ledgerRaw = cfg.docs.ledger ?? LEDGER_DEFAULT;
-	const el = unresolved("docs.ledger", ledgerRaw);
+	const el = docsUnresolvedError("docs.ledger", ledgerRaw, values);
 	if (el) return { status: "error", error: el };
 	const abs = (p: string): string => (p.startsWith("/") ? p : path.resolve(cfg.root, p));
 	return { status: "ok", prd: prd.map((p) => abs(expand(p, values).text)), ledger: abs(expand(ledgerRaw, values).text) };
+}
+
+/** The resolved decisions-journal path (ticket #274): `ok` with the ABSOLUTE path, or
+ * `error` naming the key and the variable. Unlike the ledger surface there is NO dormant
+ * state: `docs.decisions` unset applies DECISIONS_DEFAULT unconditionally — every
+ * installation carries the journal. Stamp-first with the same values and the same error
+ * wording as resolveDocsPaths (one grammar, TS and shell). */
+export type DecisionsResolution =
+	| { status: "ok"; path: string }
+	| { status: "error"; error: string };
+
+export function resolveDecisionsPath(cfg: DevloopConfig, stamp?: VarValues | null): DecisionsResolution {
+	const values = stamp ?? resolveVars(cfg).values;
+	const raw = cfg.docs.decisions ?? DECISIONS_DEFAULT;
+	const err = docsUnresolvedError("docs.decisions", raw, values);
+	if (err) return { status: "error", error: err };
+	const p = expand(raw, values).text;
+	return { status: "ok", path: p.startsWith("/") ? p : path.resolve(cfg.root, p) };
 }
 
 export interface Paths {
@@ -642,8 +718,20 @@ export function loadConfig(cwd: string, env: NodeJS.ProcessEnv = process.env): D
 		return null;
 	}
 	const h = (raw.heavy ?? {}) as Record<string, unknown>;
+	const ch = (raw.children ?? {}) as Record<string, unknown>;
+	const im = (raw.implementers ?? {}) as Record<string, unknown>;
 	const sg = (raw.stop_gate ?? {}) as Record<string, unknown>;
 	const mg = (raw.merge ?? {}) as Record<string, unknown>;
+	// gate.train_max (ticket #286): only a finite positive integer arms the bound — the
+	// implementers.max discipline. A malformed BLOCK falls back silently; a present-but-invalid
+	// VALUE warns (the operator's value is heard and rejected).
+	const gt = (typeof raw.gate === "object" && raw.gate !== null && !Array.isArray(raw.gate) ? raw.gate : {}) as Record<string, unknown>;
+	let trainMax = DEFAULT_TRAIN_MAX;
+	if ("train_max" in gt) {
+		const v = gt.train_max;
+		if (typeof v === "number" && Number.isInteger(v) && v >= 1) trainMax = v;
+		else console.warn(`devloop config: gate.train_max: ${v === undefined ? "(no value)" : JSON.stringify(v)} is not a positive integer — falling back to ${DEFAULT_TRAIN_MAX}`);
+	}
 	let scenarios: ScenariosConfig | false | undefined;
 	if (raw.scenarios === false) {
 		scenarios = false; // explicit off — wins even in a dark factory (spec §9)
@@ -675,15 +763,51 @@ export function loadConfig(cwd: string, env: NodeJS.ProcessEnv = process.env): D
 	const vars = parseVarsBlock(raw.vars, (w) => console.warn(`devloop config: ${w}`));
 	const { values: varValues } = resolveVars({ root, vars });
 	const checks: CheckSpec[] = checksRaw.map((c, i) => {
-		if (typeof c === "string") return { name: `check-${i + 1}`, command: c, heavy: true };
+		if (typeof c === "string") return { name: `check-${i + 1}`, command: c, heavy: true, serial: false };
 		const o = (c ?? {}) as Record<string, unknown>;
+		// stall_minutes: only a finite positive number arms the stall guard (the
+		// orchestrator.tool_timeout_minutes discipline): 0, negative or malformed ⇒ absent.
+		const stall = num(o.stall_minutes, -1);
 		return {
 			name: str(o.name, `check-${i + 1}`),
 			command: str(o.command),
 			heavy: bool(o.heavy, true),
 			summary: str(o.summary) || undefined,
+			serial: bool(o.serial, false),
+			stallMinutes: stall > 0 ? stall : undefined,
 		};
 	});
+	// Duplicate check names (ticket #309): a check's name identifies its report line and
+	// its log — two checks sharing one made the parallel gate write one log from two
+	// processes at once (interleaved lines, mixed summary extraction: a verdict that could
+	// be wrong in either direction). The contract: names are unique; the loader refuses
+	// the config, naming every duplicate and the 1-based positions of its checks. The
+	// gate mirrors the refusal shell-side (gate-train.sh reads the config itself).
+	// Plain-string entries resolve to the default name `check-<n>` first, so a string
+	// entry can collide with an explicit name.
+	const namePositions = new Map<string, number[]>();
+	for (const [i, c] of checks.entries()) {
+		const positions = namePositions.get(c.name) ?? [];
+		positions.push(i + 1);
+		namePositions.set(c.name, positions);
+	}
+	const dupDescriptions: string[] = [];
+	for (const [name, positions] of namePositions) {
+		if (positions.length > 1) dupDescriptions.push(`duplicate check name "${name}" at positions ${positions.join(", ")}`);
+	}
+	if (dupDescriptions.length > 0) {
+		throw new Error(`${dupDescriptions.join("; ")} — every check needs a unique name`);
+	}
+	const heavySlots = num(h.slots, 2);
+	// implementers.max (ticket #287): the implementer capacity, defaulting to heavy.slots so an
+	// existing config behaves the same. A present-but-invalid value is heard as rejected:
+	// the review-block discipline — a warning, then the heavy.slots fallback.
+	let implementersMax = heavySlots;
+	if ("max" in im) {
+		const v = im.max;
+		if (typeof v === "number" && Number.isInteger(v) && v >= 1) implementersMax = v;
+		else console.warn(`devloop config: implementers.max: ${JSON.stringify(v)} is not a positive integer — falling back to heavy.slots (${heavySlots})`);
+	}
 	return {
 		root,
 		baseBranch: str(raw.base_branch, "main"),
@@ -692,17 +816,19 @@ export function loadConfig(cwd: string, env: NodeJS.ProcessEnv = process.env): D
 		format: str(raw.format) || undefined,
 		formatExtensions: Array.isArray(raw.format_extensions) ? (raw.format_extensions as string[]) : undefined,
 		checks,
+		gate: { trainMax },
 		gateSetup: str(raw.gate_setup) || undefined,
 		gateWorktree: str(raw.gate_worktree) || undefined,
 		worktreeDir: str(raw.worktree_dir) || undefined,
 		factory: raw.factory === "dark" ? "dark" : "collaborative",
 		scenarios,
 		childSilenceMinutes: num(raw.child_silence_minutes, 30),
+		children: { preamble: str(ch.preamble) || undefined },
 		notesDir: str(raw.notes_dir) || undefined,
 		reportsDir: str(raw.reports_dir) || undefined,
 		logsDir: str(raw.logs_dir) || undefined,
 		heavy: {
-			slots: num(h.slots, 2),
+			slots: heavySlots,
 			memoryMax: str(h.memory_max) || undefined,
 			portEnv: str(h.port_env) || undefined,
 			portBase: num(h.port_base, 8600),
@@ -711,6 +837,7 @@ export function loadConfig(cwd: string, env: NodeJS.ProcessEnv = process.env): D
 			cleanTempMinutes: num(h.clean_temp_minutes, 120),
 			pollSeconds: num(h.poll_seconds, 10),
 		},
+		implementers: { max: implementersMax },
 		stopGate: { requireCleanTree: bool(sg.require_clean_tree, true), maxBlocks: num(sg.max_blocks, 5) },
 		merge: { method: str(mg.method, "squash"), deleteBranch: bool(mg.delete_branch, true) },
 		policy: parsePolicyBlock(raw.policy),
