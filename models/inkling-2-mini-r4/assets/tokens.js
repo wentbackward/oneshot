@@ -74,8 +74,10 @@ export const tokens = Object.freeze({
   walkSpeed: 2.5,
   windSpeed: 2.0,
 
-  // The water ripple size in metres.
+  // The water ripple size in metres, and the wave wavelength the ripple
+  // oscillates over, in metres.
   waveSize: 0.15,
+  rippleWavelength: 12,
   // The rolling hills: amplitude in metres, wavelength in metres.
   terrainAmplitude: 14,
   terrainWavelength: 90,
@@ -101,6 +103,8 @@ export const tokens = Object.freeze({
   cornerRadius: 12,
   // The hairline: the one panel border width.
   hairline: 1,
+  // The exit link: the offset from the page corner.
+  exitOffset: 12,
 
   // Sound levels, each in 0..1. No sound starts before the first user action.
   soundLevels: Object.freeze({ master: 0.75, wind: 0.55, birds: 0.3 }),

@@ -1,4 +1,18 @@
 # Decision log — Inkling 2 mini
 - 2026-12-18 — #256 Corner radius (12 px) tokenized, because quiet panels need one shape value. Per-time-of-day capture steps land with the scene ticket.
+- 2026-12-19 — #257 Discarded the stale 'blocked on #256' commit and moved the branch to the merged #256 base, since #256 is now merged (e67ed94).
+- 2026-12-19 — #257 The scene boots at dusk (2/3) as the design's reference screen; the walk ticket moves the camera to the walker's eye
+- 2026-12-19 — #257 Reflection texture is 512px square, a fixed standard size for the reflector's render target (no token exists)
+- 2026-12-19 — #257 Boot loads three@0.170.0 via the same import map and lockfile as the tests — browser CDN refused
+- 2026-12-19 — #257 The heavenly sphere is the sun by day (elevation ≥ 0) and hidden at night; stars carry the night look
+- 2026-12-19 — #257 Supersedes 2026-12-19 #257: the page loads three.js via the pinned jsdelivr import map (three@0.170.0), the same version the locked devDependency pins for tests
+- 2026-12-19 — #257 Lake ripples are a gentle brightness shimmer on the reflection (not a UV wobble) plus a Fresnel mix that leans toward the reflection at grazing angles; the wave wavelength is a named token (12 m) and the Fresnel term is evaluated per frame from the camera at the lake's centre. Alternatives: per-fragment GLSL Fresnel (rejected — the token-driven JS fresnel() stays the one shared rule) and UV distortion (rejected — it turns a mirror lake into a wobble)
 - 2026-12-19 — #263 hairline: 1px — the one panel border width, kept from the existing reference-page literal so the panel keeps the same look; the spec leaves the value to the token file. Alternatives: 2px for a heavier hairline, or a fractional 0.5px for crispness — both change the look the reference page shows.
 - 2026-12-19 — #263 HTML files get JS comment rules inside <script> blocks and <!-- --> elsewhere, so the no-literal check never skips an HTML line that is not a comment and never scans JS as HTML; alternatives: treat every HTML line as HTML (would scan JS comments as values) or drop HTML script blocks from the scan entirely (loses the sandbox's one reference page)
+- 2026-12-19 — #257 three.js (MIT) is the one library — pinned at 0.170.0 via the import map and the lockfile; the licence is recorded here per the repo guide
+- 2026-12-19 — #257 The reduced-motion support is a matchMedia gate on the page's animation loop, not CSS — a canvas product animates through JS, so CSS can freeze no transition that exists
+- 2026-12-19 — #257 Gate installs deps first: npm ci is the first check in models/inkling-2-mini-r4/checks.json so the stacked gate worktree (node_modules gitignored) installs the locked three@0.170.0 before the test loop
+- 2026-12-19 — #257 Build the exit link from tokens: add exitOffset (12) and hairline (1) to assets/tokens.js; paint the exit link inline in stillwater.html via the reference.html interpolation idiom; adopt the #263 hairline fix in reference.html — the branch predates #263
+- 2026-12-19 — #257 Boot mechanism: tests/scene.test.mjs imports the shipped inline module from a temp copy in the sandbox (dynamic import; a node:vm boot needs --experimental-vm-modules, which the gate cannot set). The temp file is removed in try/finally and may linger on a hard kill.
+- 2026-12-19 — #257 window.__boot in stillwater.html is a deliberate test seam: the boot test awaits it to hand the scene app back. It ships in production global scope by design; the shell ticket should move the boot into the page lifecycle and drop it.
+- 2026-12-19 — #257 Resize handling: the scene re-fits the canvas to the viewport on resize and applies devicePixelRatio at boot and on resize; the canvas is sized in device pixels.

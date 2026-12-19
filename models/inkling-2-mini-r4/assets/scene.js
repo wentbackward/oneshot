@@ -1,0 +1,205 @@
+// Stillwater scene — boots the valley: sky, fog, terrain, lake and sun.
+//
+// start(window) builds the scene from the tokens and the shipped
+// assets, applies the default time of day (dusk) and draws one frame.
+// applyTime(t) recolours the whole scene for a time of day t in
+// [0, 1]: the sky colour, the fog colour, the terrain vertex colours,
+// the lake tint, the light colour, the sun and the stars all change
+// together. update(timeSec) re-drives the lake (ripple phase and
+// Fresnel from the frame time) and draws the frame; the page wires
+// it to requestAnimationFrame.
+//
+// The page loads three.js via an import map (see stillwater.html). In
+// the browser it comes from the CDN; the tests import the locked local
+// copy. Every colour, size and spacing comes from the tokens; the only
+// values outside the token file are the named framing constants below.
+
+import * as THREE from "three";
+import { tokens } from "./tokens.js";
+import { createTerrainMesh, recolorTerrain, heightAt } from "./terrain.js";
+import { paletteForTime } from "./sky.js";
+import { createLake, ripplePhase, fresnel } from "./water.js";
+
+const DEFAULT_TIME = 2 / 3;             // dusk — the design's reference screen
+const FOV = 60;                         // degrees — the reference page's field of view
+const STAR_COUNT = 400;                 // stars across the sky dome
+const STAR_SIZE = 2.2;                  // points — the star size on screen
+const SUN_SPHERE_RADIUS = tokens.worldSize / 40;
+const CAMERA_HEIGHT_ABOVE_TERRAIN = 17; // m — establishing shot above the spawn hill
+const LIGHT_INTENSITY = 2.2;            // the key directional light
+const FILL_INTENSITY = 1.1;             // the sky-and-ground fill light
+// The lake plane is centred on the world origin at the token water
+// level; the Fresnel term is evaluated from the camera at that point.
+const LAKE_CENTRE = new THREE.Vector3(0, tokens.waterLevel, 0);
+
+// The cosine between the horizontal surface normal (straight up) and
+// the direction from the lake's centre to the camera — the standard
+// Schlick convention, close to 1 for a steep (top-down) look and
+// near 0 for a grazing one.
+function viewCosAngle(camera) {
+  const dir = camera.position.clone().sub(LAKE_CENTRE).normalize();
+  return Math.max(dir.y, 0.05);
+}
+
+function seededStar(i) {
+  const a = Math.imul(i + 1, 374761393) >>> 0;
+  const b = Math.imul(i + 1, 668265263) >>> 0;
+  const c = Math.imul(a + b, 1274126177) >>> 0;
+  const longitude = ((c / 4294967296) * 2 * Math.PI) % (2 * Math.PI);
+  const w = Math.imul(c ^ 0x5a5a5a5a, 2246822519) >>> 0;
+  const elevation = 0.15 + (w / 4294967296) * 1.35; // 8° .. 85°
+  return { longitude, elevation };
+}
+
+function createStars(palette, radius) {
+  const positions = new Float32Array(STAR_COUNT * 3);
+  for (let i = 0; i < STAR_COUNT; i++) {
+    const { longitude, elevation } = seededStar(i);
+    positions[i * 3] = radius * Math.cos(elevation) * Math.cos(longitude);
+    positions[i * 3 + 1] = radius * Math.sin(elevation);
+    positions[i * 3 + 2] = radius * Math.cos(elevation) * Math.sin(longitude);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  const material = new THREE.PointsMaterial({
+    color: new THREE.Color(palette.light),
+    size: STAR_SIZE,
+    sizeAttenuation: false,
+    depthWrite: false,
+    fog: false,
+  });
+  const stars = new THREE.Points(geometry, material);
+  stars.name = "stars";
+  return stars;
+}
+
+export function start(window) {
+  const document = window.document;
+  const canvas = document.getElementById("scene");
+  if (!canvas) throw new Error("scene: <canvas id=\"scene\"> is missing from the page");
+
+  const width = window.innerWidth || 800;
+  const height = window.innerHeight || 600;
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+  renderer.setPixelRatio(window.devicePixelRatio || 1);
+  renderer.setSize(width, height, false);
+
+  const scene = new THREE.Scene();
+  const initialPalette = paletteForTime(DEFAULT_TIME);
+  const background = new THREE.Color(initialPalette.sky);
+  scene.background = background;
+
+  const cameraFar = tokens.worldSize * 1.5;
+  const camera = new THREE.PerspectiveCamera(FOV, width / height, 0.1, cameraFar);
+  // An establishing valley shot: the camera sits above the south
+  // hills and looks across the valley at the lake, the hills behind
+  // it and the sky. The walk ticket moves the camera to the walker's
+  // eye.
+  const spawnZ = -tokens.worldSize * 0.28;
+  camera.position.set(0, heightAt(0, spawnZ) + CAMERA_HEIGHT_ABOVE_TERRAIN, spawnZ);
+  camera.lookAt(0, tokens.waterLevel, 0);
+
+  // Re-fit the renderer and camera to the viewport: the canvas is
+  // sized in device pixels at the window's device pixel ratio, and a
+  // resize re-applies both so the backing store never outlives the
+  // viewport.
+  function fit() {
+    const w = window.innerWidth || 800;
+    const h = window.innerHeight || 600;
+    renderer.setPixelRatio(window.devicePixelRatio || 1);
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  if (typeof window.addEventListener === "function") window.addEventListener("resize", fit);
+
+  const fog = new THREE.Fog(initialPalette.fog, tokens.fogDistances.near, tokens.fogDistances.far);
+  scene.fog = fog;
+
+  const light = new THREE.DirectionalLight(initialPalette.light, LIGHT_INTENSITY);
+  light.position.set(0, 1, -1);
+  scene.add(light);
+  scene.add(light.target);
+
+  // A soft fill from the sky (hemisphere light) so the valley reads
+  // even with a low sun. Both colours and the intensity derive from
+  // the tokens.
+  const fill = new THREE.HemisphereLight(initialPalette.sky, initialPalette.terrain, FILL_INTENSITY);
+  scene.add(fill);
+
+  const terrain = createTerrainMesh(initialPalette);
+  scene.add(terrain);
+
+  const lake = createLake(initialPalette);
+  scene.add(lake);
+
+  const domeRadius = tokens.worldSize;
+  const stars = createStars(initialPalette, domeRadius);
+  scene.add(stars);
+
+  const sun = new THREE.Mesh(
+    new THREE.SphereGeometry(SUN_SPHERE_RADIUS, 16, 16),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(initialPalette.sun), fog: false })
+  );
+  sun.name = "sun";
+  scene.add(sun);
+
+  const app = {
+    renderer,
+    scene,
+    camera,
+    terrain,
+    lake,
+    stars,
+    sun,
+    applyTime,
+    render,
+    update,
+  };
+
+  function applyTime(t) {
+    const palette = paletteForTime(t);
+    background.set(palette.sky);
+    fog.color.set(palette.fog);
+    light.color.set(palette.light);
+    fill.color.set(palette.sky);
+    fill.groundColor.set(palette.terrain);
+
+    const elevation = palette.sunElevation;
+    const elevationRad = (elevation * Math.PI) / 180;
+    const clampedRad = Math.max(elevation, 0) * (Math.PI / 180);
+    // The sun sits in the direction of the view (the camera looks
+    // north, into the valley), so the low dusk sun is in the frame.
+    light.position.set(0, Math.sin(clampedRad), Math.cos(clampedRad)).multiplyScalar(tokens.worldSize);
+    light.target.position.set(0, 0, 0);
+    sun.visible = elevation >= 0;
+    sun.position.set(0, Math.sin(elevationRad), Math.cos(elevationRad)).multiplyScalar(tokens.worldSize);
+    sun.material.color.set(palette.sun);
+
+    stars.visible = palette.stars;
+    stars.material.color.set(palette.light);
+
+    recolorTerrain(terrain, palette);
+    lake.material.uniforms.color.value.set(palette.water);
+    return palette;
+  }
+
+  function render() {
+    renderer.render(scene, camera);
+  }
+
+  // Re-drives the lake from the frame time — the ripple phase from
+  // the token wind speed, the Fresnel from the view angle — then draws
+  // the frame. Called once at boot and from the page's animation loop.
+  function update(timeSec) {
+    lake.material.uniforms.uRipplePhase.value = ripplePhase(timeSec);
+    lake.material.uniforms.uFresnel.value = fresnel(viewCosAngle(camera));
+    render();
+    return app;
+  }
+
+  applyTime(DEFAULT_TIME);
+  update(0);
+  return app;
+}
