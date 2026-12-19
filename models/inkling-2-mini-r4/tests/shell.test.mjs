@@ -47,7 +47,7 @@ try {
   console.error(`shell.test: the page did not boot: ${err.message}`);
   process.exit(1);
 }
-const { window: win, document, app, html, elements, fullscreen, raf } = boot;
+const { window: win, document, app, html, elements, fullscreen, raf, consoleErrors: bootConsoleErrors } = boot;
 
 if (boot.bootError) {
   console.error(`shell.test: the page did not boot: ${boot.bootError.message}`);
@@ -74,6 +74,10 @@ check("the page boots and hands the app back", () => {
 
 check("zero console errors are recorded at boot", () => {
   assert(consoleErrors.length === 0, `console.error called: ${consoleErrors.slice(0, 3).join(" | ")}`);
+  // boot.mjs replaces console.error for the whole inline-script import
+  // and hands the boot-time errors back on the boot result — assert the
+  // boot window is clean too, not just the post-boot window.
+  assert(bootConsoleErrors.length === 0, `console.error called during boot: ${bootConsoleErrors.slice(0, 3).join(" | ")}`);
 });
 
 check("the start screen renders the exact title 'Walk the valley'", () => {
@@ -250,6 +254,7 @@ check("setTime(t) drives the slider and the time state", () => {
 
 check("zero console errors are recorded across the whole run", () => {
   assert(consoleErrors.length === 0, `console.error called: ${consoleErrors.slice(0, 3).join(" | ")}`);
+  assert(bootConsoleErrors.length === 0, `console.error called during boot: ${bootConsoleErrors.slice(0, 3).join(" | ")}`);
 });
 
 check("check-back-links exits 0 on the shipped product", () => {
