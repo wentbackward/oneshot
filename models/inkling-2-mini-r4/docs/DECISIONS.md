@@ -12,3 +12,4 @@
 - 2026-12-19 — #257 three.js (MIT) is the one library — pinned at 0.170.0 via the import map and the lockfile; the licence is recorded here per the repo guide
 - 2026-12-19 — #257 The reduced-motion support is a matchMedia gate on the page's animation loop, not CSS — a canvas product animates through JS, so CSS can freeze no transition that exists
 - 2026-12-19 — #257 Gate installs deps first: npm ci is the first check in models/inkling-2-mini-r4/checks.json so the stacked gate worktree (node_modules gitignored) installs the locked three@0.170.0 before the test loop
+- 2026-12-19 — #257 Build the exit link from tokens: add exitOffset (12) and hairline (1) to assets/tokens.js; paint the exit link inline in stillwater.html via the reference.html interpolation idiom; adopt the #263 hairline fix in reference.html — the branch predates #263

@@ -15,14 +15,26 @@
 <style>
   html, body { margin: 0; padding: 0; overflow: hidden; height: 100%; }
   canvas#scene { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
-  a.exit { position: fixed; top: 12px; right: 12px; z-index: 2; font-family: sans-serif; }
 </style>
 </head>
 <body>
 <canvas id="scene"></canvas>
-<a class="exit" href="../../index.html">Exit</a>
+<a class="exit" id="exit-link" href="../../index.html">Exit</a>
 <script>
-  window.__boot = import('./assets/scene.js').then((m) => m.start(window)).then((app) => {
+  window.__boot = import('./assets/tokens.js').then(({ tokens }) => {
+    // The exit link is painted from the token file — no literal value is
+    // written here. The page draws its one frame whatever happens later,
+    // so the exit link is styled before the scene boots.
+    const exitLink = document.getElementById("exit-link");
+    if (exitLink) {
+      exitLink.style.position = "fixed";
+      exitLink.style.top = `${tokens.exitOffset}px`;
+      exitLink.style.right = `${tokens.exitOffset}px`;
+      exitLink.style.zIndex = "2";
+      exitLink.style.fontFamily = tokens.fonts.body;
+    }
+    return import('./assets/scene.js');
+  }).then((m) => m.start(window)).then((app) => {
     // Animate in the browser only — the boot test runs the same inline
     // module with a stub window and no animation loop. When the user
     // asks for reduced motion the loop never starts: the page draws
