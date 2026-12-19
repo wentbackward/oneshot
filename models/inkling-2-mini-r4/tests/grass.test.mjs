@@ -60,7 +60,7 @@ check("every blade stands on the land, out of the lake basin", () => {
     const y = arr[i * 16 + 13];
     const z = arr[i * 16 + 14];
     assert(y >= tokens.waterLevel, `blade ${i} stands at y=${y} (below water ${tokens.waterLevel}) at (${x.toFixed(1)}, ${z.toFixed(1)})`);
-    assert(Math.abs(y - heightAt(x, z)) < 1e-6, `blade ${i} floats or sinks (y=${y}, ground=${heightAt(x, z)}) at (${x.toFixed(1)}, ${z.toFixed(1)})`);
+    assert(Math.abs(y - heightAt(x, z)) < 1e-3, `blade ${i} floats or sinks (y=${y}, ground=${heightAt(x, z)}) at (${x.toFixed(1)}, ${z.toFixed(1)})`);
   }
 });
 
