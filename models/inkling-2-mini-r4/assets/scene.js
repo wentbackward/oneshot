@@ -268,10 +268,12 @@ export function start(window) {
   poseCamera();
   update(0);
 
+  // The page's animation loop: real elapsed time per frame (capped
+  // so a hidden tab can't teleport the walker), ticked by the scene.
   if (typeof window.requestAnimationFrame === "function") {
     let last = null;
     const loop = (time) => {
-      const dt = last === null ? 1 / 60 : Math.min((time - last) / 1000, 0.05);
+      const dt = last === null ? 1 / 60 : Math.min(Math.max((time - last) / 1000, 0), 0.1);
       last = time;
       tick(dt);
       window.requestAnimationFrame(loop);
