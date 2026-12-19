@@ -88,12 +88,17 @@
   // visible from the first frame and stays wired while the scene loads.
   // The scene is then imported and attached, so window.__stillwater
   // .setTime(t) drives the scene state as soon as the scene exists.
-  // The exit link is painted from the token file first, so it appears
-  // whatever happens later.
+  // The exit link is painted first — before the scene import and
+  // everything heavier — so it stays on the page whatever happens
+  // later, and its failure never blocks the rest of the boot. The boot
+  // is caught at the end, so a failed import never surfaces as an
+  // unhandled rejection in the browser (the test harness still sees
+  // window.__boot reject).
   const exitLink = document.getElementById("exit-link");
-  const boot = (async () => {
-    const { tokens } = await import('./assets/tokens.js');
-    if (exitLink) {
+  async function paintExitLink() {
+    if (!exitLink) return;
+    try {
+      const { tokens } = await import('./assets/tokens.js');
       const dusk = tokens.palettes.find((p) => p.name === 'dusk');
       exitLink.style.position = "fixed";
       exitLink.style.top = `${tokens.exitOffset}px`;
@@ -107,7 +112,12 @@
       exitLink.style.borderRadius = `${tokens.cornerRadius}px`;
       exitLink.style.padding = `${tokens.spacingScale[2]}px ${tokens.spacingScale[3]}px`;
       exitLink.style.background = "transparent";
+    } catch {
+      // The link still navigates; leave it plain.
     }
+  }
+  const boot = (async () => {
+    await paintExitLink();
     const reducedMotionOs = typeof window.matchMedia === "function"
       && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // localStorage can throw when storage is unavailable (private
@@ -127,6 +137,7 @@
     return app;
   })();
   window.__boot = boot;
+  boot.catch(() => {});
 </script>
 </body>
 </html>
