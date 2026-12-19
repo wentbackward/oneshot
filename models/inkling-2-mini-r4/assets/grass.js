@@ -108,13 +108,18 @@ function createMaterial(palette) {
   });
 }
 
-export function createGrass() {
+export function createGrass(options = {}) {
+  // The count is the token grassCount scaled by the render-quality
+  // level; the default is the token count.
+  const count = typeof options.count === "number" && Number.isInteger(options.count) && options.count > 0
+    ? options.count
+    : tokens.grassCount;
   const geometry = new THREE.PlaneGeometry(BLADE_WIDTH, 1, 1, 1);
   geometry.translate(0, 0.5, 0); // unit-height blade, base at y = 0
 
   const material = createMaterial(tokens.palettes[2]);
 
-  const mesh = new THREE.InstancedMesh(geometry, material, tokens.grassCount);
+  const mesh = new THREE.InstancedMesh(geometry, material, count);
   mesh.name = "grass";
   mesh.frustumCulled = false;
 
@@ -126,7 +131,7 @@ export function createGrass() {
   const position = new THREE.Vector3();
   const scale = new THREE.Vector3();
   const identity = new THREE.Quaternion();
-  for (let i = 0; i < tokens.grassCount; i++) {
+  for (let i = 0; i < count; i++) {
     const { x, z } = bladePoint(i);
     const height = BLADE_HEIGHT_MIN + hash(i, 7) * BLADE_HEIGHT_SPAN;
     position.set(x, heightAt(x, z), z);

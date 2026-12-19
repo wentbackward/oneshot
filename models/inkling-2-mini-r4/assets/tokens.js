@@ -108,6 +108,44 @@ export const tokens = Object.freeze({
 
   // Sound levels, each in 0..1. No sound starts before the first user action.
   soundLevels: Object.freeze({ master: 0.75, wind: 0.55, birds: 0.3 }),
+
+  // The shell's stored settings — the defaults. Mouse sensitivity is the
+  // camera feel (radians per pixel); the field of view is the camera feel
+  // (degrees); volume is the sound level (0..1, no sound yet — the sound
+  // ticket lands it); reduced motion is the motion gate; the render quality
+  // names the quality the scene was built at.
+  defaults: Object.freeze({
+    mouseSensitivity: 0.0025,
+    invertY: false,
+    fieldOfView: 60,
+    renderQuality: "medium",
+    volume: 0.75,
+    reducedMotion: false,
+  }),
+
+  // Render quality levels (low, medium, high) — the low setting lowers
+  // the grass count and the water reflection size, the high setting
+  // raises them. The default is the token defaults' medium level.
+  renderQualities: Object.freeze({
+    low: Object.freeze({ grassScale: 0.4, reflectionSize: 256 }),
+    medium: Object.freeze({ grassScale: 1, reflectionSize: 512 }),
+    high: Object.freeze({ grassScale: 1.25, reflectionSize: 1024 }),
+  }),
+
+  // The start screen hint: how long it stays in the world after Walk, in ms.
+  hintMs: 5000,
+
+  // The time-of-day slider step — arrows move the slider by this much.
+  timeStep: 0.05,
+
+  // The focus outline: the ring width and the offset from the element,
+  // in px — painted inline from tokens.
+  focusRingWidth: 2,
+  focusRingOffset: 2,
+
+  // The quiet-panel shadow — the one place the overlay panel floats
+  // over the canvas.
+  shadow: "0 12px 48px rgba(12, 10, 8, 0.5)",
 });
 
 export default tokens;

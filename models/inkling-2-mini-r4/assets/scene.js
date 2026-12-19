@@ -4,15 +4,18 @@
 // start(window, options) builds the scene from the tokens and the
 // shipped assets, applies the default time of day (dusk), poses the
 // camera at the walker's eye and draws one frame. The page passes
-// { reducedMotion } — the page owns the matchMedia read; this module
-// only owns the loop and honours the answer. WASD drives the walker
-// (the walk model in assets/walker.js), the mouse turns the look, and the
-// camera follows the walker at the seeded height field plus the token
-// eye height. applyTime(t) recolours the whole scene for a time of day
-// t in [0, 1]; update(timeSec) re-drives the lake (ripple phase and
-// Fresnel from the frame time) and draws the frame; tick(dt) walks,
-// sways the grass, poses the camera and draws the frame — the scene
-// wires it to requestAnimationFrame in start().
+// { reducedMotion, settings } — the page owns the matchMedia read and
+// the settings load; this module only owns the scene and honours the
+// answers: the field of view, the mouse sensitivity and invert-Y come
+// from the settings, the grass count and the reflection size come
+// from the render quality. The walker (assets/walker.js) is on the
+// WASD keys, the mouse turns the look, the camera follows the walker
+// at the seeded height field plus the token eye height. applyTime(t)
+// recolours the whole scene for a time of day t in [0, 1];
+// update(timeSec) re-drives the lake (ripple phase and Fresnel from
+// the frame time) and draws the frame; tick(dt) walks, sways the
+// grass, poses the camera and draws the frame — the scene wires it
+// to requestAnimationFrame in start().
 //
 // The page loads three.js via an import map (see stillwater.html). In
 // the browser it comes from the CDN; the tests import the locked local
@@ -27,8 +30,8 @@ import { createLake, ripplePhase, fresnel } from "./water.js";
 import { createWalker } from "./walker.js";
 import { createGrass } from "./grass.js";
 
-const DEFAULT_TIME = 2 / 3;             // dusk — the design's reference screen
-const FOV = 60;                         // degrees — the reference page's field of view
+// Dusk — the design's reference screen; the scene boots at this time of day.
+export const DEFAULT_TIME = 2 / 3;
 const STAR_COUNT = 400;                 // stars across the sky dome
 const STAR_SIZE = 2.2;                  // points — the star size on screen
 const SUN_SPHERE_RADIUS = tokens.worldSize / 40;
@@ -82,7 +85,12 @@ function createStars(palette, radius) {
 }
 
 export function start(window, options = {}) {
+  const settings = options.settings ?? {};
   const reducedMotion = options.reducedMotion === true;
+  const fieldOfView = typeof settings.fieldOfView === "number" && settings.fieldOfView > 0
+    ? settings.fieldOfView
+    : tokens.defaults.fieldOfView;
+  const renderQuality = tokens.renderQualities[settings.renderQuality] ?? tokens.renderQualities.medium;
   const document = window.document;
   const canvas = document.getElementById("scene");
   if (!canvas) throw new Error("scene: <canvas id=\"scene\"> is missing from the page");
@@ -100,7 +108,7 @@ export function start(window, options = {}) {
   scene.background = background;
 
   const cameraFar = tokens.worldSize * 1.5;
-  const camera = new THREE.PerspectiveCamera(FOV, width / height, 0.1, cameraFar);
+  const camera = new THREE.PerspectiveCamera(fieldOfView, width / height, 0.1, cameraFar);
   camera.rotation.order = "YXZ";
 
   // Re-fit the renderer and camera to the viewport: the canvas is
@@ -134,7 +142,7 @@ export function start(window, options = {}) {
   const terrain = createTerrainMesh(initialPalette);
   scene.add(terrain);
 
-  const lake = createLake(initialPalette);
+  const lake = createLake(initialPalette, { textureSize: renderQuality.reflectionSize });
   scene.add(lake);
 
   const domeRadius = tokens.worldSize;
@@ -150,9 +158,43 @@ export function start(window, options = {}) {
 
   // The walk: the walker stands on the spawn hill above the lake,
   // facing north into the valley, and the grass field covers the land.
-  const walker = createWalker({ x: 0, z: SPAWN_Z, yaw: Math.PI });
-  const grass = createGrass();
+  const walker = createWalker({
+    x: 0,
+    z: SPAWN_Z,
+    yaw: Math.PI,
+    sensitivity: typeof settings.mouseSensitivity === "number" && settings.mouseSensitivity > 0
+      ? settings.mouseSensitivity
+      : tokens.defaults.mouseSensitivity,
+    invertY: settings.invertY === true,
+  });
+  const grass = createGrass({ count: Math.round(tokens.grassCount * renderQuality.grassScale) });
   scene.add(grass.mesh);
+
+  // The reduced-motion preference is applied live: turning it on stops
+  // the loop (the scene holds the first frame); turning it off resumes
+  // it. The shell calls this from the settings dialog.
+  function setReducedMotion(v) {
+    const on = v === true;
+    if (on) stopLoop();
+    else startLoop();
+    return on;
+  }
+
+  // The field of view is the camera feel; the shell applies the stored
+  // setting live, from the settings dialog.
+  function setFieldOfView(v) {
+    camera.fov = Math.min(Math.max(typeof v === "number" && Number.isFinite(v) ? v : tokens.defaults.fieldOfView, 20), 120);
+    camera.updateProjectionMatrix();
+    return camera.fov;
+  }
+
+  // Pausing stops the walk; the scene keeps moving softly (grass sway,
+  // ripples) — only the walker holds still.
+  let paused = false;
+  function setPaused(v) {
+    paused = v === true;
+    return paused;
+  }
 
   const app = {
     renderer,
@@ -168,6 +210,9 @@ export function start(window, options = {}) {
     render,
     update,
     tick,
+    setFieldOfView,
+    setPaused,
+    setReducedMotion,
   };
 
   function applyTime(t) {
@@ -264,7 +309,7 @@ export function start(window, options = {}) {
   // frame. The scene's animation loop drives it; the tests call it
   // directly, with a fixed dt.
   function tick(dt) {
-    walker.move(dt, input);
+    if (!paused) walker.move(dt, input);
     elapsed += dt;
     grass.sway(elapsed);
     poseCamera();
@@ -281,17 +326,35 @@ export function start(window, options = {}) {
   // by the scene itself. reducedMotion is the page's answer to the
   // prefers-reduced-motion query: when it is set, the loop never
   // starts — the page draws the one frame the scene already rendered
-  // and stays still.
-  if (!reducedMotion && typeof window.requestAnimationFrame === "function") {
+  // and stays still. The loop can be started and stopped again — the
+  // settings dialog toggles the preference — so the same loop handle
+  // is kept and cancelled on stop.
+  let rafHandle = null;
+  let rafRunning = false;
+  function startLoop() {
+    if (rafRunning) return;
+    if (typeof window.requestAnimationFrame !== "function") return;
+    rafRunning = true;
     let last = null;
     const loop = (time) => {
+      if (!rafRunning) return;
       const dt = last === null ? 1 / 60 : Math.min(Math.max((time - last) / 1000, 0), 0.1);
       last = time;
       tick(dt);
-      window.requestAnimationFrame(loop);
+      rafHandle = window.requestAnimationFrame(loop);
     };
-    window.requestAnimationFrame(loop);
+    rafHandle = window.requestAnimationFrame(loop);
   }
+  function stopLoop() {
+    if (!rafRunning) return;
+    rafRunning = false;
+    if (rafHandle !== null && typeof window.cancelAnimationFrame === "function") {
+      window.cancelAnimationFrame(rafHandle);
+    }
+    rafHandle = null;
+  }
+
+  if (!reducedMotion) startLoop();
 
   return app;
 }
