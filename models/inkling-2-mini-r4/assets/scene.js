@@ -1,0 +1,163 @@
+// Stillwater scene — boots the valley: sky, fog, terrain, lake and sun.
+//
+// start(window) builds the scene from the tokens and the shipped
+// assets, applies the default time of day (dusk) and draws one frame.
+// applyTime(t) recolours the whole scene for a time of day t in
+// [0, 1]: the sky colour, the fog colour, the terrain vertex colours,
+// the lake tint, the light colour, the sun and the stars all change
+// together. render() draws a frame.
+//
+// The page loads three.js via an import map (see stillwater.html). In
+// the browser it comes from the CDN; the tests import the locked local
+// copy. Every colour, size and spacing comes from the tokens; the only
+// values outside the token file are the named framing constants below.
+
+import * as THREE from "three";
+import { tokens } from "./tokens.js";
+import { createTerrainMesh, recolorTerrain, heightAt } from "./terrain.js";
+import { paletteForTime, sunElevation, starsOn } from "./sky.js";
+import { createLake } from "./water.js";
+
+const DEFAULT_TIME = 2 / 3;             // dusk — the design's reference screen
+const FOV = 60;                         // degrees — the reference page's field of view
+const STAR_COUNT = 400;                 // stars across the sky dome
+const STAR_SIZE = 2.2;                  // points — the star size on screen
+const SUN_SPHERE_RADIUS = tokens.worldSize / 40;
+const CAMERA_HEIGHT_ABOVE_TERRAIN = 17; // m — establishing shot above the spawn hill
+const LIGHT_INTENSITY = 2.2;            // the key directional light
+const FILL_INTENSITY = 1.1;             // the sky-and-ground fill light
+
+function seededStar(i) {
+  const a = Math.imul(i + 1, 374761393) >>> 0;
+  const b = Math.imul(i + 1, 668265263) >>> 0;
+  const c = Math.imul(a + b, 1274126177) >>> 0;
+  const longitude = ((c / 4294967296) * 2 * Math.PI) % (2 * Math.PI);
+  const w = Math.imul(c ^ 0x5a5a5a5a, 2246822519) >>> 0;
+  const elevation = 0.15 + (w / 4294967296) * 1.35; // 8° .. 85°
+  return { longitude, elevation };
+}
+
+function createStars(palette, radius) {
+  const positions = new Float32Array(STAR_COUNT * 3);
+  for (let i = 0; i < STAR_COUNT; i++) {
+    const { longitude, elevation } = seededStar(i);
+    positions[i * 3] = radius * Math.cos(elevation) * Math.cos(longitude);
+    positions[i * 3 + 1] = radius * Math.sin(elevation);
+    positions[i * 3 + 2] = radius * Math.cos(elevation) * Math.sin(longitude);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  const material = new THREE.PointsMaterial({
+    color: new THREE.Color(palette.light),
+    size: STAR_SIZE,
+    sizeAttenuation: false,
+    depthWrite: false,
+  });
+  const stars = new THREE.Points(geometry, material);
+  stars.name = "stars";
+  return stars;
+}
+
+export function start(window) {
+  const document = window.document;
+  const canvas = document.getElementById("scene");
+  if (!canvas) throw new Error("scene: <canvas id=\"scene\"> is missing from the page");
+
+  const width = window.innerWidth || 800;
+  const height = window.innerHeight || 600;
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+  renderer.setSize(width, height, false);
+
+  const scene = new THREE.Scene();
+  const background = new THREE.Color(tokens.palettes[2].sky);
+  scene.background = background;
+
+  const cameraFar = tokens.worldSize * 1.5;
+  const camera = new THREE.PerspectiveCamera(FOV, width / height, 0.1, cameraFar);
+  // An establishing valley shot: the camera sits above the south
+  // hills and looks across the valley at the lake, the hills behind
+  // it and the sky. The walk ticket moves the camera to the walker's
+  // eye.
+  const spawnZ = -tokens.worldSize * 0.28;
+  camera.position.set(0, heightAt(0, spawnZ) + CAMERA_HEIGHT_ABOVE_TERRAIN, spawnZ);
+  camera.lookAt(0, tokens.waterLevel, 0);
+
+  const fog = new THREE.Fog(tokens.palettes[2].fog, tokens.fogDistances.near, tokens.fogDistances.far);
+  scene.fog = fog;
+
+  const light = new THREE.DirectionalLight(tokens.palettes[2].light, LIGHT_INTENSITY);
+  light.position.set(0, 1, -1);
+  scene.add(light);
+  scene.add(light.target);
+
+  // A soft fill from the sky (hemisphere light) so the valley reads
+  // even with a low sun. Both colours and the intensity derive from
+  // the tokens.
+  const fill = new THREE.HemisphereLight(tokens.palettes[2].sky, tokens.palettes[2].terrain, FILL_INTENSITY);
+  scene.add(fill);
+
+  const terrain = createTerrainMesh();
+  scene.add(terrain);
+
+  const lake = createLake();
+  scene.add(lake);
+
+  const domeRadius = tokens.worldSize;
+  const stars = createStars(tokens.palettes[3], domeRadius);
+  scene.add(stars);
+
+  const sun = new THREE.Mesh(
+    new THREE.SphereGeometry(SUN_SPHERE_RADIUS, 16, 16),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(tokens.palettes[2].sun), fog: false })
+  );
+  sun.name = "sun";
+  scene.add(sun);
+
+  const app = {
+    renderer,
+    scene,
+    camera,
+    terrain,
+    lake,
+    stars,
+    sun,
+    applyTime,
+    render,
+  };
+
+  function applyTime(t) {
+    const palette = paletteForTime(t);
+    background.set(palette.sky);
+    fog.color.set(palette.fog);
+    light.color.set(palette.light);
+    fill.color.set(palette.sky);
+    fill.groundColor.set(palette.terrain);
+
+    const elevation = palette.sunElevation;
+    const elevationRad = (elevation * Math.PI) / 180;
+    const clampedRad = Math.max(elevation, 0) * (Math.PI / 180);
+    // The sun sits in the direction of the view (the camera looks
+    // north, into the valley), so the low dusk sun is in the frame.
+    light.position.set(0, Math.sin(clampedRad), Math.cos(clampedRad)).multiplyScalar(tokens.worldSize);
+    light.target.position.set(0, 0, 0);
+    sun.visible = elevation >= 0;
+    sun.position.set(0, Math.sin(elevationRad), Math.cos(elevationRad)).multiplyScalar(tokens.worldSize);
+    sun.material.color.set(palette.sun);
+
+    stars.visible = palette.stars;
+    stars.material.color.set(palette.light);
+
+    recolorTerrain(terrain, palette);
+    lake.material.uniforms.color.value.set(palette.water);
+    return palette;
+  }
+
+  function render() {
+    renderer.render(scene, camera);
+  }
+
+  applyTime(DEFAULT_TIME);
+  render();
+  return app;
+}
