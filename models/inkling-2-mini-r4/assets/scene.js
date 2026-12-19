@@ -195,6 +195,10 @@ export function start(window, options = {}) {
     recolorTerrain(terrain, palette);
     lake.material.uniforms.color.value.set(palette.water);
     grass.material.uniforms.uColor.value.set(palette.grass);
+    // The renderer re-sets the grass fog uniform from the scene fog on
+    // every draw, so this line is not what fogs the grass — it only
+    // keeps the boot-time snapshot honest for anything that reads the
+    // uniform without drawing.
     grass.material.uniforms.fogColor.value.set(palette.fog);
     return palette;
   }
