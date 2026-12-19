@@ -11,3 +11,4 @@
 - 2026-12-19 — #263 HTML files get JS comment rules inside <script> blocks and <!-- --> elsewhere, so the no-literal check never skips an HTML line that is not a comment and never scans JS as HTML; alternatives: treat every HTML line as HTML (would scan JS comments as values) or drop HTML script blocks from the scan entirely (loses the sandbox's one reference page)
 - 2026-12-19 — #257 three.js (MIT) is the one library — pinned at 0.170.0 via the import map and the lockfile; the licence is recorded here per the repo guide
 - 2026-12-19 — #257 The reduced-motion support is a matchMedia gate on the page's animation loop, not CSS — a canvas product animates through JS, so CSS can freeze no transition that exists
+- 2026-12-19 — #257 Gate installs deps first: npm ci is the first check in models/inkling-2-mini-r4/checks.json so the stacked gate worktree (node_modules gitignored) installs the locked three@0.170.0 before the test loop
