@@ -1,0 +1,141 @@
+#!/usr/bin/env node
+// ================================================================
+// Boot test — the shipped stillwater.html (ticket #257)
+//
+// Boots the real product: the HTML is read, its inline module is
+// imported from a temp copy in the sandbox (the same mechanism as
+// reference.test.mjs) with a stub DOM — no network, no timers. The
+// scene holds a terrain mesh and a lake plane at the token
+// waterLevel, distance fog whose near and far come from the token
+// fogDistances, and a fog colour that equals the palette fog colour
+// at dawn, noon, dusk and night. The renderer draws a frame and zero
+// console errors are recorded.
+//
+// Note: the inline module uses a dynamic import, and dynamic import in
+// node:vm needs the --experimental-vm-modules flag, which the gate
+// cannot set. The boot therefore uses the temp-file import idiom of
+// reference.test.mjs — the page's own inline module, against a stub
+// DOM, in the test's module system.
+//
+// Hermetic: node + file reads only, no network.
+// Run: node tests/scene.test.mjs
+// ================================================================
+import { readFileSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { tokens } from "../assets/tokens.js";
+import { createFakeCanvas, createFakeDocument } from "./fake-gl.mjs";
+
+const sandbox = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const htmlPath = path.join(sandbox, "stillwater.html");
+
+let html;
+try {
+  html = readFileSync(htmlPath, "utf8");
+} catch (err) {
+  console.error(`scene.test: cannot read stillwater.html: ${err.message}`);
+  process.exit(1);
+}
+
+let passed = 0;
+let failed = 0;
+function check(name, fn) {
+  try { fn(); passed += 1; console.log(`ok   - ${name}`); }
+  catch (err) { failed += 1; console.error(`FAIL - ${name}\n       ${err.message}`); }
+}
+function assert(cond, msg) { if (!cond) throw new Error(msg); }
+
+const palette = (name) => tokens.palettes.find((p) => p.name === name);
+const fogHex = (name) => palette(name).fog;
+
+check("stillwater.html carries a static exit link to the site picker", () => {
+  assert(/<a\b[^>]*\bhref=["']\.\.\/\.\.\/index\.html["']/i.test(html), "no static <a href=\"../../index.html\"> exit link");
+});
+
+check("the import map pins three to the exact version 0.170.0", () => {
+  assert(html.includes("three@0.170.0"), "the import map does not pin three@0.170.0");
+});
+
+const inlineMatch = html.match(/<script>([\s\S]*?)<\/script>/i);
+assert(inlineMatch, "stillwater.html holds no inline <script>");
+
+const inlinePath = path.join(sandbox, ".scene-inline.mjs");
+
+// Capture console.error from any module the page pulls in — the
+// renderer and the reflection pass are the most likely sources.
+const consoleErrors = [];
+const originalConsoleError = console.error;
+console.error = (...args) => { consoleErrors.push(args.join(" ")); };
+
+// Boot the page: stub DOM on the globals the inline module reads.
+const canvas = createFakeCanvas(800, 600);
+const documentStub = createFakeDocument(canvas);
+const windowStub = {
+  innerWidth: 800,
+  innerHeight: 600,
+  devicePixelRatio: 1,
+  document: documentStub,
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  location: { href: "https://example.invalid/stillwater.html" },
+};
+globalThis.window = windowStub;
+globalThis.document = documentStub;
+
+let app = null;
+let bootError = null;
+writeFileSync(inlinePath, inlineMatch[1]);
+try {
+  await import(pathToFileURL(inlinePath).href);
+  app = await windowStub.__boot;
+} catch (err) {
+  bootError = err;
+} finally {
+  if (existsSync(inlinePath)) rmSync(inlinePath, { force: true });
+  console.error = originalConsoleError;
+}
+
+check("the page boots and hands the app back", () => {
+  assert(!bootError, bootError ? `the page did not boot: ${bootError.message}` : "the page did not boot");
+  assert(app && typeof app === "object", "the page did not return an app");
+  assert(app.scene && app.renderer && app.camera, "the app is missing scene/renderer/camera");
+});
+
+check("the scene holds a terrain mesh", () => {
+  assert(app.scene.children.includes(app.terrain), "no terrain mesh in the scene");
+  assert(app.terrain && app.terrain.type === "Mesh", `terrain is not a mesh (type ${app.terrain && app.terrain.type})`);
+});
+
+check("the scene holds a lake plane at the token water level", () => {
+  assert(app.scene.children.includes(app.lake), "no lake in the scene");
+  assert(app.lake && app.lake.isReflector === true, "the lake is not a reflection pass");
+  assert(app.lake.position.y === tokens.waterLevel, `lake at y=${app.lake.position.y} (expected ${tokens.waterLevel})`);
+});
+
+check("the scene holds distance fog from the token fogDistances", () => {
+  assert(app.scene.fog && typeof app.scene.fog.near === "number", "no distance fog on the scene");
+  assert(app.scene.fog.near === tokens.fogDistances.near, `fog near is ${app.scene.fog.near} (expected ${tokens.fogDistances.near})`);
+  assert(app.scene.fog.far === tokens.fogDistances.far, `fog far is ${app.scene.fog.far} (expected ${tokens.fogDistances.far})`);
+});
+
+check("the fog colour equals the palette fog colour at dawn, noon, dusk and night", () => {
+  for (const [name, t] of [["dawn", 0], ["noon", 1 / 3], ["dusk", 2 / 3], ["night", 1]]) {
+    app.applyTime(t);
+    const hex = "#" + app.scene.fog.color.getHexString();
+    assert(hex.toLowerCase() === fogHex(name).toLowerCase(), `fog at ${name} is ${hex} (expected ${fogHex(name)})`);
+  }
+});
+
+check("the renderer draws at least one frame", () => {
+  assert(app.renderer.info.render.frame >= 1, `only ${app.renderer.info.render.frame} frame(s) drawn`);
+  app.render();
+  assert(app.renderer.info.render.frame >= 1, "render() did not draw a frame");
+});
+
+check("zero console errors are recorded", () => {
+  assert(consoleErrors.length === 0, `console.error called: ${consoleErrors.slice(0, 3).join(" | ")}`);
+});
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

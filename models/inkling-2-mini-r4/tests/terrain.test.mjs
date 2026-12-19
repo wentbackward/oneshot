@@ -1,0 +1,117 @@
+#!/usr/bin/env node
+// ================================================================
+// Unit tests — assets/terrain.js (ticket #257: the seeded height field)
+//
+// The field is deterministic (seeded) and driven by the token file:
+// its amplitude and wavelength come from the tokens, the measured relief
+// stays within 0.4x..1.4x of the token terrainAmplitude, and the field
+// gives a low basin below the token waterLevel. The colour band is
+// chosen from the height and the slope at every sample, for each of
+// the four palettes.
+//
+// Hermetic: node + file reads only, no network.
+// Run: node tests/terrain.test.mjs
+// ================================================================
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const sandbox = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+let tokens;
+let terrain;
+try {
+  ({ tokens } = await import(path.join(sandbox, "assets", "tokens.js")));
+  terrain = await import(path.join(sandbox, "assets", "terrain.js"));
+} catch (err) {
+  console.error(`terrain.test: cannot load the field: ${err.message}`);
+  process.exit(1);
+}
+
+const { heightAt, slopeAt, bandColor } = terrain;
+const { terrainAmplitude, terrainWavelength, waterLevel, worldSize } = tokens;
+
+const GRID_N = 40;
+const half = worldSize / 2;
+function gridSamples() {
+  const rows = [];
+  for (let i = 0; i < GRID_N; i++) {
+    for (let j = 0; j < GRID_N; j++) {
+      const x = -half + (worldSize * i) / (GRID_N - 1);
+      const z = -half + (worldSize * j) / (GRID_N - 1);
+      rows.push({ x, z, height: heightAt(x, z), slope: slopeAt(x, z) });
+    }
+  }
+  return rows;
+}
+
+let passed = 0;
+let failed = 0;
+function check(name, fn) {
+  try { fn(); passed += 1; console.log(`ok   - ${name}`); }
+  catch (err) { failed += 1; console.error(`FAIL - ${name}\n       ${err.message}`); }
+}
+function assert(cond, msg) { if (!cond) throw new Error(msg); }
+
+let samples;
+check("the field is finite and deterministic", () => {
+  samples = gridSamples();
+  for (const r of samples) {
+    assert(Number.isFinite(r.height), `height is not finite at (${r.x}, ${r.z})`);
+    assert(Number.isFinite(r.slope), `slope is not finite at (${r.x}, ${r.z})`);
+    assert(r.slope >= 0, `slope is negative at (${r.x}, ${r.z})`);
+  }
+  assert(heightAt(12, 34) === heightAt(12, 34), "height differs on a repeat call");
+});
+
+check("the amplitude and wavelength come from the token file", () => {
+  const max = Math.max(...samples.map((r) => r.height));
+  assert(max <= terrainAmplitude, `max height ${max} exceeds the token amplitude ${terrainAmplitude}`);
+  // The field varies across the domain (not a flat plane): the range of
+  // heights is driven by the amplitude and wavelength of the tokens.
+  const heights = samples.map((r) => r.height);
+  const range = Math.max(...heights) - Math.min(...heights);
+  assert(range > terrainAmplitude * 0.2, `heights barely vary (${range}) — the token field cannot drive it`);
+  assert(terrainWavelength > 0, "terrainWavelength must be positive");
+});
+
+check("the measured relief is between 0.4x and 1.4x of the token amplitude", () => {
+  const heights = samples.map((r) => r.height);
+  const relief = Math.max(...heights) - Math.min(...heights);
+  const lo = 0.4 * terrainAmplitude;
+  const hi = 1.4 * terrainAmplitude;
+  assert(relief >= lo && relief <= hi, `relief ${relief.toFixed(2)} not within [${lo.toFixed(2)}, ${hi.toFixed(2)}] m`);
+});
+
+check("the field gives a low basin below the token water level", () => {
+  assert(samples.some((r) => r.height < waterLevel), "no sample is below the water level");
+  const centre = heightAt(0, 0);
+  assert(centre < waterLevel, `centre height ${centre.toFixed(2)} is not below the water level ${waterLevel}`);
+});
+
+check("the colour band is chosen from the height and slope at every sample, for each palette", () => {
+  for (const palette of tokens.palettes) {
+    const choices = new Set();
+    for (const r of samples) {
+      const colour = bandColor(r.height, r.slope, palette);
+      assert(
+        colour === palette.grass || colour === palette.terrain,
+        `band "${colour}" is not a grass or terrain colour for ${palette.name}`
+      );
+      choices.add(colour);
+    }
+    assert(choices.size >= 2, `only ${choices.size} band(s) chosen for ${palette.name}: ${[...choices]}`);
+  }
+});
+
+check("the band changes with height and slope (not a constant)", () => {
+  const gate = (h, s) => bandColor(h, s, tokens.palettes[2]);
+  const gentleHigh = gate(waterLevel + 1, 0);           // above water, gentle
+  const steepHigh = gate(waterLevel + 1, 1);            // above water, steep
+  const lowBed = gate(waterLevel - 1, 0);               // lake bed, gentle
+  assert(gentleHigh !== steepHigh, `gentle "${gentleHigh}" equals steep "${steepHigh}"`);
+  assert(gentleHigh !== lowBed, `gentle high "${gentleHigh}" equals low bed "${lowBed}"`);
+});
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

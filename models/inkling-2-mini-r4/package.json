@@ -1,0 +1,10 @@
+{
+  "name": "inkling-2-mini-r4",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Stillwater product — assets, tests and tooling. Runtime dependencies load from a pinned CDN.",
+  "type": "module",
+  "devDependencies": {
+    "three": "0.170.0"
+  }
+}
