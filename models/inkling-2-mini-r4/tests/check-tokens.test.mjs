@@ -90,6 +90,28 @@ check("absent files are skipped, not failures", () => {
   assert(r.status === 0, `status ${r.status}: ${r.stderr}`);
 });
 
+check("a literal px value in a product source file fails", () => {
+  for (const files of [
+    { "assets/scene.css": ".x { width: 40px; }\n" },
+    { "assets/scene.js": "export const w = '40px';\n" },
+    { "stillwater.html": "<div style=\"width: 40px\">x</div>\n" },
+    { "docs/design/reference.html": "<html><body><div style=\"width: 40px\">x</div></body></html>\n" },
+  ]) {
+    const r = runFixture(files);
+    assert(r.status === 1, `status ${r.status}: ${r.stderr}`);
+    assert(/literal px value/.test(r.stderr), `stderr was: ${r.stderr}`);
+  }
+});
+
+check("a pure comment line is skipped", () => {
+  const r = runFixture({
+    "assets/scene.js": "// 40px solid #ff0000 rgb(1, 2, 3)\n",
+    "assets/scene.css": "/* 40 px */\n",
+    "docs/design/reference.html": "<!-- 40px #ff0000 -->\n",
+  });
+  assert(r.status === 0, `status ${r.status}: ${r.stderr}`);
+});
+
 check("the real sandbox tree is clean", () => {
   const r = spawnSync(process.execPath, [checkScript], { cwd: root, encoding: "utf8" });
   assert(r.status === 0, `status ${r.status}: ${r.stderr}`);

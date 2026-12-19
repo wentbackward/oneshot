@@ -153,6 +153,12 @@ check("the opening panel is painted with dusk-palette colours", () => {
     `scene band is ${sceneBand.style.background} (expected the dusk sky ${dusk.sky})`);
 });
 
+check("the opening panel border reads the hairline token, not a literal", () => {
+  assert(openingPanel, "the opening panel is missing");
+  assert(openingPanel.style.border === `${tokens.hairline}px solid ${dusk.fog}`,
+    `panel border is ${JSON.stringify(openingPanel.style.border)} (expected ${tokens.hairline}px solid ${dusk.fog})`);
+});
+
 check("the four palettes show sky, fog, water, terrain, grass, sun and light, in token order", () => {
   assert(palettesSection, "the palettes section is missing");
   const rows = palettesSection.children;
