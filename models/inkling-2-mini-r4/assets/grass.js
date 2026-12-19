@@ -59,7 +59,8 @@ function bladePoint(index) {
 
 // One geometry (a unit-height blade, base at y = 0) and one material
 // (a shader that bends the blade tip by the wind). The instanceMatrix
-// carries the per-blade position, yaw and height.
+// carries the per-blade position and height; the blades share one
+// fixed orientation.
 function createMaterial(palette) {
   return new THREE.ShaderMaterial({
     uniforms: {
