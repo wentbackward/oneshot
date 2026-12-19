@@ -156,14 +156,6 @@ function paintStartScreenPanel(els) {
   }
 }
 
-// Paint the start screen before the heavy scene import — exported so
-// the page can show the chrome immediately, whatever happens later.
-export function paintStartScreen(window) {
-  const els = resolveEls(window);
-  paintStartScreenPanel(els);
-  return window;
-}
-
 export function mount(window, options = {}) {
   // The app is usually handed to the shell already built — but the
   // page mounts the shell BEFORE the heavy scene import, so it hands
@@ -518,10 +510,14 @@ export function mount(window, options = {}) {
   }
 
   function toggleFullscreen() {
+    // The request/exit calls return a promise in real browsers — a
+    // denied request must not surface as an unhandled rejection.
     if (document.fullscreenElement) {
-      if (typeof document.exitFullscreen === "function") document.exitFullscreen();
+      if (typeof document.exitFullscreen === "function") {
+        void Promise.resolve(document.exitFullscreen()).catch(() => {});
+      }
     } else if (document.documentElement && typeof document.documentElement.requestFullscreen === "function") {
-      document.documentElement.requestFullscreen();
+      void Promise.resolve(document.documentElement.requestFullscreen()).catch(() => {});
     }
   }
 
