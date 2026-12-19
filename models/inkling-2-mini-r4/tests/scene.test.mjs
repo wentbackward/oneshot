@@ -97,6 +97,47 @@ try {
   console.error = originalConsoleError;
 }
 
+// Reduced-motion gate — a second boot with the preference on and a
+// third with it off. Each gets a unique temp module so the page boots
+// against a stub window that answers matchMedia() as asked. rAF is counted, not run: one scheduled frame is one
+// call. The boot restores the first stub window in finally.
+async function bootWithMotion(reducedMotion) {
+  const tempPath = path.join(sandbox, `.scene-inline-${reducedMotion ? "reduced" : "normal"}.mjs`);
+  writeFileSync(tempPath, inlineMatch[1]);
+  const canvas2 = createFakeCanvas(800, 600);
+  const document2 = createFakeDocument(canvas2);
+  let rafCalls = 0;
+  const bootWindow = {
+    innerWidth: 800,
+    innerHeight: 600,
+    devicePixelRatio: 1,
+    document: document2,
+    requestAnimationFrame: () => { rafCalls += 1; return 1; },
+    matchMedia: (query) => ({ matches: reducedMotion, media: query }),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    location: { href: "https://example.invalid/stillwater.html" },
+  };
+  globalThis.window = bootWindow;
+  globalThis.document = document2;
+  let bootApp = null;
+  let bootErr = null;
+  try {
+    await import(pathToFileURL(tempPath).href);
+    bootApp = await bootWindow.__boot;
+  } catch (err) {
+    bootErr = err;
+  } finally {
+    if (existsSync(tempPath)) rmSync(tempPath, { force: true });
+    globalThis.window = windowStub;
+    globalThis.document = documentStub;
+  }
+  return { app: bootApp, error: bootErr, rafCalls };
+}
+
+const reducedBoot = await bootWithMotion(true);
+const normalBoot = await bootWithMotion(false);
+
 check("the page boots and hands the app back", () => {
   assert(!bootError, bootError ? `the page did not boot: ${bootError.message}` : "the page did not boot");
   assert(app && typeof app === "object", "the page did not return an app");
@@ -136,6 +177,17 @@ check("the renderer draws at least one frame", () => {
 
 check("zero console errors are recorded", () => {
   assert(consoleErrors.length === 0, `console.error called: ${consoleErrors.slice(0, 3).join(" | ")}`);
+});
+
+check("with reduced motion preferred, the page boots and never schedules the animation loop", () => {
+  assert(!reducedBoot.error, reducedBoot.error ? `the page did not boot: ${reducedBoot.error.message}` : "the page did not boot");
+  assert(reducedBoot.app && typeof reducedBoot.app === "object", "the page did not return an app");
+  assert(reducedBoot.rafCalls === 0, `the animation loop was scheduled ${reducedBoot.rafCalls} time(s) despite reduced motion`);
+});
+
+check("with motion allowed, the page schedules the animation loop exactly once", () => {
+  assert(!normalBoot.error, normalBoot.error ? `the page did not boot: ${normalBoot.error.message}` : "the page did not boot");
+  assert(normalBoot.rafCalls === 1, `the animation loop was scheduled ${normalBoot.rafCalls} time(s) (expected exactly 1)`);
 });
 
 
