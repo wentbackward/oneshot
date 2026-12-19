@@ -1,0 +1,639 @@
+// Stillwater shell — the start screen, the pause menu, the Help and
+// Settings dialogs, the world hint and the full-screen toggle.
+//
+// start() in assets/scene.js owns the scene and its loop; the shell
+// owns the UI state. The page hands the built scene the resolved
+// settings and the shell wires the start screen (Walk), the pause menu
+// (Esc), the help and settings dialogs, the hint and the fullscreen
+// toggle. Every control is a native element (button, range, checkbox,
+// radio, anchor), so the whole shell works with the keyboard alone —
+// Tab focuses, the arrow keys move the slider, Enter activates. The
+// settings persist through assets/settings.js and are applied live.
+//
+// The shell exposes window.__stillwater with setTime(t), a live
+// menuOpen boolean and a live time getter — the test seam.
+
+import { tokens } from "./tokens.js";
+import { load, save } from "./settings.js";
+import { DEFAULT_TIME } from "./scene.js";
+
+const DUSK = tokens.palettes.find((p) => p.name === "dusk");
+const ACCENT = DUSK.sun;
+
+function fmtTime(t) {
+  if (t < 1 / 6) return "dawn";
+  if (t < 1 / 2) return "noon";
+  if (t < 5 / 6) return "dusk";
+  return "night";
+}
+
+function resolveEls(window) {
+  const document = window.document;
+  return {
+    startScreen: document.getElementById("start-screen"),
+    startPanel: document.getElementById("start-panel"),
+    title: document.getElementById("title"),
+    tagline: document.getElementById("tagline"),
+    controls: document.getElementById("controls"),
+    walk: document.getElementById("walk"),
+    startExit: document.getElementById("start-exit"),
+    hint: document.getElementById("hint"),
+    hintText: document.getElementById("hint-text"),
+    pauseMenu: document.getElementById("pause-menu"),
+    menuTitle: document.getElementById("menu-title"),
+    resume: document.getElementById("resume"),
+    time: document.getElementById("time"),
+    timeLabel: document.getElementById("time-label"),
+    help: document.getElementById("help"),
+    settings: document.getElementById("settings"),
+    menuExit: document.getElementById("menu-exit"),
+    helpDialog: document.getElementById("help-dialog"),
+    helpTitle: document.getElementById("help-title"),
+    helpList: document.getElementById("help-list"),
+    helpClose: document.getElementById("help-close"),
+    settingsDialog: document.getElementById("settings-dialog"),
+    settingsTitle: document.getElementById("settings-title"),
+    sensitivityLabel: document.getElementById("sensitivity-label"),
+    invertLabel: document.getElementById("invert-label"),
+    fovLabel: document.getElementById("fov-label"),
+    volumeLabel: document.getElementById("volume-label"),
+    reducedLabel: document.getElementById("reduced-label"),
+    qualityLabel: document.getElementById("quality-label"),
+    sensitivity: document.getElementById("mouse-sensitivity"),
+    invertY: document.getElementById("invert-y"),
+    fov: document.getElementById("field-of-view"),
+    volume: document.getElementById("volume"),
+    reducedMotion: document.getElementById("reduced-motion"),
+    qualityLow: document.getElementById("quality-low"),
+    qualityMedium: document.getElementById("quality-medium"),
+    qualityHigh: document.getElementById("quality-high"),
+    settingsClose: document.getElementById("settings-close"),
+  };
+}
+
+function paintLink(link) {
+  if (!link) return;
+  link.style.fontFamily = tokens.fonts.body;
+  link.style.fontSize = `${tokens.typeScale.small}px`;
+  link.style.color = DUSK.light;
+  link.style.textDecoration = "none";
+  link.style.border = `${tokens.hairline}px solid ${DUSK.fog}`;
+  link.style.borderRadius = `${tokens.cornerRadius}px`;
+  link.style.padding = `${tokens.spacingScale[2]}px ${tokens.spacingScale[3]}px`;
+  link.style.background = "transparent";
+}
+
+let els;                                   // set by mount; the start-screen painter needs only els
+
+function paintStartScreenPanel(els) {
+  const panel = els.startScreen;
+  if (!panel) return;
+  panel.style.position = "fixed";
+  panel.style.inset = "0";
+  panel.style.zIndex = "10";
+  panel.style.display = "flex";
+  panel.style.alignItems = "center";
+  panel.style.justifyContent = "center";
+  panel.style.pointerEvents = "none";
+  const inner = els.startPanel;
+  if (inner) {
+    inner.style.pointerEvents = "auto";
+    inner.style.background = DUSK.terrain;
+    inner.style.border = `${tokens.hairline}px solid ${DUSK.fog}`;
+    inner.style.borderRadius = `${tokens.cornerRadius}px`;
+    inner.style.padding = `${tokens.spacingScale[5]}px`;
+    inner.style.display = "flex";
+    inner.style.flexDirection = "column";
+    inner.style.alignItems = "flex-start";
+    inner.style.maxWidth = "min(90vw, 30rem)";
+    inner.style.maxHeight = "calc(100vh - 2rem)";
+    inner.style.overflowY = "auto";
+    inner.style.boxShadow = tokens.shadow;
+  }
+  if (els.title) {
+    els.title.style.fontFamily = tokens.fonts.display;
+    els.title.style.fontSize = `${tokens.typeScale.title}px`;
+    els.title.style.fontWeight = "400";
+    els.title.style.color = DUSK.light;
+    els.title.style.margin = "0";
+    els.title.style.lineHeight = "1.15";
+  }
+  if (els.tagline) {
+    els.tagline.style.fontFamily = tokens.fonts.body;
+    els.tagline.style.fontSize = `${tokens.typeScale.body}px`;
+    els.tagline.style.color = DUSK.fog;
+    els.tagline.style.margin = `${tokens.spacingScale[3]}px 0 ${tokens.spacingScale[3]}px`;
+  }
+  if (els.controls) {
+    els.controls.style.listStyle = "none";
+    els.controls.style.padding = "0";
+    els.controls.style.margin = "0";
+    els.controls.style.display = "flex";
+    els.controls.style.flexDirection = "column";
+    els.controls.style.gap = `${tokens.spacingScale[1]}px`;
+    for (const li of Array.from(els.controls.children ?? [])) {
+      li.style.color = DUSK.light;
+      li.style.fontSize = `${tokens.typeScale.body}px`;
+      li.style.fontFamily = tokens.fonts.body;
+    }
+  }
+  if (els.walk) {
+    els.walk.style.marginTop = `${tokens.spacingScale[4]}px`;
+    els.walk.style.padding = `${tokens.spacingScale[3]}px ${tokens.spacingScale[5]}px`;
+    els.walk.style.fontFamily = tokens.fonts.display;
+    els.walk.style.fontSize = `${tokens.typeScale.heading}px`;
+    els.walk.style.fontWeight = "400";
+    els.walk.style.color = DUSK.terrain;
+    els.walk.style.background = ACCENT;
+    els.walk.style.border = "none";
+    els.walk.style.borderRadius = `${tokens.cornerRadius}px`;
+    els.walk.style.cursor = "pointer";
+  }
+  if (els.startExit) {
+    paintLink(els.startExit);
+    els.startExit.style.marginTop = `${tokens.spacingScale[2]}px`;
+    els.startExit.style.alignSelf = "flex-start";
+  }
+}
+
+// Paint the start screen before the heavy scene import — exported so
+// the page can show the chrome immediately, whatever happens later.
+export function paintStartScreen(window) {
+  const els = resolveEls(window);
+  paintStartScreenPanel(els);
+  return window;
+}
+
+export function mount(window, options = {}) {
+  // The app is usually handed to the shell already built — but the
+  // page mounts the shell BEFORE the heavy scene import, so it hands
+  // nothing up front and calls attachApp() once the scene exists.
+  let app = options.app ?? null;
+  const document = window.document;
+  const storage = options.storage ?? (typeof window !== "undefined" ? window.localStorage : null);
+  const settings = options.settings ?? load(storage, false);
+
+  els = resolveEls(window);
+
+  let walking = false;
+  let menuOpen = false;
+  let dialog = null;                   // "help" | "settings" | null
+  let time = DEFAULT_TIME;
+  let hintTimer = null;
+
+  // ---- painting helpers ────────────────────────────────────────────────
+
+  function paintHint() {
+    const hint = els.hint;
+    if (!hint) return;
+    hint.style.position = "fixed";
+    hint.style.bottom = `${tokens.spacingScale[5]}px`;
+    hint.style.left = "50%";
+    hint.style.transform = "translateX(-50%)";
+    hint.style.zIndex = "20";
+    hint.style.background = DUSK.terrain;
+    hint.style.border = `${tokens.hairline}px solid ${DUSK.fog}`;
+    hint.style.borderRadius = `${tokens.cornerRadius}px`;
+    hint.style.padding = `${tokens.spacingScale[2]}px ${tokens.spacingScale[4]}px`;
+    hint.style.fontFamily = tokens.fonts.body;
+    hint.style.fontSize = `${tokens.typeScale.small}px`;
+    hint.style.color = DUSK.light;
+    hint.style.display = "none";
+    hint.style.opacity = "0";
+    hint.style.pointerEvents = "none";
+  }
+
+  function paintMenu() {
+    const menu = els.pauseMenu;
+    if (!menu) return;
+    menu.style.position = "fixed";
+    menu.style.zIndex = "30";
+    menu.style.top = "50%";
+    menu.style.left = "50%";
+    menu.style.transform = "translate(-50%, -50%)";
+    menu.style.background = DUSK.terrain;
+    menu.style.border = `${tokens.hairline}px solid ${DUSK.fog}`;
+    menu.style.borderRadius = `${tokens.cornerRadius}px`;
+    menu.style.padding = `${tokens.spacingScale[5]}px`;
+    menu.style.display = "none";
+    menu.style.flexDirection = "column";
+    menu.style.gap = `${tokens.spacingScale[3]}px`;
+    menu.style.width = "min(92vw, 26rem)";
+    menu.style.color = DUSK.light;
+    menu.style.fontFamily = tokens.fonts.body;
+    menu.style.fontSize = `${tokens.typeScale.body}px`;
+    menu.style.boxShadow = tokens.shadow;
+    menu.style.maxHeight = "calc(100vh - 2rem)";
+    menu.style.overflowY = "auto";
+
+    if (els.menuTitle) {
+      els.menuTitle.style.fontFamily = tokens.fonts.display;
+      els.menuTitle.style.fontSize = `${tokens.typeScale.heading}px`;
+      els.menuTitle.style.fontWeight = "400";
+      els.menuTitle.style.color = DUSK.light;
+      els.menuTitle.style.margin = "0";
+    }
+
+    const styleButton = (b) => {
+      if (!b) return;
+      b.style.fontFamily = tokens.fonts.body;
+      b.style.fontSize = `${tokens.typeScale.body}px`;
+      b.style.color = DUSK.light;
+      b.style.background = "transparent";
+      b.style.border = `${tokens.hairline}px solid ${DUSK.fog}`;
+      b.style.borderRadius = `${tokens.cornerRadius}px`;
+      b.style.padding = `${tokens.spacingScale[3]}px ${tokens.spacingScale[4]}px`;
+      b.style.cursor = "pointer";
+      b.style.textAlign = "left";
+    };
+    styleButton(els.resume);
+    styleButton(els.help);
+    styleButton(els.settings);
+    if (els.resume) {
+      els.resume.style.fontFamily = tokens.fonts.display;
+      els.resume.style.background = ACCENT;
+      els.resume.style.color = DUSK.terrain;
+      els.resume.style.border = "none";
+    }
+    if (els.timeLabel) {
+      els.timeLabel.style.color = DUSK.fog;
+      els.timeLabel.style.fontSize = `${tokens.typeScale.small}px`;
+      els.timeLabel.style.fontFamily = tokens.fonts.body;
+      els.timeLabel.style.margin = "0";
+    }
+    if (els.time) {
+      els.time.style.width = "100%";
+      els.time.style.accentColor = ACCENT;
+      els.time.style.cursor = "pointer";
+    }
+
+    if (els.menuExit) paintLink(els.menuExit);
+  }
+
+  function paintDialogPanel(panel) {
+    if (!panel) return;
+    panel.style.position = "fixed";
+    panel.style.zIndex = "40";
+    panel.style.top = "50%";
+    panel.style.left = "50%";
+    panel.style.transform = "translate(-50%, -50%)";
+    panel.style.background = DUSK.terrain;
+    panel.style.border = `${tokens.hairline}px solid ${DUSK.fog}`;
+    panel.style.borderRadius = `${tokens.cornerRadius}px`;
+    panel.style.padding = `${tokens.spacingScale[5]}px`;
+    panel.style.display = "none";
+    panel.style.flexDirection = "column";
+    panel.style.gap = `${tokens.spacingScale[3]}px`;
+    panel.style.width = "min(92vw, 30rem)";
+    panel.style.color = DUSK.light;
+    panel.style.fontFamily = tokens.fonts.body;
+    panel.style.fontSize = `${tokens.typeScale.body}px`;
+    panel.style.boxShadow = tokens.shadow;
+    panel.style.maxHeight = "calc(100vh - 2rem)";
+    panel.style.overflowY = "auto";
+  }
+
+  function styleDialogTitle(el) {
+    if (!el) return;
+    el.style.fontFamily = tokens.fonts.display;
+    el.style.fontSize = `${tokens.typeScale.heading}px`;
+    el.style.fontWeight = "400";
+    el.style.color = DUSK.light;
+    el.style.margin = "0";
+  }
+
+  function styleCloseButton(el) {
+    if (!el) return;
+    el.style.fontFamily = tokens.fonts.body;
+    el.style.fontSize = `${tokens.typeScale.body}px`;
+    el.style.color = DUSK.light;
+    el.style.background = "transparent";
+    el.style.border = `${tokens.hairline}px solid ${DUSK.fog}`;
+    el.style.borderRadius = `${tokens.cornerRadius}px`;
+    el.style.padding = `${tokens.spacingScale[2]}px ${tokens.spacingScale[4]}px`;
+    el.style.cursor = "pointer";
+    el.style.alignSelf = "flex-start";
+  }
+
+  function paintHelpDialog() {
+    paintDialogPanel(els.helpDialog);
+    if (els.helpTitle) {
+      styleDialogTitle(els.helpTitle);
+    }
+    if (els.helpList) {
+      els.helpList.style.listStyle = "none";
+      els.helpList.style.padding = "0";
+      els.helpList.style.margin = "0";
+      els.helpList.style.display = "flex";
+      els.helpList.style.flexDirection = "column";
+      els.helpList.style.gap = `${tokens.spacingScale[1]}px`;
+      for (const li of Array.from(els.helpList.children ?? [])) {
+        li.style.color = DUSK.fog;
+        li.style.fontSize = `${tokens.typeScale.body}px`;
+        li.style.fontFamily = tokens.fonts.body;
+      }
+    }
+    if (els.helpClose) {
+      styleCloseButton(els.helpClose);
+    }
+  }
+
+  function paintSettingsDialog() {
+    paintDialogPanel(els.settingsDialog);
+    if (els.settingsTitle) {
+      styleDialogTitle(els.settingsTitle);
+    }
+    const styleLabel = (el) => {
+      if (!el) return;
+      el.style.color = DUSK.fog;
+      el.style.fontSize = `${tokens.typeScale.small}px`;
+      el.style.fontFamily = tokens.fonts.body;
+    };
+    for (const el of [els.sensitivityLabel, els.invertLabel, els.fovLabel, els.qualityLabel, els.volumeLabel, els.reducedLabel]) {
+      styleLabel(el);
+    }
+
+    // The labelled rows are plain flex lines — the control is the flex
+    // tail. The rows are ids on <div> wrappers in the markup.
+    for (const rowId of ["sensitivity-row", "invert-row", "fov-row", "quality-row", "volume-row", "reduced-row"]) {
+      const row = document.getElementById(rowId);
+      if (!row) continue;
+      row.style.display = "flex";
+      row.style.alignItems = "center";
+      row.style.gap = `${tokens.spacingScale[2]}px`;
+      row.style.justifyContent = "space-between";
+    }
+
+    for (const el of [els.sensitivity, els.fov, els.volume]) {
+      if (!el) continue;
+      el.style.flex = "1";
+      el.style.minWidth = "0";
+      el.style.accentColor = ACCENT;
+      el.style.cursor = "pointer";
+    }
+    for (const el of [els.invertY, els.reducedMotion, els.qualityLow, els.qualityMedium, els.qualityHigh]) {
+      if (!el) continue;
+      el.style.accentColor = ACCENT;
+      el.style.cursor = "pointer";
+    }
+    if (els.settingsClose) {
+      styleCloseButton(els.settingsClose);
+    }
+  }
+
+  function wireFocus(el) {
+    if (!el) return;
+    el.addEventListener("focusin", () => {
+      el.style.outline = `${tokens.focusRingWidth}px solid ${ACCENT}`;
+      el.style.outlineOffset = `${tokens.focusRingOffset}px`;
+    });
+    el.addEventListener("focusout", () => {
+      el.style.outline = "";
+      el.style.outlineOffset = "";
+    });
+  }
+
+  // ---- time of day ──────────────────────────────────────────────────────
+
+  function setTime(t) {
+    let v = Number(t);
+    if (!Number.isFinite(v)) v = time;
+    time = Math.min(Math.max(v, 0), 1);
+    const palette = app ? app.applyTime(time) : null;
+    if (els.time) els.time.value = String(time);
+    if (els.timeLabel) els.timeLabel.textContent = `Time of day — ${fmtTime(time)}`;
+    return palette;
+  }
+
+  // ---- settings ────────────────────────────────────────────────────────
+
+  function syncControls() {
+    if (els.sensitivity) els.sensitivity.value = String(settings.mouseSensitivity);
+    if (els.invertY) els.invertY.checked = settings.invertY === true;
+    if (els.fov) els.fov.value = String(settings.fieldOfView);
+    if (els.volume) els.volume.value = String(settings.volume);
+    if (els.reducedMotion) els.reducedMotion.checked = settings.reducedMotion === true;
+    if (els.qualityLow) els.qualityLow.checked = settings.renderQuality === "low";
+    if (els.qualityMedium) els.qualityMedium.checked = settings.renderQuality === "medium";
+    if (els.qualityHigh) els.qualityHigh.checked = settings.renderQuality === "high";
+  }
+
+  function applyLive() {
+    if (!app) return;
+    app.setFieldOfView(settings.fieldOfView);
+    app.walker.setSensitivity(settings.mouseSensitivity);
+    app.walker.setInvertY(settings.invertY);
+    app.setReducedMotion(settings.reducedMotion);
+  }
+
+  function persistAndApply() {
+    save(storage, settings);
+    applyLive();
+  }
+
+  function wireSettingsControls() {
+    if (els.sensitivity) els.sensitivity.addEventListener("change", () => {
+      const v = parseFloat(els.sensitivity.value);
+      if (!Number.isFinite(v)) return;
+      settings.mouseSensitivity = v;
+      persistAndApply();
+    });
+    if (els.invertY) els.invertY.addEventListener("change", () => {
+      settings.invertY = els.invertY.checked === true;
+      persistAndApply();
+    });
+    if (els.fov) els.fov.addEventListener("change", () => {
+      const v = parseFloat(els.fov.value);
+      if (!Number.isFinite(v)) return;
+      settings.fieldOfView = v;
+      persistAndApply();
+    });
+    if (els.volume) els.volume.addEventListener("change", () => {
+      const v = parseFloat(els.volume.value);
+      if (!Number.isFinite(v)) return;
+      settings.volume = v;
+      save(storage, settings);
+    });
+    if (els.reducedMotion) els.reducedMotion.addEventListener("change", () => {
+      settings.reducedMotion = els.reducedMotion.checked === true;
+      persistAndApply();
+    });
+    for (const [el, name] of [[els.qualityLow, "low"], [els.qualityMedium, "medium"], [els.qualityHigh, "high"]]) {
+      if (!el) continue;
+      el.addEventListener("change", () => {
+        if (!el.checked) return;
+        settings.renderQuality = name;
+        save(storage, settings);
+        syncControls();
+      });
+    }
+  }
+
+  // ---- the walk / the menu / the dialogs ────────────────────────────────
+
+  function enterWalk() {
+    if (walking) return;
+    walking = true;
+    if (els.startScreen) els.startScreen.style.display = "none";
+    if (els.hint) {
+      els.hint.style.display = "block";
+      els.hint.style.opacity = "1";
+      if (typeof window.setTimeout === "function") {
+        if (hintTimer !== null) window.clearTimeout(hintTimer);
+        hintTimer = window.setTimeout(() => {
+          if (els.hint) els.hint.style.display = "none";
+        }, tokens.hintMs);
+      }
+    }
+  }
+
+  function openMenu() {
+    menuOpen = true;
+    if (els.pauseMenu) els.pauseMenu.style.display = "flex";
+    if (app) app.setPaused(true);
+  }
+
+  function closeMenu() {
+    menuOpen = false;
+    if (els.pauseMenu) els.pauseMenu.style.display = "none";
+    if (app) app.setPaused(false);
+    closeDialog();
+  }
+
+  function openDialog(kind) {
+    closeDialog();
+    dialog = kind;
+    if (kind === "help" && els.helpDialog) els.helpDialog.style.display = "flex";
+    if (kind === "settings" && els.settingsDialog) {
+      syncControls();
+      els.settingsDialog.style.display = "flex";
+    }
+  }
+
+  function closeDialog() {
+    if (!dialog) return;
+    if (els.helpDialog) els.helpDialog.style.display = "none";
+    if (els.settingsDialog) els.settingsDialog.style.display = "none";
+    dialog = null;
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      if (typeof document.exitFullscreen === "function") document.exitFullscreen();
+    } else if (document.documentElement && typeof document.documentElement.requestFullscreen === "function") {
+      document.documentElement.requestFullscreen();
+    }
+  }
+
+  function onEscape() {
+    if (dialog) {
+      closeDialog();
+      return;
+    }
+    if (menuOpen) {
+      closeMenu();
+      return;
+    }
+    if (walking) openMenu();
+  }
+
+  // ---- wiring ────────────────────────────────────────────────────────────
+
+  // Enter (and Space) activate native buttons — the browser already
+  // clicks a focused button on Enter, but the shell runs the action
+  // itself (preventDefaulting the double-activation), which is also
+  // what the stub tests drive.
+  function wireActivation(el, action) {
+    if (!el) return;
+    el.addEventListener("keydown", (e) => {
+      const key = String(e.key ?? "");
+      if (key === "Enter" || key === " ") {
+        if (typeof e.preventDefault === "function") e.preventDefault();
+        action();
+      }
+    });
+    el.addEventListener("click", () => action());
+  }
+
+  wireActivation(els.walk, enterWalk);
+  wireActivation(els.resume, closeMenu);
+  wireActivation(els.help, () => openDialog("help"));
+  wireActivation(els.settings, () => openDialog("settings"));
+  wireActivation(els.helpClose, closeDialog);
+  wireActivation(els.settingsClose, closeDialog);
+
+  for (const el of [els.walk, els.resume, els.help, els.settings, els.menuExit, els.startExit,
+    els.helpClose, els.settingsClose, els.time, els.sensitivity, els.fov, els.volume,
+    els.invertY, els.reducedMotion, els.qualityLow, els.qualityMedium, els.qualityHigh]) {
+    wireFocus(el);
+  }
+
+  wireSettingsControls();
+
+  if (els.time) {
+    els.time.addEventListener("keydown", (e) => {
+      const key = String(e.key ?? "");
+      let handled = false;
+      if (key === "ArrowLeft" || key === "ArrowDown") { setTime(time - tokens.timeStep); handled = true; }
+      else if (key === "ArrowRight" || key === "ArrowUp") { setTime(time + tokens.timeStep); handled = true; }
+      else if (key === "Home") { setTime(0); handled = true; }
+      else if (key === "End") { setTime(1); handled = true; }
+      if (handled && typeof e.preventDefault === "function") e.preventDefault();
+    });
+    els.time.addEventListener("input", () => {
+      const v = parseFloat(els.time.value);
+      if (Number.isFinite(v)) setTime(v);
+    });
+  }
+
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener("keydown", (event) => {
+      const key = String(event.key ?? "").toLowerCase();
+      if (key === "escape") {
+        if (typeof event.preventDefault === "function") event.preventDefault();
+        onEscape();
+        return;
+      }
+      if (key === "f" && walking && !dialog) {
+        if (typeof event.preventDefault === "function") event.preventDefault();
+        toggleFullscreen();
+      }
+    });
+  }
+
+  // ---- the shell's contract ──────────────────────────────────────────────
+
+  const stillwater = { setTime };
+  Object.defineProperty(stillwater, "menuOpen", { enumerable: true, get: () => menuOpen });
+  Object.defineProperty(stillwater, "time", { enumerable: true, get: () => time });
+  window.__stillwater = stillwater;
+
+  // ---- paint and sync ─────────────────────────────────────────────────────
+
+  paintStartScreenPanel(els);
+  paintHint();
+  paintMenu();
+  paintHelpDialog();
+  paintSettingsDialog();
+  syncControls();
+  setTime(DEFAULT_TIME);
+
+  // Attach the scene once the heavy import resolves — the shell only
+  // needs the scene for the walk, the time slider and the live
+  // settings. Attach immediately if the caller already handed us the
+  // app.
+  function attachApp(ref) {
+    app = ref ?? null;
+    if (app) {
+      app.applyTime(time);
+      applyLive();
+      app.setPaused(menuOpen);
+    }
+    return app;
+  }
+  if (app) attachApp(app);
+
+  return { attachApp, app: () => app, stillwater: window.__stillwater };
+}
+
+export default mount;
