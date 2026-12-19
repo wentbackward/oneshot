@@ -90,6 +90,73 @@ check("absent files are skipped, not failures", () => {
   assert(r.status === 0, `status ${r.status}: ${r.stderr}`);
 });
 
+check("a literal px value in a product source file fails", () => {
+  for (const files of [
+    { "assets/scene.css": ".x { width: 40px; }\n" },
+    { "assets/scene.js": "export const w = '40px';\n" },
+    { "stillwater.html": "<div style=\"width: 40px\">x</div>\n" },
+    { "docs/design/reference.html": "<html><body><div style=\"width: 40px\">x</div></body></html>\n" },
+  ]) {
+    const r = runFixture(files);
+    assert(r.status === 1, `status ${r.status}: ${r.stderr}`);
+    assert(/literal px value/.test(r.stderr), `stderr was: ${r.stderr}`);
+  }
+});
+
+check("a pure comment line is skipped", () => {
+  const r = runFixture({
+    "assets/scene.js": "// 40px solid #ff0000 rgb(1, 2, 3)\n",
+    "assets/scene.css": "/* 40 px */\n",
+    "docs/design/reference.html": "<!-- 40px #ff0000 -->\n",
+  });
+  assert(r.status === 0, `status ${r.status}: ${r.stderr}`);
+});
+
+check("a CSS universal selector line is not a comment", () => {
+  for (const files of [
+    { "assets/scene.css": "* { width: 40px; }\n" },
+    { "assets/scene.css": "* { color: #ff0000; }\n" },
+  ]) {
+    const r = runFixture(files);
+    assert(r.status === 1, `status ${r.status}: ${r.stderr}`);
+  }
+});
+
+check("a spaced px literal fails", () => {
+  const r = runFixture({ "assets/scene.css": ".x { width: 40 px; }\n" });
+  assert(r.status === 1, `status ${r.status}: ${r.stderr}`);
+  assert(/literal px value/.test(r.stderr), `stderr was: ${r.stderr}`);
+});
+
+check("// and * lines in .css are not comments", () => {
+  for (const body of ["// 40px\n", "* { width: 40px; }\n"]) {
+    const r = runFixture({ "assets/scene.css": body });
+    assert(r.status === 1, `status ${r.status}: ${r.stderr}`);
+  }
+});
+
+check("// and * lines in .html are not comments", () => {
+  for (const body of ["// 40px\n", "* { width: 40px; }\n"]) {
+    const r = runFixture({ "docs/design/reference.html": body });
+    assert(r.status === 1, `status ${r.status}: ${r.stderr}`);
+  }
+});
+
+check("a line with both a colour and a px value reports both", () => {
+  const r = runFixture({ "assets/scene.css": ".x { color: #ff0000; width: 40px; }\n" });
+  assert(r.status === 1, `status ${r.status}: ${r.stderr}`);
+  assert(/literal colour value/.test(r.stderr), `stderr was: ${r.stderr}`);
+  assert(/literal px value/.test(r.stderr), `stderr was: ${r.stderr}`);
+});
+
+check("a block comment spanning lines is skipped", () => {
+  const r = runFixture({
+    "assets/scene.css": "/*\n * 40px\n */\n",
+    "assets/scene.js": "/*\n * 40px solid #ff0000\n */\n",
+  });
+  assert(r.status === 0, `status ${r.status}: ${r.stderr}`);
+});
+
 check("the real sandbox tree is clean", () => {
   const r = spawnSync(process.execPath, [checkScript], { cwd: root, encoding: "utf8" });
   assert(r.status === 0, `status ${r.status}: ${r.stderr}`);

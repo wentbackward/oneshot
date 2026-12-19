@@ -99,6 +99,8 @@ export const tokens = Object.freeze({
   spacingScale: Object.freeze([4, 8, 12, 16, 24, 32, 48, 64]),
   durations: Object.freeze({ fast: 100, normal: 200, slow: 400 }),
   cornerRadius: 12,
+  // The hairline: the one panel border width.
+  hairline: 1,
 
   // Sound levels, each in 0..1. No sound starts before the first user action.
   soundLevels: Object.freeze({ master: 0.75, wind: 0.55, birds: 0.3 }),

@@ -119,6 +119,11 @@ check("soundLevels carry master, wind and birds in 0..1", () => {
   }
 });
 
+check("hairline exists, is finite and is a number", () => {
+  assert(typeof tokens.hairline === "number", "hairline is missing or not a number");
+  assert(Number.isFinite(tokens.hairline), "hairline is not finite");
+});
+
 check("the contract is named in comments: camera feel, motion speed, scene extent", () => {
   for (const phrase of ["camera feel", "motion speed", "scene extent"]) {
     assert(tokensSource.includes(phrase), `the token file does not name "${phrase}"`);
