@@ -192,6 +192,7 @@ export function start(window) {
     recolorTerrain(terrain, palette);
     lake.material.uniforms.color.value.set(palette.water);
     grass.material.uniforms.uColor.value.set(palette.grass);
+    grass.material.uniforms.fogColor.value.set(palette.fog);
     return palette;
   }
 
