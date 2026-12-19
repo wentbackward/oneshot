@@ -75,7 +75,6 @@ function createMaterial(palette) {
       #include <fog_pars_vertex>
       uniform float uTime;
       uniform float uAmplitude;
-      varying vec3 vWorldPos;
       void main() {
         vec4 worldPos = instanceMatrix * vec4(position, 1.0);
         // The breeze is one wave sweeping across the world along the
@@ -90,7 +89,6 @@ function createMaterial(palette) {
         float bend = sin(uTime + phase) * uAmplitude * ${TIP_LEAN} * h * h * bladeH;
         // Wind blows the blades towards world +x.
         worldPos.x += bend;
-        vWorldPos = (modelMatrix * worldPos).xyz;
         vec4 mvPosition = viewMatrix * modelMatrix * worldPos;
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
@@ -99,7 +97,6 @@ function createMaterial(palette) {
     fragmentShader: `
       #include <fog_pars_fragment>
       uniform vec3 uColor;
-      varying vec3 vWorldPos;
       void main() {
         gl_FragColor = vec4(uColor, 1.0);
         #include <fog_fragment>
