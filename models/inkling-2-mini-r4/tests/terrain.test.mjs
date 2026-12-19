@@ -12,9 +12,9 @@
 // Hermetic: node + file reads only, no network.
 // Run: node tests/terrain.test.mjs
 // ================================================================
-import { readFileSync } from "node:fs";
+import { readFileSync, copyFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import * as THREE from "three";
 
 const sandbox = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -54,6 +54,26 @@ function check(name, fn) {
 }
 function assert(cond, msg) { if (!cond) throw new Error(msg); }
 
+// Mutation fixture — the shipped field measured against a copy of its
+// token file with the amplitude halved. Built once at module load;
+// imports the shipped terrain.js byte-for-byte against the mutated
+// tokens, so a hardcoded amplitude cannot pass.
+const tmpDir = mkdtempSync(path.join(sandbox, ".terrain-mutation-"));
+let mutatedField = null;
+let mutationError = null;
+try {
+  const tokensSrc = readFileSync(path.join(sandbox, "assets", "tokens.js"), "utf8");
+  const halved = tokensSrc.replace(/terrainAmplitude:\s*[\d.]+/, `terrainAmplitude: ${terrainAmplitude / 2}`);
+  writeFileSync(path.join(tmpDir, "tokens.js"), halved);
+  copyFileSync(path.join(sandbox, "assets", "terrain.js"), path.join(tmpDir, "terrain.js"));
+  const mutated = await import(pathToFileURL(path.join(tmpDir, "terrain.js")).href);
+  mutatedField = mutated;
+} catch (err) {
+  mutationError = err;
+} finally {
+  rmSync(tmpDir, { recursive: true, force: true });
+}
+
 let samples;
 check("the field is finite and deterministic", () => {
   samples = gridSamples();
@@ -68,12 +88,24 @@ check("the field is finite and deterministic", () => {
 check("the amplitude and wavelength come from the token file", () => {
   const max = Math.max(...samples.map((r) => r.height));
   assert(max <= terrainAmplitude, `max height ${max} exceeds the token amplitude ${terrainAmplitude}`);
+  // The measured amplitude sits in the same band as the relief check — a
+  // field driven by a different amplitude would not.
+  assert(max >= terrainAmplitude * 0.4, `max height ${max} is below the 0.4x band of the token amplitude ${terrainAmplitude}`);
+  assert(max <= terrainAmplitude * 1.4, `max height ${max} is above the 1.4x band of the token amplitude ${terrainAmplitude}`);
   // The field varies across the domain (not a flat plane): the range of
   // heights is driven by the amplitude and wavelength of the tokens.
   const heights = samples.map((r) => r.height);
   const range = Math.max(...heights) - Math.min(...heights);
   assert(range > terrainAmplitude * 0.2, `heights barely vary (${range}) — the token field cannot drive it`);
   assert(terrainWavelength > 0, "terrainWavelength must be positive");
+});
+
+check("the field amplitude follows the token amplitude (changing the token changes the field)", () => {
+  assert(!mutationError, `the mutation fixture failed: ${mutationError && mutationError.message}`);
+  const baseMax = Math.max(...samples.map((r) => r.height));
+  const mutantMax = Math.max(...samples.map((r) => mutatedField.heightAt(r.x, r.z)));
+  assert(mutantMax < baseMax * 0.7, `halved amplitude still reaches ${mutantMax.toFixed(2)} (original peak ${baseMax.toFixed(2)}) — the field is not driven by the token amplitude`);
+  assert(mutantMax > 0, `halved amplitude field is flat (max ${mutantMax})`);
 });
 
 check("the measured relief is between 0.4x and 1.4x of the token amplitude", () => {
