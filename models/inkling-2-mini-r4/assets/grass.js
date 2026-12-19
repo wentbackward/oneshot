@@ -2,9 +2,11 @@
 //
 // The blades are one instanced batch at the token grassCount — one
 // THREE.InstancedMesh, one geometry and one material, every blade
-// standing on the land (no blades on the lake basin). The sway phase
-// animates from the elapsed time, and the sway amplitude comes from
-// the token windSpeed. The whole field is one draw call;
+// standing on the land (no blades on the lake basin). All blades keep
+// one fixed orientation so the field leans together like meadow grass
+// in a breeze; the sway phase animates from the elapsed time, the sway
+// amplitude comes from the token windSpeed, and the tip bow scales
+// with the blade height. The whole field is one draw call;
 // frustumCulled is off so the far field is never culled away by a
 // shared mesh origin.
 //
@@ -19,6 +21,8 @@ import { heightAt } from "./terrain.js";
 const BLADE_WIDTH = 0.16;    // metres — the blade width
 const BLADE_HEIGHT_MIN = 1.1;  // metres — the shortest variation
 const BLADE_HEIGHT_SPAN = 0.9; // metres — the height range of a blade
+const WAVE_FREQ = 0.09;      // radians per metre — the breeze sweeps along world +x
+const TIP_LEAN = 0.15;       // tip lean at full wind, a fraction of the blade height
 
 // A deterministic integer hash — the blade placement and the blade
 // heights derive from it, so the field is identical on every boot.
@@ -41,8 +45,16 @@ function bladePoint(index) {
       return { x, z };
     }
   }
-  // The world is mostly land; this fallback keeps the field total.
-  return { x: 0, z: tokens.worldSize * 0.28 };
+  // The world is mostly land, so the fallback below is only reached
+  // if every attempt lands in the lake basin. Guard it instead of
+  // emitting a blade below the waterline on a future token change.
+  const fallback = { x: 0, z: tokens.worldSize * 0.28 };
+  if (heightAt(fallback.x, fallback.z) < tokens.waterLevel) {
+    throw new Error(
+      `grass: fallback blade point (${fallback.x}, ${fallback.z}) is below the lake waterline — the tokens changed`
+    );
+  }
+  return fallback;
 }
 
 // One geometry (a unit-height blade, base at y = 0) and one material
@@ -67,11 +79,14 @@ function createMaterial(palette) {
         vec4 worldPos = instanceMatrix * vec4(position, 1.0);
         // The breeze is one wave sweeping across the world along the
         // wind axis (world +x), so the field leans together like a
-        // meadow in wind. Each blade's own height decides how far
-        // its tip bows (h = 0 at the base, 1 at the tip).
-        float phase = worldPos.x * 0.09;
+        // meadow in wind. The tip bows a gentle fraction of the
+        // blade height, squared on the height fraction (h = 0 at the
+        // base, 1 at the tip), so a short blade leans less than a
+        // tall one.
+        float phase = worldPos.x * ${WAVE_FREQ};
         float h = clamp(position.y, 0.0, 1.0);
-        float bend = sin(uTime + phase) * uAmplitude * h * h;
+        float bladeH = instanceMatrix[1].y; // the blade's height, in metres
+        float bend = sin(uTime + phase) * uAmplitude * ${TIP_LEAN} * h * h * bladeH;
         // Wind blows the blades towards world +x.
         worldPos.x += bend;
         vWorldPos = (modelMatrix * worldPos).xyz;
@@ -105,21 +120,20 @@ export function createGrass() {
   mesh.name = "grass";
   mesh.frustumCulled = false;
 
+  // Every blade keeps one fixed orientation (the plane faces the
+  // valley the walker looks into), so the field reads like meadow
+  // grass moving in a breeze, not flat planes stuck up at random
+  // angles. The blade height varies per blade.
   const matrix = new THREE.Matrix4();
   const position = new THREE.Vector3();
   const scale = new THREE.Vector3();
-  const quaternion = new THREE.Quaternion();
-  const yAxis = new THREE.Vector3(0, 1, 0);
+  const identity = new THREE.Quaternion();
   for (let i = 0; i < tokens.grassCount; i++) {
     const { x, z } = bladePoint(i);
     const height = BLADE_HEIGHT_MIN + hash(i, 7) * BLADE_HEIGHT_SPAN;
-    // Each blade turns on its own yaw so the field reads like a meadow,
-    // not a wall of identical blades facing the camera.
-    const yawAngle = hash(i, 13) * Math.PI * 2;
-    quaternion.setFromAxisAngle(yAxis, yawAngle);
     position.set(x, heightAt(x, z), z);
     scale.set(1, height, 1);
-    matrix.compose(position, quaternion, scale);
+    matrix.compose(position, identity, scale);
     mesh.setMatrixAt(i, matrix);
   }
   mesh.instanceMatrix.needsUpdate = true;

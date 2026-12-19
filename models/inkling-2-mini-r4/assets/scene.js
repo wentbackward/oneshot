@@ -9,8 +9,8 @@
 // eye height. applyTime(t) recolours the whole scene for a time of day
 // t in [0, 1]; update(timeSec) re-drives the lake (ripple phase and
 // Fresnel from the frame time) and draws the frame; tick(dt) walks,
-// sways the grass, poses the camera and draws the frame — the page
-// wires it to requestAnimationFrame.
+// sways the grass, poses the camera and draws the frame — the scene
+// wires it to requestAnimationFrame in start().
 //
 // The page loads three.js via an import map (see stillwater.html). In
 // the browser it comes from the CDN; the tests import the locked local
@@ -200,8 +200,8 @@ export function start(window) {
   }
 
   // Re-drives the lake from the frame time — the ripple phase from
-  // the token wind speed, the Fresnel from the view angle — then draws
-  // the frame. Called once at boot and from the page's animation loop.
+  // the token wind speed, the Fresnel from the view angle — then
+  // draws the frame. Called once at boot and from the scene's loop.
   function update(timeSec) {
     lake.material.uniforms.uRipplePhase.value = ripplePhase(timeSec);
     lake.material.uniforms.uFresnel.value = fresnel(viewCosAngle(camera));
@@ -253,8 +253,8 @@ export function start(window) {
   let elapsed = 0;
 
   // Walk the walker, sway the grass, pose the camera and draw the
-  // frame. The page drives it from the animation loop; the tests call
-  // it directly, with a fixed dt.
+  // frame. The scene's animation loop drives it; the tests call it
+  // directly, with a fixed dt.
   function tick(dt) {
     walker.move(dt, input);
     elapsed += dt;
@@ -268,9 +268,14 @@ export function start(window) {
   poseCamera();
   update(0);
 
-  // The page's animation loop: real elapsed time per frame (capped
-  // so a hidden tab can't teleport the walker), ticked by the scene.
-  if (typeof window.requestAnimationFrame === "function") {
+  // The scene's one and only animation loop: real elapsed time per
+  // frame (capped so a hidden tab can't teleport the walker), ticked
+  // by the scene itself. When the user asks for reduced motion the
+  // loop never starts: the page draws the one frame the scene already
+  // rendered and stays still.
+  const reducedMotion = typeof window.matchMedia === "function"
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!reducedMotion && typeof window.requestAnimationFrame === "function") {
     let last = null;
     const loop = (time) => {
       const dt = last === null ? 1 / 60 : Math.min(Math.max((time - last) / 1000, 0), 0.1);
