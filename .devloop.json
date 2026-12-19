@@ -46,9 +46,9 @@
       "role": "design-reviewer",
       "at": "review",
       "paths": [
-        "models/{{sandbox}}/**/*.html",
-        "models/{{sandbox}}/**/*.css",
-        "models/{{sandbox}}/**/tokens.*"
+        "models/*/**/*.html",
+        "models/*/**/*.css",
+        "models/*/**/tokens.*"
       ],
       "trusted_paths": [
         "scripts/capture-screens.mjs"
