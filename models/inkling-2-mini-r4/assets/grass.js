@@ -17,8 +17,8 @@ import { tokens } from "./tokens.js";
 import { heightAt } from "./terrain.js";
 
 const BLADE_WIDTH = 0.16;    // metres — the blade width
-const BLADE_HEIGHT_MIN = 0.7;  // metres — the shortest variation
-const BLADE_HEIGHT_SPAN = 0.6; // metres — the height range of a blade
+const BLADE_HEIGHT_MIN = 1.1;  // metres — the shortest variation
+const BLADE_HEIGHT_SPAN = 0.9; // metres — the height range of a blade
 
 // A deterministic integer hash — the blade placement and the blade
 // heights derive from it, so the field is identical on every boot.
@@ -47,7 +47,7 @@ function bladePoint(index) {
 
 // One geometry (a unit-height blade, base at y = 0) and one material
 // (a shader that bends the blade tip by the wind). The instanceMatrix
-// carries the per-blade position and height.
+// carries the per-blade position, yaw and height.
 function createMaterial(palette) {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -65,9 +65,11 @@ function createMaterial(palette) {
       varying vec3 vWorldPos;
       void main() {
         vec4 worldPos = instanceMatrix * vec4(position, 1.0);
-        // The per-blade phase derives from the blade's world position,
-        // so every blade sways on its own clock.
-        float phase = dot(worldPos.xz, vec2(0.173, 0.211)) * 6.283185307179586;
+        // The breeze is one wave sweeping across the world along the
+        // wind axis (world +x), so the field leans together like a
+        // meadow in wind. Each blade's own height decides how far
+        // its tip bows (h = 0 at the base, 1 at the tip).
+        float phase = worldPos.x * 0.09;
         float h = clamp(position.y, 0.0, 1.0);
         float bend = sin(uTime + phase) * uAmplitude * h * h;
         // Wind blows the blades towards world +x.
@@ -107,9 +109,14 @@ export function createGrass() {
   const position = new THREE.Vector3();
   const scale = new THREE.Vector3();
   const quaternion = new THREE.Quaternion();
+  const yAxis = new THREE.Vector3(0, 1, 0);
   for (let i = 0; i < tokens.grassCount; i++) {
     const { x, z } = bladePoint(i);
     const height = BLADE_HEIGHT_MIN + hash(i, 7) * BLADE_HEIGHT_SPAN;
+    // Each blade turns on its own yaw so the field reads like a meadow,
+    // not a wall of identical blades facing the camera.
+    const yawAngle = hash(i, 13) * Math.PI * 2;
+    quaternion.setFromAxisAngle(yAxis, yawAngle);
     position.set(x, heightAt(x, z), z);
     scale.set(1, height, 1);
     matrix.compose(position, quaternion, scale);
