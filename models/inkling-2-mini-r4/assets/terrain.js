@@ -133,6 +133,5 @@ export function createTerrainMesh(palette) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = "terrain";
-  mesh.userData.bandCount = count;
   return mesh;
 }
