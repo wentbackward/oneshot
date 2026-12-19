@@ -69,5 +69,8 @@
       ],
       "threshold": 0.7
     }
-  ]
+  ],
+  "prose": {
+    "max_sentence_words": 30
+  }
 }
