@@ -15,6 +15,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import * as THREE from "three";
 
 const sandbox = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -111,6 +112,25 @@ check("the band changes with height and slope (not a constant)", () => {
   const lowBed = gate(waterLevel - 1, 0);               // lake bed, gentle
   assert(gentleHigh !== steepHigh, `gentle "${gentleHigh}" equals steep "${steepHigh}"`);
   assert(gentleHigh !== lowBed, `gentle high "${gentleHigh}" equals low bed "${lowBed}"`);
+});
+
+
+check("the mesh is built from the palette the caller passes, not a fixed one", () => {
+  const noon = tokens.palettes.find((p) => p.name === "noon");
+  const dusk = tokens.palettes.find((p) => p.name === "dusk");
+  const mesh = terrain.createTerrainMesh(noon);
+  const colourAttr = mesh.geometry.attributes.color;
+  assert(colourAttr && colourAttr.count > 0, "the mesh carries no colour attribute");
+  const colours = new Set();
+  for (let i = 0; i < colourAttr.count; i++) {
+    const c = new THREE.Color(colourAttr.getX(i), colourAttr.getY(i), colourAttr.getZ(i));
+    colours.add(c.getHexString().toLowerCase());
+  }
+  const noonGrass = new THREE.Color(noon.grass).getHexString().toLowerCase();
+  const noonTerrain = new THREE.Color(noon.terrain).getHexString().toLowerCase();
+  const duskGrass = new THREE.Color(dusk.grass).getHexString().toLowerCase();
+  assert(colours.has(noonGrass) && colours.has(noonTerrain), `mesh colours ${[...colours]} miss the noon grass and terrain bands`);
+  assert(!colours.has(duskGrass), `the mesh leaked a dusk grass colour (${duskGrass}) — it was built from the fixed dusk palette`);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -5,7 +5,9 @@
 // applyTime(t) recolours the whole scene for a time of day t in
 // [0, 1]: the sky colour, the fog colour, the terrain vertex colours,
 // the lake tint, the light colour, the sun and the stars all change
-// together. render() draws a frame.
+// together. update(timeSec) re-drives the lake (ripple phase and
+// Fresnel from the frame time) and draws the frame; the page wires
+// it to requestAnimationFrame.
 //
 // The page loads three.js via an import map (see stillwater.html). In
 // the browser it comes from the CDN; the tests import the locked local
@@ -15,8 +17,8 @@
 import * as THREE from "three";
 import { tokens } from "./tokens.js";
 import { createTerrainMesh, recolorTerrain, heightAt } from "./terrain.js";
-import { paletteForTime, sunElevation, starsOn } from "./sky.js";
-import { createLake } from "./water.js";
+import { paletteForTime } from "./sky.js";
+import { createLake, ripplePhase, fresnel } from "./water.js";
 
 const DEFAULT_TIME = 2 / 3;             // dusk — the design's reference screen
 const FOV = 60;                         // degrees — the reference page's field of view
@@ -26,6 +28,16 @@ const SUN_SPHERE_RADIUS = tokens.worldSize / 40;
 const CAMERA_HEIGHT_ABOVE_TERRAIN = 17; // m — establishing shot above the spawn hill
 const LIGHT_INTENSITY = 2.2;            // the key directional light
 const FILL_INTENSITY = 1.1;             // the sky-and-ground fill light
+// The lake plane is centred on the world origin at the token water
+// level; the Fresnel term is evaluated from the camera at that point.
+const LAKE_CENTRE = new THREE.Vector3(0, tokens.waterLevel, 0);
+
+// The cosine between the horizontal surface normal (straight up) and
+// the view direction toward the lake's centre, from the camera.
+function viewCosAngle(camera) {
+  const dir = camera.position.clone().sub(LAKE_CENTRE).normalize();
+  return Math.max(dir.y, 0.05);
+}
 
 function seededStar(i) {
   const a = Math.imul(i + 1, 374761393) >>> 0;
@@ -70,7 +82,8 @@ export function start(window) {
   renderer.setSize(width, height, false);
 
   const scene = new THREE.Scene();
-  const background = new THREE.Color(tokens.palettes[2].sky);
+  const initialPalette = paletteForTime(DEFAULT_TIME);
+  const background = new THREE.Color(initialPalette.sky);
   scene.background = background;
 
   const cameraFar = tokens.worldSize * 1.5;
@@ -83,10 +96,10 @@ export function start(window) {
   camera.position.set(0, heightAt(0, spawnZ) + CAMERA_HEIGHT_ABOVE_TERRAIN, spawnZ);
   camera.lookAt(0, tokens.waterLevel, 0);
 
-  const fog = new THREE.Fog(tokens.palettes[2].fog, tokens.fogDistances.near, tokens.fogDistances.far);
+  const fog = new THREE.Fog(initialPalette.fog, tokens.fogDistances.near, tokens.fogDistances.far);
   scene.fog = fog;
 
-  const light = new THREE.DirectionalLight(tokens.palettes[2].light, LIGHT_INTENSITY);
+  const light = new THREE.DirectionalLight(initialPalette.light, LIGHT_INTENSITY);
   light.position.set(0, 1, -1);
   scene.add(light);
   scene.add(light.target);
@@ -94,22 +107,22 @@ export function start(window) {
   // A soft fill from the sky (hemisphere light) so the valley reads
   // even with a low sun. Both colours and the intensity derive from
   // the tokens.
-  const fill = new THREE.HemisphereLight(tokens.palettes[2].sky, tokens.palettes[2].terrain, FILL_INTENSITY);
+  const fill = new THREE.HemisphereLight(initialPalette.sky, initialPalette.terrain, FILL_INTENSITY);
   scene.add(fill);
 
-  const terrain = createTerrainMesh();
+  const terrain = createTerrainMesh(initialPalette);
   scene.add(terrain);
 
-  const lake = createLake();
+  const lake = createLake(initialPalette);
   scene.add(lake);
 
   const domeRadius = tokens.worldSize;
-  const stars = createStars(tokens.palettes[3], domeRadius);
+  const stars = createStars(initialPalette, domeRadius);
   scene.add(stars);
 
   const sun = new THREE.Mesh(
     new THREE.SphereGeometry(SUN_SPHERE_RADIUS, 16, 16),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(tokens.palettes[2].sun), fog: false })
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(initialPalette.sun), fog: false })
   );
   sun.name = "sun";
   scene.add(sun);
@@ -124,6 +137,7 @@ export function start(window) {
     sun,
     applyTime,
     render,
+    update,
   };
 
   function applyTime(t) {
@@ -157,7 +171,17 @@ export function start(window) {
     renderer.render(scene, camera);
   }
 
+  // Re-drives the lake from the frame time — the ripple phase from
+  // the token wind speed, the Fresnel from the view angle — then draws
+  // the frame. Called once at boot and from the page's animation loop.
+  function update(timeSec) {
+    lake.material.uniforms.uRipplePhase.value = ripplePhase(timeSec);
+    lake.material.uniforms.uFresnel.value = fresnel(viewCosAngle(camera));
+    render();
+    return app;
+  }
+
   applyTime(DEFAULT_TIME);
-  render();
+  update(0);
   return app;
 }

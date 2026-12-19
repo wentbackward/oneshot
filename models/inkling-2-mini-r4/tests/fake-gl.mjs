@@ -7,15 +7,24 @@
 // getActiveUniform, create*…). This stub answers those calls honestly
 // (real constants, real parameter values) and no-ops the rest.
 //
+// The unlisted values are answered from a seeded counter per context
+// — never Math.random — so two contexts and repeat runs agree.
+//
 // This is a TEST stub. It is never used by the product.
 
 export function createFakeGl(canvas) {
   const valueToName = new Map();
+  // Unlisted spec constants get a stable fresh value per context,
+  // allocated from a seeded counter — never Math.random — so two
+  // contexts and repeat runs agree.
+  const unlisted = new Map();
+  let unlistedCount = 0;
+  let nextSerial = 0;
   const constantByName = (name) => {
     if (CONSTANTS[name] !== undefined) return CONSTANTS[name];
-    // unlisted spec constant: allocate a stable fresh value
-    const value = 0x10000 + Math.floor(Math.random() * 65535);
-    CONSTANTS[name] = value;
+    if (unlisted.has(name)) return unlisted.get(name);
+    const value = 0x10000 + (unlistedCount++ & 0xffff);
+    unlisted.set(name, value);
     if (!valueToName.has(value)) valueToName.set(value, name);
     return value;
   };
@@ -60,15 +69,15 @@ export function createFakeGl(canvas) {
       if (prop === "getContextAttributes") return () => ({ alpha: true, depth: true, stencil: true, antialias: false });
       if (prop === "getShaderPrecisionFormat") return () => ({ precision: 1, rangeMin: -127, rangeMax: 128 });
       if (prop === "getProgramParameter") return () => 0;
-      if (prop === "getActiveUniform") return () => ({ name: "u" + Math.random().toString(36).slice(2), type: 0x1406, size: 1, count: 1 });
-      if (prop === "getActiveAttribute") return () => ({ name: "a" + Math.random().toString(36).slice(2), type: 0x1406, size: 1, count: 1 });
+      if (prop === "getActiveUniform") return () => ({ name: "u" + (nextSerial++).toString(36).padStart(4, "0"), type: 0x1406, size: 1, count: 1 });
+      if (prop === "getActiveAttribute") return () => ({ name: "a" + (nextSerial++).toString(36).padStart(4, "0"), type: 0x1406, size: 1, count: 1 });
       if (prop === "getActiveAttrib") return () => ({ name: "a", type: 0x1406, size: 1, count: 1 });
-      if (prop === "getUniformLocation") return () => ({ _location: Math.random() });
+      if (prop === "getUniformLocation") return () => ({ _location: nextSerial++ });
       if (prop === "getAttribLocation") return () => 0;
       if (prop === "getProgramInfoLog") return () => "";
       if (prop === "getShaderInfoLog") return () => "";
       if (prop === "canvas") return canvas;
-      if (/^(create|delete)/.test(prop)) return () => ({ _id: Math.random() });
+      if (/^(create|delete)/.test(prop)) return () => ({ _id: nextSerial++ });
       if (prop === "getActiveTexture" || prop === "isContextLost") return () => {};
       if (/^[A-Z][A-Z0-9_]*$/.test(prop)) return constantByName(prop);
       return () => {};

@@ -110,9 +110,9 @@ export function recolorTerrain(mesh, palette) {
 }
 
 // A mesh of the field at the token world extent, with per-vertex colours
-// from the band. The vertex colours are (re)set at scene boot and on
-// every time-of-day change by recolorTerrain.
-export function createTerrainMesh() {
+// from the band. The palette is passed in — the scene re-colours the
+// mesh on every time-of-day change by recolorTerrain.
+export function createTerrainMesh(palette) {
   const segments = MESH_SEGMENTS;
   const geometry = new THREE.PlaneGeometry(tokens.worldSize, tokens.worldSize, segments, segments);
   geometry.rotateX(-Math.PI / 2);
@@ -123,7 +123,7 @@ export function createTerrainMesh() {
     const x = pos.getX(i);
     const z = pos.getZ(i);
     pos.setY(i, heightAt(x, z));
-    const c = new THREE.Color(bandColor(pos.getY(i), slopeAt(x, z), tokens.palettes[2]));
+    const c = new THREE.Color(bandColor(pos.getY(i), slopeAt(x, z), palette));
     colours[i * 3] = c.r;
     colours[i * 3 + 1] = c.g;
     colours[i * 3 + 2] = c.b;

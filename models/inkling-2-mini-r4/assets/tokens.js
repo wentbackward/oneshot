@@ -74,8 +74,10 @@ export const tokens = Object.freeze({
   walkSpeed: 2.5,
   windSpeed: 2.0,
 
-  // The water ripple size in metres.
+  // The water ripple size in metres, and the wave wavelength the ripple
+  // oscillates over, in metres.
   waveSize: 0.15,
+  rippleWavelength: 12,
   // The rolling hills: amplitude in metres, wavelength in metres.
   terrainAmplitude: 14,
   terrainWavelength: 90,

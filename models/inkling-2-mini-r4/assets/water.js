@@ -1,10 +1,12 @@
 // Stillwater lake — a reflection pass at the token water level.
 //
 // The plane sits at the token waterLevel and reflects the sky and the
-// hills through a THREE.Reflector pass (three.js's reflection helper).
-// The Fresnel term is a pure Schlick-style term that grows toward
-// grazing angles. The ripple amplitude is the token waveSize and the
-// ripple phase animates from the time, at the token wind speed.
+// hills through a THREE.Reflector pass (three.js's reflection helper),
+// re-tinted with a soft ripple shimmer and a Fresnel mixing term on the
+// custom shader below. The ripple amplitude is the token waveSize and
+// the ripple phase animates from the time, at the token wind speed.
+// The Fresnel term is the same Schlick-style term as the JS fresnel()
+// below, evaluated once per frame by the scene.
 
 import * as THREE from "three";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
@@ -28,18 +30,91 @@ export function fresnel(cosAngle) {
   return Math.pow(1 - cosAngle, 5);
 }
 
+// The local frequency of the ripple — 2*pi over the token wave
+// wavelength, in radians per metre.
+function rippleFrequency() {
+  return (2 * Math.PI) / tokens.rippleWavelength;
+}
+
+// A soft moving ripple shimmer on the reflection, followed by the
+// Fresnel mix: the lake shows its palette colour at steep angles and
+// the reflection more and more toward grazing angles. The ripple is a
+// gentle brightness oscillation — never a UV wobble, so the surface
+// stays a mirror and the ripple reads as soft light on the water.
+const RIPPLE_SHADER = {
+  name: "StillwaterReflectorShader",
+  uniforms: {
+    "color": { value: null },
+    "tDiffuse": { value: null },
+    "textureMatrix": { value: null },
+    "uRipplePhase": { value: 0 },
+    "uRippleAmplitude": { value: 0 },
+    "uRippleFrequency": { value: 0 },
+    "uFresnel": { value: 0 },
+  },
+  vertexShader: /* glsl */ `
+    uniform mat4 textureMatrix;
+    varying vec4 vUv;
+    varying vec3 vWorldPosition;
+
+    #include <common>
+    #include <logdepthbuf_pars_vertex>
+
+    void main() {
+      vUv = textureMatrix * vec4( position, 1.0 );
+      vWorldPosition = ( modelMatrix * vec4( position, 1.0 ) ).xyz;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+      #include <logdepthbuf_vertex>
+    }`,
+  fragmentShader: /* glsl */ `
+    uniform vec3 color;
+    uniform sampler2D tDiffuse;
+    uniform float uRipplePhase;
+    uniform float uRippleAmplitude;
+    uniform float uRippleFrequency;
+    uniform float uFresnel;
+    varying vec4 vUv;
+    varying vec3 vWorldPosition;
+
+    #include <logdepthbuf_pars_fragment>
+
+    float blendOverlay( float base, float blend ) {
+      return( base < 0.5 ? ( 2.0 * base * blend ) : ( 1.0 - 2.0 * ( 1.0 - base ) * ( 1.0 - blend ) ) );
+    }
+
+    vec3 blendOverlay( vec3 base, vec3 blend ) {
+      return vec3( blendOverlay( base.r, blend.r ), blendOverlay( base.g, blend.g ), blendOverlay( base.b, blend.b ) );
+    }
+
+    void main() {
+      #include <logdepthbuf_fragment>
+      vec4 base = texture2DProj( tDiffuse, vUv );
+      float ripple = sin( vWorldPosition.x * uRippleFrequency + uRipplePhase )
+                   * cos( vWorldPosition.z * uRippleFrequency + uRipplePhase );
+      vec3 shimmer = base.rgb * ( 1.0 + uRippleAmplitude * ripple );
+      vec3 reflection = blendOverlay( shimmer, color );
+      gl_FragColor = vec4( mix( color, reflection, uFresnel ), 1.0 );
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`
+};
+
 // The lake plane at the token water level, using a reflection pass.
-// The reflector is tinted with the palette water colour; the scene
-// retints it on every time-of-day change.
-export function createLake() {
+// The reflector is tinted with the palette's water colour and carries
+// the ripple and Fresnel uniforms; the scene retints it and re-drives
+// the ripple phase and Fresnel on every frame and time-of-day change.
+export function createLake(palette) {
   const lake = new Reflector(new THREE.PlaneGeometry(tokens.worldSize, tokens.worldSize), {
     textureWidth: 512,
     textureHeight: 512,
     clipBias: 0.0025,
-    color: new THREE.Color(tokens.palettes[2].water),
+    color: new THREE.Color(palette.water),
+    shader: RIPPLE_SHADER,
   });
   lake.rotateX(-Math.PI / 2);
   lake.position.y = tokens.waterLevel;
   lake.name = "lake";
+  lake.material.uniforms.uRippleAmplitude.value = rippleAmplitude();
+  lake.material.uniforms.uRippleFrequency.value = rippleFrequency();
   return lake;
 }
