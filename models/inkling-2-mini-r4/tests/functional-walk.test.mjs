@@ -2,8 +2,9 @@
 // ================================================================
 // Boot test — stillwater.html, the walk (ticket #258)
 //
-// Boots the shipped stillwater.html (node:vm-style temp-file import,
-// stub DOM, no network, no timers, fixed dt 16 ms) and drives the
+// Boots the shipped stillwater.html (the inline module imported from a
+// temp file — the same code path as node:vm, stub DOM, no network,
+// no timers, fixed dt 16 ms) and drives the
 // fixed sequence: hold `w` for 60 ticks, step `a`, `s` and `d` for 10
 // ticks each, then move the mouse a +24 px yaw delta and a +12 px
 // pitch delta across 12 ticks. Asserts the camera moves with the
@@ -173,6 +174,32 @@ if (app && !bootError) {
   run();
 }
 
+// Boot the shipped page once more, with a stub window that registers
+// RAF callbacks, and count them. The page must register exactly one —
+// the scene's own loop — not a second inline loop on top of it.
+let rafLoopCount = -1;
+let rafBootError = null;
+try {
+  const callbacks = [];
+  const rafedWindow = Object.assign({}, windowStub, {
+    requestAnimationFrame: (cb) => { callbacks.push(cb); return 1; },
+  });
+  const prevWindow = globalThis.window;
+  globalThis.window = rafedWindow;
+  const rafPath = path.join(sandbox, ".functional-inline-raf.mjs");
+  writeFileSync(rafPath, inlineMatch[1]);
+  try {
+    await import(pathToFileURL(rafPath).href);
+    await rafedWindow.__boot;
+    rafLoopCount = callbacks.length;
+  } finally {
+    if (existsSync(rafPath)) rmSync(rafPath, { force: true });
+    globalThis.window = prevWindow;
+  }
+} catch (err) {
+  rafBootError = err;
+}
+
 console.error = origError;
 
 check("the page boots and hands the app back", () => {
@@ -206,6 +233,11 @@ check("the camera height equals the seeded height function plus the eye height a
 
 check("zero console errors are recorded", () => {
   assert(consoleErrors.length === 0, `console.error called: ${consoleErrors.slice(0, 3).join(" | ")}`);
+});
+
+check("the page boots exactly one animation loop", () => {
+  assert(!rafBootError, rafBootError ? `the second boot failed: ${rafBootError.message}` : "the second boot did not run");
+  assert(rafLoopCount === 1, `the page registered ${rafLoopCount} animation loops (expected 1)`);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

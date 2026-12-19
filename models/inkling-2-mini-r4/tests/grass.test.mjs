@@ -52,6 +52,25 @@ check("the sway amplitude comes from the token windSpeed", () => {
   assert(g.material.uniforms.uAmplitude.value === tokens.windSpeed, `sway amplitude is ${g.material.uniforms.uAmplitude.value} (expected ${tokens.windSpeed})`);
 });
 
+check("the blades all share one fixed orientation", () => {
+  const g = createGrass();
+  const arr = g.mesh.instanceMatrix.array;
+  // The column-0 (x-axis) and column-2 (z-axis) of each blade's
+  // instance matrix carry the yaw; the blades share one fixed yaw,
+  // so every blade's rotation columns equal the first blade's.
+  const firstCol0 = [arr[0], arr[1], arr[2]];
+  const firstCol2 = [arr[8], arr[9], arr[10]];
+  for (let i = 0; i < tokens.grassCount; i++) {
+    const m = i * 16;
+    const col0 = [arr[m + 0], arr[m + 1], arr[m + 2]];
+    const col2 = [arr[m + 8], arr[m + 9], arr[m + 10]];
+    assert(Math.abs(col0[0] - firstCol0[0]) < 1e-6 && Math.abs(col0[1] - firstCol0[1]) < 1e-6 && Math.abs(col0[2] - firstCol0[2]) < 1e-6,
+      `blade ${i} has a different x column than the first blade (${col0.map((v) => v.toFixed(3)).join(", ")})`);
+    assert(Math.abs(col2[0] - firstCol2[0]) < 1e-6 && Math.abs(col2[1] - firstCol2[1]) < 1e-6 && Math.abs(col2[2] - firstCol2[2]) < 1e-6,
+      `blade ${i} has a different z column than the first blade (${col2.map((v) => v.toFixed(3)).join(", ")})`);
+  }
+});
+
 check("every blade stands on the land, out of the lake basin", () => {
   const g = createGrass();
   const arr = g.mesh.instanceMatrix.array;
