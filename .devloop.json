@@ -38,7 +38,8 @@
     }
   },
   "plan": {
-    "design_direction": "models/{{sandbox}}/docs/design/{{spec}}.md"
+    "design_direction": "models/{{sandbox}}/docs/design/{{spec}}.md",
+    "max_rounds": 30
   },
   "stages": [
     {
