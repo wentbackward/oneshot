@@ -33,7 +33,9 @@ const FILL_INTENSITY = 1.1;             // the sky-and-ground fill light
 const LAKE_CENTRE = new THREE.Vector3(0, tokens.waterLevel, 0);
 
 // The cosine between the horizontal surface normal (straight up) and
-// the view direction toward the lake's centre, from the camera.
+// the direction from the lake's centre to the camera — the standard
+// Schlick convention, close to 1 for a steep (top-down) look and
+// near 0 for a grazing one.
 function viewCosAngle(camera) {
   const dir = camera.position.clone().sub(LAKE_CENTRE).normalize();
   return Math.max(dir.y, 0.05);
