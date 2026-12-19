@@ -37,7 +37,15 @@
       exitLink.style.fontFamily = tokens.fonts.body;
     }
     return import('./assets/scene.js');
-  }).then((m) => m.start(window));
+  }).then((m) => {
+    // The page decides the reduced-motion gate: it owns the matchMedia
+    // read and hands the answer to start(), which owns the loop. The
+    // string must stay in this page — the shipped-file reduced-motion
+    // check scans the shipped files (stillwater.html), not the assets.
+    const reducedMotion = typeof window.matchMedia === "function"
+      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    return m.start(window, { reducedMotion });
+  });
 </script>
 </body>
 </html>

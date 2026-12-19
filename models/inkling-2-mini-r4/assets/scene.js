@@ -1,10 +1,12 @@
 // Stillwater scene — boots the valley and the walk: sky, fog, terrain,
 // lake, sun, stars, grass and the walker.
 //
-// start(window) builds the scene from the tokens and the shipped
-// assets, applies the default time of day (dusk), poses the camera at
-// the walker's eye and draws one frame. WASD drives the walker (the
-// walk model in assets/walker.js), the mouse turns the look, and the
+// start(window, options) builds the scene from the tokens and the
+// shipped assets, applies the default time of day (dusk), poses the
+// camera at the walker's eye and draws one frame. The page passes
+// { reducedMotion } — the page owns the matchMedia read; this module
+// only owns the loop and honours the answer. WASD drives the walker
+// (the walk model in assets/walker.js), the mouse turns the look, and the
 // camera follows the walker at the seeded height field plus the token
 // eye height. applyTime(t) recolours the whole scene for a time of day
 // t in [0, 1]; update(timeSec) re-drives the lake (ripple phase and
@@ -79,7 +81,8 @@ function createStars(palette, radius) {
   return stars;
 }
 
-export function start(window) {
+export function start(window, options = {}) {
+  const reducedMotion = options.reducedMotion === true;
   const document = window.document;
   const canvas = document.getElementById("scene");
   if (!canvas) throw new Error("scene: <canvas id=\"scene\"> is missing from the page");
@@ -271,11 +274,10 @@ export function start(window) {
 
   // The scene's one and only animation loop: real elapsed time per
   // frame (capped so a hidden tab can't teleport the walker), ticked
-  // by the scene itself. When the user asks for reduced motion the
-  // loop never starts: the page draws the one frame the scene already
-  // rendered and stays still.
-  const reducedMotion = typeof window.matchMedia === "function"
-    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // by the scene itself. reducedMotion is the page's answer to the
+  // prefers-reduced-motion query: when it is set, the loop never
+  // starts — the page draws the one frame the scene already rendered
+  // and stays still.
   if (!reducedMotion && typeof window.requestAnimationFrame === "function") {
     let last = null;
     const loop = (time) => {
