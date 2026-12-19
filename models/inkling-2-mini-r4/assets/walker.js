@@ -15,8 +15,8 @@ import { tokens } from "./tokens.js";
 import { heightAt } from "./terrain.js";
 
 // The mouse-look sensitivity, in radians per pixel. The walk ticket
-// has no mouse-sensitivity token yet — it arrives with the settings
-// ticket (#259), which is also when the setting becomes a control.
+// has no mouse-sensitivity token yet. It arrives with the settings
+// ticket, which is also when the setting becomes a control.
 const MOUSE_SENSITIVITY = 0.0025;
 
 // Pitch clamp (radians) — the camera never flips over the top.

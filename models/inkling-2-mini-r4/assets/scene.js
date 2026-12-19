@@ -1,13 +1,16 @@
-// Stillwater scene — boots the valley: sky, fog, terrain, lake and sun.
+// Stillwater scene — boots the valley and the walk: sky, fog, terrain,
+// lake, sun, stars, grass and the walker.
 //
 // start(window) builds the scene from the tokens and the shipped
-// assets, applies the default time of day (dusk) and draws one frame.
-// applyTime(t) recolours the whole scene for a time of day t in
-// [0, 1]: the sky colour, the fog colour, the terrain vertex colours,
-// the lake tint, the light colour, the sun and the stars all change
-// together. update(timeSec) re-drives the lake (ripple phase and
-// Fresnel from the frame time) and draws the frame; the page wires
-// it to requestAnimationFrame.
+// assets, applies the default time of day (dusk), poses the camera at
+// the walker's eye and draws one frame. WASD drives the walker (the
+// walk model in assets/walker.js), the mouse turns the look, and the
+// camera follows the walker at the seeded height field plus the token
+// eye height. applyTime(t) recolours the whole scene for a time of day
+// t in [0, 1]; update(timeSec) re-drives the lake (ripple phase and
+// Fresnel from the frame time) and draws the frame; tick(dt) walks,
+// sways the grass, poses the camera and draws the frame — the page
+// wires it to requestAnimationFrame.
 //
 // The page loads three.js via an import map (see stillwater.html). In
 // the browser it comes from the CDN; the tests import the locked local
@@ -19,15 +22,18 @@ import { tokens } from "./tokens.js";
 import { createTerrainMesh, recolorTerrain, heightAt } from "./terrain.js";
 import { paletteForTime } from "./sky.js";
 import { createLake, ripplePhase, fresnel } from "./water.js";
+import { createWalker } from "./walker.js";
+import { createGrass } from "./grass.js";
 
 const DEFAULT_TIME = 2 / 3;             // dusk — the design's reference screen
 const FOV = 60;                         // degrees — the reference page's field of view
 const STAR_COUNT = 400;                 // stars across the sky dome
 const STAR_SIZE = 2.2;                  // points — the star size on screen
 const SUN_SPHERE_RADIUS = tokens.worldSize / 40;
-const CAMERA_HEIGHT_ABOVE_TERRAIN = 17; // m — establishing shot above the spawn hill
 const LIGHT_INTENSITY = 2.2;            // the key directional light
 const FILL_INTENSITY = 1.1;             // the sky-and-ground fill light
+const SPAWN_Z = -tokens.worldSize * 0.28; // the spawn hill, looking north into the valley
+
 // The lake plane is centred on the world origin at the token water
 // level; the Fresnel term is evaluated from the camera at that point.
 const LAKE_CENTRE = new THREE.Vector3(0, tokens.waterLevel, 0);
@@ -92,13 +98,7 @@ export function start(window) {
 
   const cameraFar = tokens.worldSize * 1.5;
   const camera = new THREE.PerspectiveCamera(FOV, width / height, 0.1, cameraFar);
-  // An establishing valley shot: the camera sits above the south
-  // hills and looks across the valley at the lake, the hills behind
-  // it and the sky. The walk ticket moves the camera to the walker's
-  // eye.
-  const spawnZ = -tokens.worldSize * 0.28;
-  camera.position.set(0, heightAt(0, spawnZ) + CAMERA_HEIGHT_ABOVE_TERRAIN, spawnZ);
-  camera.lookAt(0, tokens.waterLevel, 0);
+  camera.rotation.order = "YXZ";
 
   // Re-fit the renderer and camera to the viewport: the canvas is
   // sized in device pixels at the window's device pixel ratio, and a
@@ -145,6 +145,12 @@ export function start(window) {
   sun.name = "sun";
   scene.add(sun);
 
+  // The walk: the walker stands on the spawn hill above the lake,
+  // facing north into the valley, and the grass field covers the land.
+  const walker = createWalker({ x: 0, z: SPAWN_Z, yaw: Math.PI });
+  const grass = createGrass();
+  scene.add(grass.mesh);
+
   const app = {
     renderer,
     scene,
@@ -153,9 +159,12 @@ export function start(window) {
     lake,
     stars,
     sun,
+    walker,
+    grass,
     applyTime,
     render,
     update,
+    tick,
   };
 
   function applyTime(t) {
@@ -182,6 +191,7 @@ export function start(window) {
 
     recolorTerrain(terrain, palette);
     lake.material.uniforms.color.value.set(palette.water);
+    grass.material.uniforms.uColor.value.set(palette.grass);
     return palette;
   }
 
@@ -199,7 +209,75 @@ export function start(window) {
     return app;
   }
 
+  // The camera and the walker stay together: the eye is the seeded
+  // height field plus the token eye height at the walker's position.
+  function poseCamera() {
+    const eye = walker.eyePosition();
+    camera.position.set(eye.x, eye.y, eye.z);
+    camera.rotation.y = walker.yaw;
+    camera.rotation.x = walker.pitch;
+  }
+
+  // WASD drives the walk; the mouse drives the look. The input is
+  // held in the scene and applied by tick(dt).
+  const input = { forward: false, back: false, left: false, right: false };
+  const KEY_MAP = {
+    w: "forward",
+    arrowup: "forward",
+    s: "back",
+    arrowdown: "back",
+    a: "left",
+    arrowleft: "left",
+    d: "right",
+    arrowright: "right",
+  };
+
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener("keydown", (event) => {
+      const action = KEY_MAP[String(event.key ?? "").toLowerCase()];
+      if (action) input[action] = true;
+    });
+    window.addEventListener("keyup", (event) => {
+      const action = KEY_MAP[String(event.key ?? "").toLowerCase()];
+      if (action) input[action] = false;
+    });
+    window.addEventListener("mousemove", (event) => {
+      const dx = event.movementX ?? 0;
+      const dy = event.movementY ?? 0;
+      if (!dx && !dy) return;
+      walker.look(dx, dy);
+      poseCamera();
+    });
+  }
+
+  let elapsed = 0;
+
+  // Walk the walker, sway the grass, pose the camera and draw the
+  // frame. The page drives it from the animation loop; the tests call
+  // it directly, with a fixed dt.
+  function tick(dt) {
+    walker.move(dt, input);
+    elapsed += dt;
+    grass.sway(elapsed);
+    poseCamera();
+    update(elapsed);
+    return app;
+  }
+
   applyTime(DEFAULT_TIME);
+  poseCamera();
   update(0);
+
+  if (typeof window.requestAnimationFrame === "function") {
+    let last = null;
+    const loop = (time) => {
+      const dt = last === null ? 1 / 60 : Math.min((time - last) / 1000, 0.05);
+      last = time;
+      tick(dt);
+      window.requestAnimationFrame(loop);
+    };
+    window.requestAnimationFrame(loop);
+  }
+
   return app;
 }
