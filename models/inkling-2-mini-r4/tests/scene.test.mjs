@@ -72,12 +72,13 @@ console.error = (...args) => { consoleErrors.push(args.join(" ")); };
 // Boot the page: stub DOM on the globals the inline module reads.
 const canvas = createFakeCanvas(800, 600);
 const documentStub = createFakeDocument(canvas);
+const resizeListeners = [];
 const windowStub = {
   innerWidth: 800,
   innerHeight: 600,
   devicePixelRatio: 1,
   document: documentStub,
-  addEventListener: () => {},
+  addEventListener: (type, fn) => { if (type === "resize") resizeListeners.push(fn); },
   removeEventListener: () => {},
   location: { href: "https://example.invalid/stillwater.html" },
 };
@@ -190,6 +191,39 @@ check("with motion allowed, the page schedules the animation loop exactly once",
   assert(normalBoot.rafCalls === 1, `the animation loop was scheduled ${normalBoot.rafCalls} time(s) (expected exactly 1)`);
 });
 
+
+check("the stars are unaffected by distance fog", () => {
+  assert(app.stars.material.fog === false, `stars material has fog=${app.stars.material.fog} — every star sits beyond the fog far distance and would render as the fog colour`);
+});
+
+check("at night the stars are on and render in the palette light colour", () => {
+  const night = tokens.palettes.find((p) => p.name === "night");
+  app.applyTime(1);
+  assert(app.stars.visible === true, "stars are hidden at night");
+  const hex = "#" + app.stars.material.color.getHexString();
+  assert(hex.toLowerCase() === night.light.toLowerCase(), `stars render ${hex} at night (expected ${night.light})`);
+  app.applyTime(2 / 3);
+});
+
+check("the renderer re-fits to the viewport on resize, at device pixel ratio", () => {
+  const originalWidth = windowStub.innerWidth;
+  const originalHeight = windowStub.innerHeight;
+  const originalRatio = windowStub.devicePixelRatio;
+  try {
+    windowStub.innerWidth = 1200;
+    windowStub.innerHeight = 800;
+    windowStub.devicePixelRatio = 2;
+    for (const fn of resizeListeners) fn();
+    assert(canvas.width === 2400, `canvas is ${canvas.width}px wide after resize (expected 2400 at ratio 2)`);
+    assert(canvas.height === 1600, `canvas is ${canvas.height}px high after resize (expected 1600 at ratio 2)`);
+    assert(Math.abs(app.camera.aspect - 1200 / 800) < 1e-6, `camera aspect is ${app.camera.aspect} (expected ${1200 / 800})`);
+  } finally {
+    windowStub.innerWidth = originalWidth;
+    windowStub.innerHeight = originalHeight;
+    windowStub.devicePixelRatio = originalRatio;
+    for (const fn of resizeListeners) fn();
+  }
+});
 
 check("the app re-drives the lake's ripple phase and Fresnel from the frame time", () => {
   assert(app && typeof app.update === "function", "the app exposes no update(timeSec)");

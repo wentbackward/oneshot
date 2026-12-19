@@ -66,6 +66,7 @@ function createStars(palette, radius) {
     size: STAR_SIZE,
     sizeAttenuation: false,
     depthWrite: false,
+    fog: false,
   });
   const stars = new THREE.Points(geometry, material);
   stars.name = "stars";
@@ -81,6 +82,7 @@ export function start(window) {
   const height = window.innerHeight || 600;
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+  renderer.setPixelRatio(window.devicePixelRatio || 1);
   renderer.setSize(width, height, false);
 
   const scene = new THREE.Scene();
@@ -97,6 +99,20 @@ export function start(window) {
   const spawnZ = -tokens.worldSize * 0.28;
   camera.position.set(0, heightAt(0, spawnZ) + CAMERA_HEIGHT_ABOVE_TERRAIN, spawnZ);
   camera.lookAt(0, tokens.waterLevel, 0);
+
+  // Re-fit the renderer and camera to the viewport: the canvas is
+  // sized in device pixels at the window's device pixel ratio, and a
+  // resize re-applies both so the backing store never outlives the
+  // viewport.
+  function fit() {
+    const w = window.innerWidth || 800;
+    const h = window.innerHeight || 600;
+    renderer.setPixelRatio(window.devicePixelRatio || 1);
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  if (typeof window.addEventListener === "function") window.addEventListener("resize", fit);
 
   const fog = new THREE.Fog(initialPalette.fog, tokens.fogDistances.near, tokens.fogDistances.far);
   scene.fog = fog;
