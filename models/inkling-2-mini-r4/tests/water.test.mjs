@@ -9,8 +9,9 @@
 // Hermetic: node + file reads only, no network.
 // Run: node tests/water.test.mjs
 // ================================================================
+import { readFileSync, copyFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const sandbox = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -57,6 +58,35 @@ check("the Fresnel term is larger at a grazing angle than at a steep angle", () 
 check("the ripple amplitude equals the token waveSize", () => {
   assert(rippleAmplitude() === tokens.waveSize, `ripple amplitude ${rippleAmplitude()} is not the token waveSize ${tokens.waveSize}`);
   assert(rippleAmplitude() > 0, "ripple amplitude is zero");
+});
+
+// Mutation fixture — the shipped water module measured against a copy of
+// its token file with the wind speed doubled. Built once at module load;
+// imports the shipped water.js byte-for-byte against the mutated tokens,
+// so a hardcoded multiplier cannot pass.
+const tmpWater = mkdtempSync(path.join(sandbox, ".water-mutation-"));
+let mutatedWater = null;
+let waterMutationError = null;
+try {
+  const tokensSrc = readFileSync(path.join(sandbox, "assets", "tokens.js"), "utf8");
+  const doubled = tokensSrc.replace(/windSpeed:\s*[\d.]+/, `windSpeed: ${tokens.windSpeed * 2}`);
+  writeFileSync(path.join(tmpWater, "tokens.js"), doubled);
+  copyFileSync(path.join(sandbox, "assets", "water.js"), path.join(tmpWater, "water.js"));
+  mutatedWater = await import(pathToFileURL(path.join(tmpWater, "water.js")).href);
+} catch (err) {
+  waterMutationError = err;
+} finally {
+  rmSync(tmpWater, { recursive: true, force: true });
+}
+
+check("the ripple phase tracks the token wind speed", () => {
+  assert(!waterMutationError, `the wind-speed mutation fixture failed: ${waterMutationError && waterMutationError.message}`);
+  assert(ripplePhase(2) === 2 * tokens.windSpeed, `phase at t=2 is ${ripplePhase(2)} — expected ${2 * tokens.windSpeed} (time times the token wind speed)`);
+  assert(ripplePhase(0.5) === 0.5 * tokens.windSpeed, `phase at t=0.5 is ${ripplePhase(0.5)} — expected ${0.5 * tokens.windSpeed}`);
+  const mutatedPhase = mutatedWater.ripplePhase(5);
+  const expected = 5 * tokens.windSpeed * 2;
+  assert(mutatedPhase === expected, `doubled wind speed gives phase ${mutatedPhase} (expected ${expected}) — the phase is not driven by the token wind speed`);
+  assert(mutatedPhase > ripplePhase(5) * 1.5, `doubled wind speed barely moved the phase (${mutatedPhase} vs ${ripplePhase(5)}) — the phase is not driven by the token wind speed`);
 });
 
 check("the ripple phase animates from the time", () => {

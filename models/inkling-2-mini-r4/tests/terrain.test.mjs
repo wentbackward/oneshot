@@ -7,7 +7,9 @@
 // stays within 0.4x..1.4x of the token terrainAmplitude, and the field
 // gives a low basin below the token waterLevel. The colour band is
 // chosen from the height and the slope at every sample, for each of
-// the four palettes.
+// the four palettes. Both token drivers are pinned by a mutation fixture:
+// the shipped terrain.js is imported against a copy of the token file
+// with the amplitude halved and with the wavelength doubled.
 //
 // Hermetic: node + file reads only, no network.
 // Run: node tests/terrain.test.mjs
@@ -74,6 +76,25 @@ try {
   rmSync(tmpDir, { recursive: true, force: true });
 }
 
+// Mutation fixture — the shipped field measured against a copy of its
+// token file with the wavelength doubled. Built once at module load;
+// imports the shipped terrain.js byte-for-byte against the mutated
+// tokens, so a hardcoded wavelength cannot pass.
+const tmpWavelength = mkdtempSync(path.join(sandbox, ".terrain-wavelength-"));
+let wavelengthMutatedField = null;
+let wavelengthMutationError = null;
+try {
+  const tokensSrc = readFileSync(path.join(sandbox, "assets", "tokens.js"), "utf8");
+  const doubled = tokensSrc.replace(/terrainWavelength:\s*[\d.]+/, `terrainWavelength: ${terrainWavelength * 2}`);
+  writeFileSync(path.join(tmpWavelength, "tokens.js"), doubled);
+  copyFileSync(path.join(sandbox, "assets", "terrain.js"), path.join(tmpWavelength, "terrain.js"));
+  wavelengthMutatedField = await import(pathToFileURL(path.join(tmpWavelength, "terrain.js")).href);
+} catch (err) {
+  wavelengthMutationError = err;
+} finally {
+  rmSync(tmpWavelength, { recursive: true, force: true });
+}
+
 let samples;
 check("the field is finite and deterministic", () => {
   samples = gridSamples();
@@ -106,6 +127,15 @@ check("the field amplitude follows the token amplitude (changing the token chang
   const mutantMax = Math.max(...samples.map((r) => mutatedField.heightAt(r.x, r.z)));
   assert(mutantMax < baseMax * 0.7, `halved amplitude still reaches ${mutantMax.toFixed(2)} (original peak ${baseMax.toFixed(2)}) — the field is not driven by the token amplitude`);
   assert(mutantMax > 0, `halved amplitude field is flat (max ${mutantMax})`);
+});
+
+check("the field follows the token wavelength (changing the token changes the field)", () => {
+  assert(!wavelengthMutationError, `the wavelength mutation fixture failed: ${wavelengthMutationError && wavelengthMutationError.message}`);
+  let maxDiff = 0;
+  for (const r of samples) {
+    maxDiff = Math.max(maxDiff, Math.abs(r.height - wavelengthMutatedField.heightAt(r.x, r.z)));
+  }
+  assert(maxDiff > 0.5, `doubled wavelength moved the field by at most ${maxDiff.toFixed(2)} m — the field is not driven by the token wavelength`);
 });
 
 check("the measured relief is between 0.4x and 1.4x of the token amplitude", () => {

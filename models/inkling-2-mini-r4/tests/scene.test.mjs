@@ -17,6 +17,12 @@
 // reference.test.mjs — the page's own inline module, against a stub
 // DOM, in the test's module system.
 //
+// The exit link and the import-map version pin are file-content criteria
+// checked by the sandbox gate (check-back-links.mjs and
+// check-external-refs.mjs), not pinned here. Zero console errors are
+// recorded across all three boots (first, reduced motion and normal
+// motion).
+//
 // Hermetic: node + file reads only, no network.
 // Run: node tests/scene.test.mjs
 // ================================================================
@@ -50,24 +56,21 @@ function assert(cond, msg) { if (!cond) throw new Error(msg); }
 const palette = (name) => tokens.palettes.find((p) => p.name === name);
 const fogHex = (name) => palette(name).fog;
 
-check("stillwater.html carries a static exit link to the site picker", () => {
-  assert(/<a\b[^>]*\bhref=["']\.\.\/\.\.\/index\.html["']/i.test(html), "no static <a href=\"../../index.html\"> exit link");
-});
-
-check("the import map pins three to the exact version 0.170.0", () => {
-  assert(html.includes("three@0.170.0"), "the import map does not pin three@0.170.0");
-});
-
 const inlineMatch = html.match(/<script>([\s\S]*?)<\/script>/i);
 assert(inlineMatch, "stillwater.html holds no inline <script>");
 
 const inlinePath = path.join(sandbox, ".scene-inline.mjs");
 
 // Capture console.error from any module the page pulls in — the
-// renderer and the reflection pass are the most likely sources.
+// renderer and the reflection pass are the most likely sources. The
+// sink stays armed across all three boots (the first, reduced motion and
+// normal motion) so no error escapes unseen; console.error is restored
+// once every boot has completed and before the checks run.
 const consoleErrors = [];
 const originalConsoleError = console.error;
-console.error = (...args) => { consoleErrors.push(args.join(" ")); };
+function startConsoleCapture() { console.error = (...args) => { consoleErrors.push(args.join(" ")); }; }
+function stopConsoleCapture() { console.error = originalConsoleError; }
+startConsoleCapture();
 
 // Boot the page: stub DOM on the globals the inline module reads.
 const canvas = createFakeCanvas(800, 600);
@@ -95,7 +98,6 @@ try {
   bootError = err;
 } finally {
   if (existsSync(inlinePath)) rmSync(inlinePath, { force: true });
-  console.error = originalConsoleError;
 }
 
 // Reduced-motion gate — a second boot with the preference on and a
@@ -138,6 +140,7 @@ async function bootWithMotion(reducedMotion) {
 
 const reducedBoot = await bootWithMotion(true);
 const normalBoot = await bootWithMotion(false);
+stopConsoleCapture();
 
 check("the page boots and hands the app back", () => {
   assert(!bootError, bootError ? `the page did not boot: ${bootError.message}` : "the page did not boot");
