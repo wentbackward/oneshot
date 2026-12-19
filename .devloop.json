@@ -53,7 +53,7 @@
       "trusted_paths": [
         "scripts/capture-screens.mjs"
       ],
-      "prepare": "node \"$MULTIPI_STAGE_TRUSTED/scripts/capture-screens.mjs\" --root \"$PWD\" --sandbox \"models/$MULTIPI_VAR_SANDBOX\" --out \"$MULTIPI_STAGE_OUT\"",
+      "prepare": "test -n \"${MULTIPI_VAR_SANDBOX:-}\" || { echo \"design stage: sandbox is not set (MULTIPI_VAR_SANDBOX) — refusing to capture the wrong folder\" >&2; exit 2; }; node \"$MULTIPI_STAGE_TRUSTED/scripts/capture-screens.mjs\" --root \"$PWD\" --sandbox \"models/$MULTIPI_VAR_SANDBOX\" --out \"$MULTIPI_STAGE_OUT\"",
       "rubric": [
         "follows-direction",
         "design-values",
