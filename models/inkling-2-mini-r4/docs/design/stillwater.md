@@ -20,7 +20,7 @@ Motion: slow and soft. Grass sways. Ripples drift. The walk breathes. Reduced mo
 
 Sound: soft and low. A filtered-noise wind bed. Quiet dawn birds. No sound starts before the first user action.
 
-The token file holds every colour, type size, spacing step, duration, sound level, motion speed, scene extent and camera feel. No loose value is written anywhere else.
+The token file holds every colour, type size, spacing step, duration, sound level, motion speed, scene extent, camera feel, wave size, fog distances and sun path. No loose value is written anywhere else.
 
 Tokens: assets/tokens.js
 
