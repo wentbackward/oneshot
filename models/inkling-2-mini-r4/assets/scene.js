@@ -19,7 +19,7 @@
 
 import * as THREE from "three";
 import { tokens } from "./tokens.js";
-import { createTerrainMesh, recolorTerrain, heightAt } from "./terrain.js";
+import { createTerrainMesh, recolorTerrain } from "./terrain.js";
 import { paletteForTime } from "./sky.js";
 import { createLake, ripplePhase, fresnel } from "./water.js";
 import { createWalker } from "./walker.js";
