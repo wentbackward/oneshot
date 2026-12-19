@@ -173,6 +173,14 @@ check("the fog colour equals the palette fog colour at dawn, noon, dusk and nigh
   }
 });
 
+check("the grass fog colour follows the palette at dawn, noon, dusk and night", () => {
+  for (const [name, t] of [["dawn", 0], ["noon", 1 / 3], ["dusk", 2 / 3], ["night", 1]]) {
+    app.applyTime(t);
+    const hex = "#" + app.grass.material.uniforms.fogColor.value.getHexString();
+    assert(hex.toLowerCase() === fogHex(name).toLowerCase(), `grass fog at ${name} is ${hex} (expected ${fogHex(name)})`);
+  }
+});
+
 check("the renderer draws at least one frame", () => {
   assert(app.renderer.info.render.frame >= 1, `only ${app.renderer.info.render.frame} frame(s) drawn`);
   app.render();

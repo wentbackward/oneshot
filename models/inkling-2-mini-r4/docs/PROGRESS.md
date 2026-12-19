@@ -3,12 +3,12 @@
 
 ## Acceptance Criteria
 - [x] Loads into rolling hills made from noise, coloured by height and slope, with a lake in a low basin — #257
-- [ ] WASD walks, mouse looks around in first person — #258
-- [ ] The walker follows the ground and cannot walk into the lake or off the edge of the world — #258
+- [x] WASD walks, mouse looks around in first person — #258
+- [x] The walker follows the ground and cannot walk into the lake or off the edge of the world — #258
 - [x] A sky with a sun; the sun position, light colour, sky colour and fog change together; stars show at night — #257
 - [ ] The slider sets the time of day (dawn, noon, dusk, night) — #259
 - [x] The lake reflects the sky and the hills, with soft moving ripples, and reflects more at low angles (Fresnel) — #257
-- [ ] Many grass blades, drawn as one instanced batch, sway in the wind — #258
+- [x] Many grass blades, drawn as one instanced batch, sway in the wind — #258
 - [x] Distance fog blends the far hills into the sky colour at every time of day — #257
 - [ ] A wind sound made in code, and quiet birds at dawn; both follow the volume setting — #264
 - [ ] One key hides every control and the HUD, and a second key saves the current view as a PNG — #265
