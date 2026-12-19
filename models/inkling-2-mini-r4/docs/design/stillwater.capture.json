@@ -1,0 +1,12 @@
+{
+  "screens": [
+    { "name": "start", "steps": [] },
+    { "name": "walk-dawn", "steps": [ { "click": "#walk" }, { "wait": 800 } ] },
+    { "name": "walk-noon", "steps": [ { "click": "#walk" }, { "wait": 800 } ] },
+    { "name": "walk-dusk", "steps": [ { "click": "#walk" }, { "wait": 800 } ] },
+    { "name": "walk-night", "steps": [ { "click": "#walk" }, { "wait": 800 } ] },
+    { "name": "pause", "steps": [ { "click": "#walk" }, { "wait": 400 }, { "press": "Escape" } ] },
+    { "name": "help", "steps": [ { "click": "#walk" }, { "wait": 400 }, { "press": "Escape" }, { "click": "#help" } ] },
+    { "name": "settings", "steps": [ { "click": "#walk" }, { "wait": 400 }, { "press": "Escape" }, { "click": "#settings" } ] }
+  ]
+}

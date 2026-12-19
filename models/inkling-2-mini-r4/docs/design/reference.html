@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stillwater — dusk reference</title>
+</head>
+<body>
+<main id="reference">
+  <section id="opening" aria-label="Opening screen">
+    <div id="opening-panel">
+      <div id="scene-band" aria-hidden="true"></div>
+      <h1 id="opening-title"></h1>
+      <p id="opening-tagline"></p>
+      <ul id="controls"></ul>
+      <button id="walk" type="button"></button>
+    </div>
+  </section>
+  <section id="palettes-section">
+    <h2 id="palettes-heading">Palettes</h2>
+    <div id="palettes"></div>
+  </section>
+  <section id="type-section">
+    <h2 id="type-heading">Type scale</h2>
+    <div id="type-scale"></div>
+  </section>
+  <section id="spacing-section">
+    <h2 id="spacing-heading">Spacing scale</h2>
+    <div id="spacing-scale"></div>
+  </section>
+</main>
+<script type="module">
+import { tokens } from '../../assets/tokens.js';
+
+const dusk = tokens.palettes.find((p) => p.name === 'dusk');
+
+const page = document.getElementById('reference');
+const openingPanel = document.getElementById('opening-panel');
+const sceneBand = document.getElementById('scene-band');
+const openingTitle = document.getElementById('opening-title');
+const openingTagline = document.getElementById('opening-tagline');
+const controls = document.getElementById('controls');
+const walkButton = document.getElementById('walk');
+const palettes = document.getElementById('palettes');
+const typeScale = document.getElementById('type-scale');
+const spacingScale = document.getElementById('spacing-scale');
+const palettesHeading = document.getElementById('palettes-heading');
+const typeHeading = document.getElementById('type-heading');
+const spacingHeading = document.getElementById('spacing-heading');
+
+// The page is painted in the dusk palette.
+page.style.background = dusk.terrain;
+page.style.color = dusk.light;
+page.style.fontFamily = tokens.fonts.body;
+page.style.fontSize = `${tokens.typeScale.body}px`;
+page.style.lineHeight = '1.5';
+page.style.minHeight = '100vh';
+page.style.padding = `${tokens.spacingScale[6]}px ${tokens.spacingScale[5]}px`;
+page.style.display = 'flex';
+page.style.flexDirection = 'column';
+page.style.gap = `${tokens.spacingScale[5]}px`;
+
+// The opening screen — the valley at dusk behind the title.
+openingPanel.style.background = dusk.terrain;
+openingPanel.style.border = `1px solid ${dusk.fog}`;
+openingPanel.style.borderRadius = `${tokens.cornerRadius}px`;
+openingPanel.style.padding = `${tokens.spacingScale[5]}px`;
+openingPanel.style.display = 'flex';
+openingPanel.style.flexDirection = 'column';
+openingPanel.style.alignItems = 'flex-start';
+
+sceneBand.style.background = dusk.sky;
+sceneBand.style.borderRadius = `${tokens.cornerRadius}px`;
+sceneBand.style.height = `${tokens.spacingScale[6] * 2}px`;
+sceneBand.style.width = '100%';
+sceneBand.style.marginBottom = `${tokens.spacingScale[4]}px`;
+sceneBand.style.position = 'relative';
+sceneBand.style.display = 'flex';
+sceneBand.style.justifyContent = 'flex-end';
+sceneBand.style.alignItems = 'flex-end';
+sceneBand.style.padding = `${tokens.spacingScale[2]}px`;
+const sunDisc = document.createElement('div');
+sunDisc.style.width = `${tokens.spacingScale[4]}px`;
+sunDisc.style.height = `${tokens.spacingScale[4]}px`;
+sunDisc.style.borderRadius = '50%';
+sunDisc.style.background = dusk.sun;
+sceneBand.appendChild(sunDisc);
+
+openingTitle.textContent = 'Walk the valley';
+openingTitle.style.fontFamily = tokens.fonts.display;
+openingTitle.style.fontSize = `${tokens.typeScale.title}px`;
+openingTitle.style.fontWeight = '400';
+openingTitle.style.color = dusk.light;
+openingTitle.style.margin = '0';
+
+openingTagline.textContent = 'A calm walk through a valley at dusk.';
+openingTagline.style.fontFamily = tokens.fonts.body;
+openingTagline.style.fontSize = `${tokens.typeScale.body}px`;
+openingTagline.style.color = dusk.fog;
+openingTagline.style.margin = `${tokens.spacingScale[3]}px 0 ${tokens.spacingScale[3]}px`;
+
+const CONTROLS = [
+  ['WASD', 'walk the valley'],
+  ['Mouse', 'look around'],
+  ['Esc', 'pause the walk'],
+];
+for (const [keys, action] of CONTROLS) {
+  const li = document.createElement('li');
+  li.textContent = `${keys} - ${action}`;
+  li.style.color = dusk.light;
+  li.style.fontSize = `${tokens.typeScale.body}px`;
+  controls.appendChild(li);
+}
+controls.style.listStyle = 'none';
+controls.style.padding = '0';
+controls.style.margin = '0';
+controls.style.display = 'flex';
+controls.style.flexDirection = 'column';
+controls.style.gap = `${tokens.spacingScale[1]}px`;
+
+walkButton.textContent = 'Walk';
+walkButton.style.marginTop = `${tokens.spacingScale[4]}px`;
+walkButton.style.padding = `${tokens.spacingScale[3]}px ${tokens.spacingScale[5]}px`;
+walkButton.style.fontFamily = tokens.fonts.display;
+walkButton.style.fontSize = `${tokens.typeScale.heading}px`;
+walkButton.style.fontWeight = '400';
+walkButton.style.color = dusk.terrain;
+walkButton.style.background = dusk.sun;
+walkButton.style.border = 'none';
+walkButton.style.borderRadius = `${tokens.cornerRadius}px`;
+walkButton.style.cursor = 'pointer';
+
+// The four palettes, each with its seven colours.
+for (const p of tokens.palettes) {
+  const row = document.createElement('div');
+  row.style.display = 'flex';
+  row.style.flexDirection = 'column';
+  row.style.gap = `${tokens.spacingScale[2]}px`;
+  const heading = document.createElement('h3');
+  heading.textContent = p.name;
+  heading.style.fontFamily = tokens.fonts.display;
+  heading.style.fontSize = `${tokens.typeScale.heading}px`;
+  heading.style.fontWeight = '400';
+  heading.style.color = dusk.light;
+  heading.style.margin = '0';
+  row.appendChild(heading);
+  const strip = document.createElement('div');
+  strip.style.display = 'flex';
+  strip.style.flexWrap = 'wrap';
+  strip.style.gap = `${tokens.spacingScale[3]}px`;
+  for (const key of ['sky', 'fog', 'water', 'terrain', 'grass', 'sun', 'light']) {
+    const swatch = document.createElement('div');
+    swatch.style.display = 'flex';
+    swatch.style.flexDirection = 'column';
+    swatch.style.gap = `${tokens.spacingScale[1]}px`;
+    const chip = document.createElement('div');
+    chip.style.background = p[key];
+    chip.style.width = `${tokens.spacingScale[4]}px`;
+    chip.style.height = `${tokens.spacingScale[4]}px`;
+    chip.style.borderRadius = `${tokens.cornerRadius}px`;
+    const label = document.createElement('span');
+    label.textContent = key;
+    label.style.color = dusk.light;
+    label.style.fontSize = `${tokens.typeScale.small}px`;
+    swatch.appendChild(chip);
+    swatch.appendChild(label);
+    strip.appendChild(swatch);
+  }
+  row.appendChild(strip);
+  palettes.appendChild(row);
+}
+
+for (const heading of [palettesHeading, typeHeading, spacingHeading]) {
+  heading.style.fontFamily = tokens.fonts.display;
+  heading.style.fontSize = `${tokens.typeScale.heading}px`;
+  heading.style.fontWeight = '400';
+  heading.style.color = dusk.light;
+  heading.style.margin = '0';
+}
+
+// The type scale, from title 40 px to small 14 px.
+const TYPE_ENTRIES = [
+  ['title', 'display', 'Title'],
+  ['heading', 'display', 'Heading'],
+  ['body', 'body', 'Body'],
+  ['small', 'body', 'Small'],
+];
+for (const [key, family, label] of TYPE_ENTRIES) {
+  const size = tokens.typeScale[key];
+  const row = document.createElement('div');
+  row.style.fontFamily = tokens.fonts[family];
+  row.style.fontSize = `${size}px`;
+  row.style.color = dusk.light;
+  row.style.margin = `${tokens.spacingScale[1]}px 0`;
+  row.textContent = `${label} - ${size} px`;
+  typeScale.appendChild(row);
+}
+
+// The spacing scale.
+for (const step of tokens.spacingScale) {
+  const row = document.createElement('div');
+  row.style.display = 'flex';
+  row.style.alignItems = 'center';
+  row.style.gap = `${tokens.spacingScale[3]}px`;
+  const bar = document.createElement('div');
+  bar.style.width = `${step}px`;
+  bar.style.height = `${step}px`;
+  bar.style.background = dusk.fog;
+  bar.style.borderRadius = `${tokens.cornerRadius}px`;
+  const label = document.createElement('span');
+  label.textContent = `${step} px`;
+  label.style.color = dusk.light;
+  label.style.fontSize = `${tokens.typeScale.small}px`;
+  row.appendChild(bar);
+  row.appendChild(label);
+  spacingScale.appendChild(row);
+}
+</script>
+</body>
+</html>
