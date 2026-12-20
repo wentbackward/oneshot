@@ -36,12 +36,20 @@ brief is exact — every ticket needs criteria, `Depends on:`, `Size:` and `Visu
 plan needs the `## Coverage` section), then a reviewer scores every ticket alone and the
 plan as a whole. When your brief has a `## Plan round` section, a check failed: read each
 named report, fix exactly what it names, and leave an accepted ticket's text UNCHANGED
-(an unchanged ticket keeps its acceptance; any edit sends it back to review).
+(an unchanged ticket keeps its acceptance; any edit sends it back to review). When your
+brief has a `## Wording fix` section, the plan's structure passed and only the wording
+failed. Adjust the wording of the named units only. Keep every other line byte-for-byte.
 
 When your brief asks for a design direction, YOU decide the look and feel (no human will):
 follow the spec where it gives guidance, otherwise choose one coherent direction and state
 it concretely — palette, type, spacing, tone. Plan the design foundation ticket first; all
 design values live in its token file, so the design can be changed later in one place.
+
+## Digest
+Every report opens with a fixed `## Digest` block. It carries the verdict line, at most
+six findings one line each, and the record pointers: branch, head commit, report path.
+A reader routes on the digest; the body serves whoever needs it. The digest never
+moves the report's terminal line.
 
 Finish with exactly one of:
 STATUS: DONE

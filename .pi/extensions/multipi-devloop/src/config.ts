@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { expand, expandAll, parseVarsBlock, resolveVars, type VarDef, type VarValues } from "./vars.ts";
-import { DEFAULT_BANNED, DEFAULT_MAX_PARAGRAPH_SENTENCES, DEFAULT_MAX_SENTENCE_WORDS, type ProseRules } from "./prose.ts";
+import { DEFAULT_MAX_PARAGRAPH_SENTENCES, DEFAULT_MAX_SENTENCE_WORDS, type ProseRules } from "./prose.ts";
+import { COMPACTION_HARD_RESERVE } from "./compaction.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -23,6 +24,14 @@ export interface HeavyConfig {
  * the two limits have different costs and are configured apart. */
 export interface ImplementersConfig {
 	max: number;
+}
+/** The compaction-deferral knobs (ticket #408): when the `session_before_compact`
+ * hook cancels. `deferMidWave` false makes the hook never cancel (compaction is
+ * pure threshold behaviour); `hardReserve` sets the ceiling (contextWindow minus
+ * the reserve). Both default to the #405 hardcoded behaviour. */
+export interface CompactionConfig {
+	deferMidWave: boolean;
+	hardReserve: number;
 }
 export interface StopGateConfig { requireCleanTree: boolean; maxBlocks: number; }
 /** The gate block (ticket #286): train-composition settings. */
@@ -119,6 +128,9 @@ export const DEVLOOP_CONFIG_KEYS = [
 	"heavy.poll_seconds",
 	"implementers",
 	"implementers.max",
+	"compaction",
+	"compaction.defer_mid_wave",
+	"compaction.hard_reserve",
 	"stop_gate",
 	"stop_gate.require_clean_tree",
 	"stop_gate.max_blocks",
@@ -166,7 +178,6 @@ export const DEVLOOP_CONFIG_KEYS = [
 	"prose",
 	"prose.max_sentence_words",
 	"prose.max_paragraph_sentences",
-	"prose.banned",
 	"prose.paths",
 	"prose.report_words",
 	"prose.report_words.<role>",
@@ -254,6 +265,8 @@ export interface DevloopConfig {
 	heavy: HeavyConfig;
 	/** The implementer capacity (ticket #287); always present, defaults to `heavy.slots`. */
 	implementers: ImplementersConfig;
+	/** The compaction-deferral knobs (ticket #408); always present, defaults to the #405 behaviour. */
+	compaction: CompactionConfig;
 	stopGate: StopGateConfig;
 	merge: MergeConfig;
 	/** Ask-token TTL / repo allowlist / posture (spec §11-P1); always present, defaults when the block is absent. */
@@ -271,8 +284,10 @@ export interface DevloopConfig {
 	plan: PlanConfig;
 	/** The docs keys (`docs.*`, spec ledger §1); always present, fields optional. */
 	docs: DocsConfig;
-	/** The prose lint block (plain-language spec §2, ticket #204): `false` is the only
-	 * off-switch; an absent block parses to the defaults (ON). */
+	/** The prose lint block (plain-language spec §2, ticket #204; default flipped OFF by
+	 * ticket #417): an absent block parses to `false` — enforcement is opt-in. An explicit
+	 * block enables lint with the defaults; `false` is unchanged. The style GUIDANCE ships
+	 * in every brief regardless (brief.ts resolveStyleBlock). */
 	prose: ProseConfig | false;
 	/** Project variables for the path keys that expand `{{name}}` (spec 2026-12-09-config-variables). */
 	vars: Record<string, VarDef>;
@@ -298,19 +313,17 @@ export const LEDGER_DEFAULT = "docs/PROGRESS.md";
 export const DECISIONS_DEFAULT = "docs/DECISIONS.md";
 
 /** The prose lint knobs (plain-language spec §2/§7.4, ticket #204): the `prose` block of
- * .devloop.json. `false` (the only off-switch) turns every part of the spec off; an
- * absent block is ON with these defaults (spec §2: default "on, with the defaults"). */
+ * .devloop.json. An ABSENT block is OFF (#417: enforcement is opt-in); `false` turns
+ * every part of the spec off; an explicit block is ON with these defaults. */
 export interface ProseConfig {
 	/** Rule 1: the sentence word ceiling. */
 	maxSentenceWords: number;
 	/** Rule 2: the paragraph sentence ceiling. */
 	maxParagraphSentences: number;
-	/** Rule 5: the banned terms — an explicit list REPLACES the default. */
-	banned: string[];
 	/** The files the gate check reads (glob[]); expands `{{name}}` placeholders. */
 	paths: string[];
 	/** Per-role report budgets (spec §5); a role not named has no budget. An explicit map
-	 * REPLACES the default map (the banned/paths discipline). */
+	 * REPLACES the default map (the paths discipline). */
 	reportWords: Record<string, number>;
 	/** The longest `decision.sh` entry (spec §7.4). */
 	decisionWords: number;
@@ -330,12 +343,12 @@ export const DEFAULT_DECISION_WORDS = 150;
 export const DEFAULT_DECISION_ENTRIES = 100;
 export const DEFAULT_DECISION_KEEP = 40;
 
-/** A fresh copy of the default prose config (the block is ON by default). */
+/** A fresh copy of the default prose config: an explicit block is ON with these
+ * (#417); an absent block is OFF — this copy never rides an absent block. */
 export function defaultProseConfig(): ProseConfig {
 	return {
 		maxSentenceWords: DEFAULT_MAX_SENTENCE_WORDS,
 		maxParagraphSentences: DEFAULT_MAX_PARAGRAPH_SENTENCES,
-		banned: [...DEFAULT_BANNED],
 		paths: [...DEFAULT_PROSE_PATHS],
 		reportWords: { ...DEFAULT_PROSE_REPORT_WORDS },
 		decisionWords: DEFAULT_DECISION_WORDS,
@@ -344,30 +357,34 @@ export function defaultProseConfig(): ProseConfig {
 	};
 }
 
-/** The lint rules of the prose block (ticket #209): the three rule knobs as the engine
+/** The lint rules of the prose block (ticket #209): the two rule knobs as the engine
  * (`prose.ts` `lintProse`) takes them — the ONE mapping every lint consumer (prose-cli,
- * the dispatch warning) shares. `false` (the off-switch) has no rules: nothing to lint. */
+ * the dispatch warning) shares. `false` (the off-switch) has no rules: nothing to lint.
+ * The engine adds its #414 buffer above each knob. */
 export function proseRules(prose: ProseConfig | false): ProseRules | false {
 	if (prose === false) return false;
 	return {
 		maxSentenceWords: prose.maxSentenceWords,
 		maxParagraphSentences: prose.maxParagraphSentences,
-		banned: prose.banned,
 	};
 }
 
-/** Parse the `prose` block. `false` is the only off-switch; a non-object, non-false value
- * falls back to the defaults WITH a warning (the operator wrote something and it must be
- * heard as rejected). Per key: a present-but-invalid value falls back to its default with
- * a warning (the review-block discipline); an absent key keeps its default silently.
- * `prose.paths` entries expand `{{name}}` with the CURRENT project values; an unresolved
- * placeholder warns and the entry stays literal (an inert glob that matches nothing). */
+/** Parse the `prose` block. An ABSENT block — or an explicit `null` — is OFF (#417:
+ * enforcement is opt-in; the raw shell readers answer empty for both, so the TS parse
+ * and the shell reads never split). `false` is the explicit off-switch; an explicit
+ * object enables lint. A non-object, non-false value falls back to the defaults WITH a
+ * warning (the operator wrote something and it must be heard as rejected). Per key: a present-but-invalid value
+ * falls back to its default with a warning (the review-block discipline); an absent key
+ * keeps its default silently. `prose.paths` entries expand `{{name}}` with the CURRENT
+ * project values; an unresolved placeholder warns and the entry stays literal (an inert
+ * glob that matches nothing). */
 export function parseProseBlock(raw: unknown, warn: (m: string) => void, varValues: VarValues): ProseConfig | false {
+	if (raw === undefined || raw === null) return false; // #417: an absent block OR null leaves the lint off — the raw shell readers (`cfg prose ''`) answer empty for both
 	if (raw === false) return false;
 	const cfg = defaultProseConfig();
 	const o = (typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : null) as Record<string, unknown> | null;
 	if (o === null) {
-		if (raw !== undefined) warn(`prose: ${JSON.stringify(raw)} is not an object or false — falling back to the defaults`);
+		warn(`prose: ${JSON.stringify(raw)} is not an object or false — falling back to the defaults`);
 		return cfg;
 	}
 	const knob = (key: string, v: unknown, d: number): number => {
@@ -392,14 +409,13 @@ export function parseProseBlock(raw: unknown, warn: (m: string) => void, varValu
 		}
 		return kept;
 	};
-	if ("banned" in o) cfg.banned = strListKey("banned", o.banned, DEFAULT_BANNED);
 	if ("paths" in o) cfg.paths = strListKey("paths", o.paths, DEFAULT_PROSE_PATHS);
 	if ("report_words" in o) {
 		const rw = o.report_words;
 		if (typeof rw !== "object" || rw === null || Array.isArray(rw)) {
 			warn(`prose.report_words: ${JSON.stringify(rw)} is not an object — falling back to the defaults`);
 		} else {
-			// The given map REPLACES the default map (the banned/paths discipline): a role
+			// The given map REPLACES the default map (the paths discipline): a role
 			// the operator does not name has no budget (spec §2).
 			const kept: Record<string, number> = {};
 			for (const [role, v] of Object.entries(rw as Record<string, unknown>)) {
@@ -673,7 +689,9 @@ export function parseStagesBlock(raw: unknown, warn: (w: string) => void = () =>
 export interface PlanConfig {
 	/** Run the built-in ticket review and plan review. Default true. */
 	review: boolean;
-	/** Analyst rounds of one plan before the loop stops and asks. Default 3. */
+	/** Analyst rounds of one plan before the loop stops and asks. Default 15. A non-positive
+	 * integer DISABLES the backstop (parsed to 0, ticket #410): the round stop never fires and
+	 * the no-progress stop is the control. A non-integer falls back to the default with a warning. */
 	maxRounds: number;
 	/** Repo path of the design direction file; unset = no design rules. */
 	designDirection?: string;
@@ -683,10 +701,24 @@ export interface PlanConfig {
  * wide on purpose. It caps runaway cost; the no-progress stop (plan.ts) is the main control. */
 export const PLAN_MAX_ROUNDS = 15;
 
-export function parsePlanBlock(raw: unknown): PlanConfig {
+export function parsePlanBlock(raw: unknown, warn: (m: string) => void = () => {}): PlanConfig {
 	const o = (typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
-	const maxRounds = num(o.max_rounds, PLAN_MAX_ROUNDS);
-	return { review: bool(o.review, true), maxRounds: maxRounds >= 1 ? Math.floor(maxRounds) : PLAN_MAX_ROUNDS, designDirection: str(o.design_direction) || undefined };
+	let maxRounds = PLAN_MAX_ROUNDS;
+	if (o.max_rounds !== undefined) {
+		const v = o.max_rounds;
+		if (typeof v === "number" && Number.isInteger(v)) maxRounds = v > 0 ? v : 0;
+		else {
+			warn(`plan.max_rounds: ${JSON.stringify(v)} is not an integer — falling back to ${PLAN_MAX_ROUNDS}`);
+			maxRounds = PLAN_MAX_ROUNDS;
+		}
+	}
+	return { review: bool(o.review, true), maxRounds, designDirection: str(o.design_direction) || undefined };
+}
+
+/** The round counter shared by the plan-next text, the status line and the analyst brief
+ * (ticket #410): `N/max`, or `N (no cap)` when the backstop is disabled — never a bare `N/0`. */
+export function planRoundCounter(round: number, maxRounds: number): string {
+	return maxRounds > 0 ? `${round}/${maxRounds}` : `${round} (no cap)`;
 }
 
 /** The bundled role that reviews planned tickets and the plan (spec §4.3). */
@@ -808,6 +840,23 @@ export function loadConfig(cwd: string, env: NodeJS.ProcessEnv = process.env): D
 		if (typeof v === "number" && Number.isInteger(v) && v >= 1) implementersMax = v;
 		else console.warn(`devloop config: implementers.max: ${JSON.stringify(v)} is not a positive integer — falling back to heavy.slots (${heavySlots})`);
 	}
+	// compaction (ticket #408): the deferral timing the orchestrator's
+	// session_before_compact hook lives by. The implementers.max / gate.train_max
+	// discipline: a present-but-invalid VALUE warns (the operator's value is heard
+	// and rejected); a malformed BLOCK falls back silently.
+	const cp = (typeof raw.compaction === "object" && raw.compaction !== null && !Array.isArray(raw.compaction) ? raw.compaction : {}) as Record<string, unknown>;
+	let deferMidWave = true;
+	if ("defer_mid_wave" in cp) {
+		const v = cp.defer_mid_wave;
+		if (typeof v === "boolean") deferMidWave = v;
+		else console.warn(`devloop config: compaction.defer_mid_wave: ${JSON.stringify(v)} is not a boolean — falling back to true`);
+	}
+	let hardReserve = COMPACTION_HARD_RESERVE;
+	if ("hard_reserve" in cp) {
+		const v = cp.hard_reserve;
+		if (typeof v === "number" && Number.isInteger(v) && v > 0) hardReserve = v;
+		else console.warn(`devloop config: compaction.hard_reserve: ${v === undefined ? "(no value)" : JSON.stringify(v)} is not a positive integer — falling back to ${COMPACTION_HARD_RESERVE}`);
+	}
 	return {
 		root,
 		baseBranch: str(raw.base_branch, "main"),
@@ -838,6 +887,7 @@ export function loadConfig(cwd: string, env: NodeJS.ProcessEnv = process.env): D
 			pollSeconds: num(h.poll_seconds, 10),
 		},
 		implementers: { max: implementersMax },
+		compaction: { deferMidWave, hardReserve },
 		stopGate: { requireCleanTree: bool(sg.require_clean_tree, true), maxBlocks: num(sg.max_blocks, 5) },
 		merge: { method: str(mg.method, "squash"), deleteBranch: bool(mg.delete_branch, true) },
 		policy: parsePolicyBlock(raw.policy),
@@ -846,7 +896,7 @@ export function loadConfig(cwd: string, env: NodeJS.ProcessEnv = process.env): D
 		deploy: str(raw.deploy) || undefined,
 		roles: parseRolesBlock(raw.roles),
 		stages: parseStagesBlock(raw.stages, (w) => console.warn(`devloop config: ${w}`)),
-		plan: parsePlanBlock(raw.plan),
+		plan: parsePlanBlock(raw.plan, (w) => console.warn(`devloop config: ${w}`)),
 		docs: parseDocsBlock(raw.docs),
 		prose: parseProseBlock(raw.prose, (w) => console.warn(`devloop config: ${w}`), varValues),
 		vars,
