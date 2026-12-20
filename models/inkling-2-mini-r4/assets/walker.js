@@ -14,8 +14,10 @@
 import { tokens } from "./tokens.js";
 import { heightAt } from "./terrain.js";
 
-// Pitch clamp (radians) — the camera never flips over the top.
-const MAX_PITCH = 1.4;
+// Pitch clamp (radians) — the camera never flips over the top. The yaw
+// is deliberately unbounded: the mouse may turn the view past the ±180°
+// line, and only the pitch is clamped to the comfortable token range.
+const MAX_PITCH = tokens.maxPitchDegrees * (Math.PI / 180);
 
 function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max);

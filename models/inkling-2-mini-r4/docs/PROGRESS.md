@@ -12,7 +12,7 @@
 - [x] Distance fog blends the far hills into the sky colour at every time of day — #257
 - [x] A wind sound made in code, and quiet birds at dawn; both follow the volume setting — #264
 - [x] One key hides every control and the HUD, and a second key saves the current view as a PNG — #265
-- [ ] Clicking the world captures the mouse; looking around never stops at the screen edge; Esc releases it and opens the pause menu — #266
+- [x] Clicking the world captures the mouse; looking around never stops at the screen edge; Esc releases it and opens the pause menu — #266
 - [x] Start screen, pause menu (Resume, Time of day, Help, Settings, Exit), Help and Settings all work with the keyboard alone — #259
 - [x] Mouse sensitivity, invert-Y, field of view, render quality, volume and reduced motion persist across a reload — #259
 - [ ] Holds 60 fps at the default quality on a mid-range laptop; the low quality setting lowers the grass count, the water reflection size and the draw distance — #269
@@ -28,8 +28,8 @@
 
 ## Finished product (`STANDARDS.md` §4)
 - [x] Kind: a showcase (no win state). The start screen shows the valley behind the title, says 'Walk the valley', shows the controls and has Walk. After Walk, a short hint shows in the world. — #259
-- [ ] Mouse-look: Pointer Lock API (§4.3). Losing pointer lock or focus pauses the walk and opens the pause menu. — #266
+- [x] Mouse-look: Pointer Lock API (§4.3). Losing pointer lock or focus pauses the walk and opens the pause menu. — #266
 - [x] Pause menu (Esc): Resume, Time of day (the slider), Help, Settings, Exit. Pausing stops the walk; the scene may keep moving softly. — #259
-- [ ] Help: every control (WASD, mouse, the time slider and its keys, photo mode, Esc, full screen). — #266
+- [x] Help: every control (WASD, mouse, the time slider and its keys, photo mode, Esc, full screen). — #266
 - [x] Settings: mouse sensitivity, invert-Y, field of view, render quality (low, medium, high), volume, reduced motion. — #259
 - [x] Screens to capture: the start screen, the walk at dawn, noon, dusk and night, the pause menu, Help and Settings. — #259

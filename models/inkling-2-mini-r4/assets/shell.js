@@ -784,6 +784,7 @@ export function mount(window, options = {}) {
       }
       if (key === "escape") {
         if (typeof event.preventDefault === "function") event.preventDefault();
+        releasePointerLock();
         onEscape();
         return;
       }
@@ -802,12 +803,60 @@ export function mount(window, options = {}) {
     });
   }
 
+  // ---- pointer lock and focus ────────────────────────────────────────────
+  //
+  // The canvas click captures the mouse (the Pointer Lock API — §4.3):
+  // only while the walk is live and no menu or dialog is up over the HUD.
+  // Esc releases the lock (the browser does this for free when the lock
+  // is held; the shell calls exitPointerLock() so the release is ours),
+  // and the pause menu opens. The pointerlockchange and blur handlers
+  // cover the browser-initiated releases: a lock lost mid-walk pauses
+  // the walk and opens the menu. In photo mode the shutter is live —
+  // the walk pauses but the HUD never pops into the frame.
+
+  function pointerLockActive() {
+    return !!document.pointerLockElement;
+  }
+
+  function releasePointerLock() {
+    if (!pointerLockActive()) return;
+    if (typeof document.exitPointerLock === "function") document.exitPointerLock();
+  }
+
+  const canvas = document.getElementById("scene");
+  if (canvas && typeof canvas.addEventListener === "function") {
+    canvas.addEventListener("click", () => {
+      if (!walking || menuOpen || dialog || photoMode) return;
+      if (pointerLockActive()) return;
+      if (typeof canvas.requestPointerLock === "function") canvas.requestPointerLock();
+    });
+  }
+
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener("pointerlockchange", () => {
+      if (pointerLockActive()) return;   // the lock was granted — leave the chrome alone
+      if (!walking) return;
+      if (photoMode) { if (app) app.setPaused(true); return; }
+      if (!menuOpen) openMenu();
+    });
+    window.addEventListener("blur", () => {
+      if (!walking) return;
+      if (photoMode) { if (app) app.setPaused(true); return; }
+      if (!menuOpen) openMenu();
+    });
+  }
+
   // ---- the shell's contract ──────────────────────────────────────────────
 
   const stillwater = { setTime };
   Object.defineProperty(stillwater, "menuOpen", { enumerable: true, get: () => menuOpen });
   Object.defineProperty(stillwater, "time", { enumerable: true, get: () => time });
   Object.defineProperty(stillwater, "photoMode", { enumerable: true, get: () => photoMode });
+  Object.defineProperty(stillwater, "walkPaused", { enumerable: true, get: () => (app ? app.walkPaused : menuOpen) });
+  stillwater.look = () => {
+    if (!app || !app.camera) return { yaw: 0, pitch: 0 };
+    return { yaw: app.camera.rotation.y, pitch: app.camera.rotation.x };
+  };
   window.__stillwater = stillwater;
 
   // ---- paint and sync ─────────────────────────────────────────────────────
