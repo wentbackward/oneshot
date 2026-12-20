@@ -148,8 +148,8 @@ export function start(window, options = {}) {
   const height = window.innerHeight || 600;
 
   // preserveDrawingBuffer keeps the last frame in the buffer so the photo
-// capture (toDataURL) reads it back without re-rendering — the capture
-// is one frame, not a full re-scene.
+  // capture (toDataURL) reads it back without re-rendering — the capture
+  // is one frame, not a full re-scene.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
   renderer.setPixelRatio(window.devicePixelRatio || 1);
   renderer.setSize(width, height, false);

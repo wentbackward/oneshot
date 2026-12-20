@@ -642,12 +642,13 @@ export function mount(window, options = {}) {
     if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/png")) return false;
     const blob = dataUrlToBlob(dataUrl);
     if (!blob) return false;
-    const blobUrl = typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
-      ? URL.createObjectURL(blob)
-      : null;
+    // The download is a blob — without a blob URL there is no download,
+    // and a data-URL href would not be a blob at all.
+    if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return false;
+    const blobUrl = URL.createObjectURL(blob);
     const link = document.createElement("a");
     if (!link) return false;
-    link.href = blobUrl ?? dataUrl;
+    link.href = blobUrl;
     link.download = "stillwater.png";
     const body = document.body;
     let appended = false;
@@ -664,8 +665,12 @@ export function mount(window, options = {}) {
         try { body.removeChild(link); } catch { /* already removed */ }
       }
     }
-    if (blobUrl && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
-      try { URL.revokeObjectURL(blobUrl); } catch { /* best-effort */ }
+    // Revoke the blob URL after the browser has had a chance to start
+    // the download — revocation inside the same tick can cancel it.
+    if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
+      window.setTimeout(() => {
+        try { URL.revokeObjectURL(blobUrl); } catch { /* best-effort */ }
+      }, tokens.durations.normal);
     }
     return true;
   }
