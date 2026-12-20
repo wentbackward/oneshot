@@ -138,7 +138,10 @@ function createFarHills(palette) {
 
 export function start(window, options = {}) {
   const settings = options.settings ?? {};
-  const reducedMotion = options.reducedMotion === true;
+  // The reduced-motion flag is mutable: the shell toggles it live from the
+  // settings dialog, and tick() reads the value in force — never a stale boot
+  // value.
+  let reducedMotion = options.reducedMotion === true;
   const fieldOfView = typeof settings.fieldOfView === "number" && settings.fieldOfView > 0
     ? settings.fieldOfView
     : tokens.defaults.fieldOfView;
@@ -245,6 +248,7 @@ export function start(window, options = {}) {
   // it. The shell calls this from the settings dialog.
   function setReducedMotion(v) {
     const on = v === true;
+    reducedMotion = on;
     if (on) stopLoop();
     else startLoop();
     return on;

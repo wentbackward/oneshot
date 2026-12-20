@@ -91,13 +91,13 @@ export function startLerp(target) {
 export function step(dtMs, reducedMotion) {
   if (reducedMotion === true || !state.lerp) return current();
   state.lerp.clock += dtMs;
-  const window = tokens.durations.slow;
-  if (state.lerp.clock >= window) {
+  const window_ms = tokens.durations.slow;
+  if (state.lerp.clock >= window_ms) {
     state.current = state.lerp.to;
     state.lerp = null;
     return current();
   }
-  const k = state.lerp.clock / window;
+  const k = state.lerp.clock / window_ms;
   state.current = interpolate(state.lerp.from, state.lerp.to, k);
   return current();
 }

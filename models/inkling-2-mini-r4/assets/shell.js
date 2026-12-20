@@ -427,9 +427,14 @@ export function mount(window, options = {}) {
     const target = paletteForTime(time);
     if (settings.reducedMotion) {
       // Reduced motion: the target applies on the same frame — no
-      // lerp step, no palette animation.
+      // lerp step, no palette animation — and the scene re-renders
+      // immediately (the loop is dead under reduced motion), so the
+      // slider is not a no-op.
       motion.setCurrent(target);
-      if (app) app.applyPalette(target);
+      if (app) {
+        app.applyPalette(target);
+        app.update();
+      }
     } else {
       // Motion on: the lerp starts from the palette in force — the
       // palette the scene was showing at the moment of the call — and
