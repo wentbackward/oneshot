@@ -66,6 +66,23 @@ The design direction follows STANDARDS.md §2. For this product it must also cov
 - Fish **animation** stays procedural: textured fish bodies ride the articulated spine, and the undulation follows §2.
 - Motion for everything that moves: tail undulation, fin sculling, kelp sway, bubble wobble, caustic drift, food sinking.
 
+
+## Reference images
+The look to reach is in `design/references/fishtank/` (read its
+`README.md`). These images are for comparison only: never load or ship
+them.
+
+| View | Target (the look to reach) |
+|---|---|
+| the tank by day | `target-day.jpg` |
+| the tank at dusk | `target-dusk.jpg` |
+| the tank at night | `target-night.jpg` |
+| close-up of fish | `target-fish.jpg` |
+
+Each capture of these views is compared with its target. A target listed
+in the folder's `PLACEHOLDERS` file is not made yet: judge that view by
+the PRD's words alone.
+
 ## Finished product (`STANDARDS.md` §4)
 This product must be a **finished product**, not only a working feature set: it meets `STANDARDS.md` §4 (start screen, pause menu, help, settings, exit link, complete experience and input quality). Where this PRD excludes a feature, §4 still applies.
 

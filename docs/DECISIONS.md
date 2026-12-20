@@ -63,3 +63,25 @@ builder with the README prompts, because the forge "background" template
 asks for flat 2D game backdrops. 2 candidates per slot; the picks and
 their seeds are in `design/references/stillwater/CREDITS.md`. A MiniMax
 rerun can replace any target later, under the same file name.
+
+## 2026-12-20 — A look stage: a pictures-only critic for every graphics product
+
+- New review stage `look` (role `look-critic`, a project role in
+  `.pi/agents/`; `install.sh` does not overwrite it). It sees only the
+  captures and the reference images the active PRD names, never the
+  code. Rubric: matches-references, light-and-contrast, depth,
+  surface-detail, polish (all image-only), threshold 0.7, max_rounds 6.
+- Generic: `scripts/stage-references.mjs` reads `docs.prd`, finds the
+  PRD's "Reference images" section and copies the named images from the
+  BASE (trusted paths), so a branch cannot change its own references.
+  Files listed in the folder's `PLACEHOLDERS` are skipped. A PRD with no
+  section, or no ready image, gets "score matches-references 1": SHEETS,
+  2048 and others are not blocked. The other four items still judge the
+  pictures.
+- It runs on tickets that change `models/*/**` html, css, js, mjs, ts,
+  glsl or tokens; the existing `design` stage (code-aware) is unchanged.
+- PRDs with graphics now name their images: STILLWATER (ready),
+  MINEWORLD, FISHTANK, 3D-ANIMATION, ENDLESS-DESCENT, BRICKBREAKER
+  (placeholders with generator prompts in `design/references/<product>/`).
+- Cost: every product ticket that changes render files runs one more
+  capture and one more vision-model child.

@@ -1114,6 +1114,21 @@ also cover:
 - A contrast hierarchy: elements that matter for play (danger,
   affordances, party state) pop against scenery that recedes.
 
+
+## Reference images
+The look to reach is in `design/references/endless-descent/` (read its
+`README.md`). These images are for comparison only: never load or ship
+them.
+
+| View | Target (the look to reach) |
+|---|---|
+| combat on the grid | `target-combat.jpg` |
+| the hub | `target-hub.jpg` |
+
+Each capture of these views is compared with its target. A target listed
+in the folder's `PLACEHOLDERS` file is not made yet: judge that view by
+the PRD's words alone.
+
 ## Finished product (`STANDARDS.md` §4)
 This product must be a **finished product**, not only a working feature set: it meets `STANDARDS.md` §4 (start screen, pause menu, help, settings, exit link, complete experience and input quality). Where this PRD excludes a feature, §4 still applies.
 

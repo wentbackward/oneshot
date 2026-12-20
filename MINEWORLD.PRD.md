@@ -17,6 +17,21 @@ Make me a small Minecraft-style sandbox as a serverless, browser-only app using 
 | Exit | The start screen and the pause menu link back to the site |
 | Playable | From the start screen, a player can walk, jump, break and place blocks, switch blocks, open each menu, start a new world and exit, with no page reload |
 
+
+## Reference images
+The look to reach is in `design/references/mineworld/` (read its
+`README.md`). These images are for comparison only: never load or ship
+them.
+
+| View | Target (the look to reach) |
+|---|---|
+| walk view | `target-walk.jpg` |
+| close-up of blocks | `target-closeup.jpg` |
+
+Each capture of these views is compared with its target. A target listed
+in the folder's `PLACEHOLDERS` file is not made yet: judge that view by
+the PRD's words alone.
+
 ## Finished product (`STANDARDS.md` §4)
 The brief above is the original one-shot prompt; keep its scope. It must
 still be a **finished product**: it meets `STANDARDS.md` §4 (start screen,

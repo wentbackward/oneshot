@@ -51,8 +51,8 @@ them.
 | Water, close | `target-water.jpg` | — |
 
 Each capture of the walk (see "Screens to capture") is compared with the
-target for the same view. A target that shows the word PLACEHOLDER is
-not made yet: compare with the photos instead.
+target for the same view. A target listed in the folder's `PLACEHOLDERS`
+file is not made yet: compare with the photos instead.
 
 ## Finished product (`STANDARDS.md` §4)
 The brief above is the original one-shot prompt; keep its scope. It must

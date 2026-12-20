@@ -24,8 +24,8 @@ All six targets were made with asset-forge (Z-Image Turbo), from the
 prompts below. Some show small things the product does not have (a far
 hut, a lone tree, a bird): ignore those, as with the photos. To replace a
 target, save the new image under the same name and update its row in
-`CREDITS.md`. A target that shows the word PLACEHOLDER is not made yet:
-ignore it.
+`CREDITS.md`. A target listed in a `PLACEHOLDERS` file in this folder is
+not made yet: ignore it.
 
 | File | View | Prompt for the image generator |
 |---|---|---|
