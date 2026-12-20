@@ -13,7 +13,7 @@
 // The shell exposes window.__stillwater with setTime(t), tick(dtMs),
 // getAppliedPalette(), getPhases() and a live reducedMotion boolean —
 // the motion hooks this ticket commits — reusing the shell's own
-// committed setTime/menuOpen/time/photoMode/walkPaused/look. The
+// committed setTime/menuOpen/time/photoMode/walkPaused/look/walker. The
 // time-of-day lerp lives in assets/motion.js and the phases live in
 // the grass and water modules; the shell only wires the exposure and
 // keeps the reduced-motion value in force. The photo keys live here
@@ -923,6 +923,12 @@ export function mount(window, options = {}) {
   stillwater.look = () => {
     if (!app || !app.camera) return { yaw: 0, pitch: 0 };
     return { yaw: app.camera.rotation.y, pitch: app.camera.rotation.x };
+  };
+  // The walker's world position — { x, z } in world metres — the seam
+  // the end-to-end playable test reads the walk through.
+  stillwater.walker = () => {
+    if (!app || !app.walker) return { x: 0, z: 0 };
+    return { x: app.walker.x, z: app.walker.z };
   };
   window.__stillwater = stillwater;
 
