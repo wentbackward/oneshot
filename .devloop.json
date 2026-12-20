@@ -68,6 +68,44 @@
         "responsive"
       ],
       "threshold": 0.7
+    },
+    {
+      "name": "look",
+      "role": "look-critic",
+      "at": "review",
+      "paths": [
+        "models/*/**/*.html",
+        "models/*/**/*.css",
+        "models/*/**/*.js",
+        "models/*/**/*.mjs",
+        "models/*/**/*.ts",
+        "models/*/**/*.glsl",
+        "models/*/**/tokens.*"
+      ],
+      "trusted_paths": [
+        "scripts/capture-screens.mjs",
+        "scripts/stage-references.mjs",
+        ".devloop.json",
+        "*.PRD.md",
+        "design/references/**"
+      ],
+      "prepare": "test -n \"${MULTIPI_VAR_SANDBOX:-}\" || { echo \"look stage: sandbox is not set (MULTIPI_VAR_SANDBOX) — refusing to capture the wrong folder\" >&2; exit 2; }; node \"$MULTIPI_STAGE_TRUSTED/scripts/capture-screens.mjs\" --root \"$PWD\" --sandbox \"models/$MULTIPI_VAR_SANDBOX\" --out \"$MULTIPI_STAGE_OUT\" && node \"$MULTIPI_STAGE_TRUSTED/scripts/stage-references.mjs\" --base \"$MULTIPI_STAGE_TRUSTED\" --out \"$MULTIPI_STAGE_OUT\"",
+      "rubric": [
+        "matches-references",
+        "light-and-contrast",
+        "depth",
+        "surface-detail",
+        "polish"
+      ],
+      "needs_image": [
+        "matches-references",
+        "light-and-contrast",
+        "depth",
+        "surface-detail",
+        "polish"
+      ],
+      "threshold": 0.7,
+      "max_rounds": 6
     }
   ],
   "prose": false
