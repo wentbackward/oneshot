@@ -85,3 +85,15 @@ rerun can replace any target later, under the same file name.
   (placeholders with generator prompts in `design/references/<product>/`).
 - Cost: every product ticket that changes render files runs one more
   capture and one more vision-model child.
+
+## 2026-12-20 — Reference targets regenerated with MiniMax-H3
+
+MiniMax-H3 (asset-forge) gave clearly better targets than Z-Image Turbo;
+the earlier memory limit on spark-02 was page cache. The user chose 20
+of 44 candidates: STILLWATER (all six, replacing the Z-Image ones),
+MINEWORLD, FISHTANK, 3D-ANIMATION, BRICKBREAKER and ENDLESS-DESCENT
+combat. The ENDLESS-DESCENT hub stays a placeholder: neither candidate
+was good. Licence: MiniMax-H3-Image Community License (attribution;
+territory excludes the US, EU, UK and South Korea without a waiver;
+recorded in each `CREDITS.md`). The images are design references and
+are never shipped.

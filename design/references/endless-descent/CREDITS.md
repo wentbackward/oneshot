@@ -2,5 +2,5 @@
 
 | File | Tool | Model | Date | Prompt | Terms |
 |---|---|---|---|---|---|
-| target-combat.jpg | — | — | — | placeholder, not made yet (prompt in `README.md`) | — |
+| target-combat.jpg | asset-forge 4581bf0 (`forge.workflows.minimax_h3`, own prompt) | MiniMax-H3-Image (MiniMax), 33B DiT, int8 (Comfy-Org repack) | 2026-12-20 | seed 129526533471597, 2048x1152, cfg 3.0, candidate 1 of 2; prompt: Top-down view of a turn-based dungeon combat grid for a browser game: a dark stone tile grid with subtle glowing tile edges, a small party of heroes and a few monsters shown as bold, simple, emoji-like icons on round tokens, a soft coloured glow marking reachable tiles, a red glow marking danger, torch-lit vignette at the edges, clean flat-design look with soft neon glows, high contrast for important pieces, dark calm background. No text, no letters, no numbers, no logos, no UI, no watermark. 16:9.; negative: text, letters, words, numbers, watermark, logo, signature, frame, border, blurry, low quality, distorted | MiniMax-H3-Image Community License; territory excludes the US, EU, UK and South Korea unless MiniMax grants a waiver; attribution required (incl. in the product UI); separate authorisation above USD 1M annual revenue or for hosted services |
 | target-hub.jpg | — | — | — | placeholder, not made yet (prompt in `README.md`) | — |
