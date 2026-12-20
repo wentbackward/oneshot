@@ -17,7 +17,7 @@
 - [x] Mouse sensitivity, invert-Y, field of view, render quality, volume and reduced motion persist across a reload — #259
 - [ ] Holds 60 fps at the default quality on a mid-range laptop; the low quality setting lowers the grass count, the water reflection size and the draw distance — #269
 - [x] The start screen and the pause menu link back to the site — #259
-- [ ] From the start screen, a user can walk, look, change the time of day, take a photo, open each menu and exit, with no page reload — #268
+- [x] From the start screen, a user can walk, look, change the time of day, take a photo, open each menu and exit, with no page reload — #268
 
 ## Look, motion and sound
 - [x] Calm and still, like a landscape painting. Nothing in the scene asks for attention. — #267
