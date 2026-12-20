@@ -15,6 +15,7 @@
 
 import { tokens } from "./tokens.js";
 import { load, save } from "./settings.js";
+import { createSound } from "./sound.js";
 import { DEFAULT_TIME } from "./scene.js";
 
 const DUSK = tokens.palettes.find((p) => p.name === "dusk");
@@ -179,6 +180,10 @@ export function mount(window, options = {}) {
   const settings = options.settings ?? load(storage, false);
 
   els = resolveEls(window);
+
+  // The sound graph is created lazily — only on the first user action.
+  // The shell owns the wiring; the module owns the graph.
+  const sound = createSound(window, { settings });
 
   let walking = false;
   let menuOpen = false;
@@ -406,6 +411,7 @@ export function mount(window, options = {}) {
     let v = Number(t);
     if (!Number.isFinite(v)) v = time;
     time = Math.min(Math.max(v, 0), 1);
+    sound.setTime(time);
     const palette = app ? app.applyTime(time) : null;
     if (els.time) els.time.value = String(time);
     if (els.timeLabel) els.timeLabel.textContent = `Time of day — ${fmtTime(time)}`;
@@ -460,6 +466,7 @@ export function mount(window, options = {}) {
       if (!Number.isFinite(v)) return;
       settings.volume = v;
       save(storage, settings);
+      sound.setVolume(v);
     });
     if (els.reducedMotion) els.reducedMotion.addEventListener("change", () => {
       settings.reducedMotion = els.reducedMotion.checked === true;
@@ -500,6 +507,7 @@ export function mount(window, options = {}) {
   function enterWalk() {
     if (walking) return;
     walking = true;
+    sound.ensureStarted();
     if (els.startScreen) els.startScreen.style.display = "none";
     showHint();
   }
@@ -621,6 +629,7 @@ export function mount(window, options = {}) {
 
   if (typeof window.addEventListener === "function") {
     window.addEventListener("keydown", (event) => {
+      sound.ensureStarted();
       const key = String(event.key ?? "").toLowerCase();
       if (key === "escape") {
         if (typeof event.preventDefault === "function") event.preventDefault();
