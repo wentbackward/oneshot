@@ -282,6 +282,14 @@ await check("with reduced motion on, setTime applies the palette on the same fra
   assert(window.__stillwater.getPhases().sway - swayBefore === 0, "the sway moved under reduced motion");
 });
 
+await check("with reduced motion on, setTime re-renders the scene (the time slider is not a no-op)", async () => {
+  const { window, app } = await boot({ storage: storageWith(true) });
+  const framesBefore = app.renderer.info.render.frame;
+  window.__stillwater.setTime(0.8);
+  assert(app.renderer.info.render.frame > framesBefore,
+    "the scene did not re-render after reduced-motion setTime — the canvas keeps the boot frame");
+});
+
 // 6) the exposure tick renders — and the lerp and the phases advance
 // in the same call (lock-step).
 await check("the exposure tick renders and the phases advance in lock-step with the lerp", async () => {

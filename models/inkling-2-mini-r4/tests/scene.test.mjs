@@ -33,6 +33,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { tokens } from "../assets/tokens.js";
 import { heightAt } from "../assets/terrain.js";
 import { getRipplePhase } from "../assets/water.js";
+import { getSwayPhase } from "../assets/grass.js";
 import { createFakeCanvas, createFakeDocument } from "./fake-gl.mjs";
 
 const sandbox = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -110,13 +111,13 @@ async function bootWithMotion(reducedMotion) {
   writeFileSync(tempPath, inlineMatch[1]);
   const canvas2 = createFakeCanvas(800, 600);
   const document2 = createFakeDocument(canvas2);
-  let rafCalls = 0;
+  const raf = { calls: 0 };
   const bootWindow = {
     innerWidth: 800,
     innerHeight: 600,
     devicePixelRatio: 1,
     document: document2,
-    requestAnimationFrame: () => { rafCalls += 1; return 1; },
+    requestAnimationFrame: () => { raf.calls += 1; return 1; },
     matchMedia: (query) => ({ matches: reducedMotion, media: query }),
     addEventListener: () => {},
     removeEventListener: () => {},
@@ -136,7 +137,7 @@ async function bootWithMotion(reducedMotion) {
     globalThis.window = windowStub;
     globalThis.document = documentStub;
   }
-  return { app: bootApp, error: bootErr, rafCalls };
+  return { app: bootApp, error: bootErr, raf };
 }
 
 const reducedBoot = await bootWithMotion(true);
@@ -195,12 +196,33 @@ check("zero console errors are recorded", () => {
 check("with reduced motion preferred, the page boots and never schedules the animation loop", () => {
   assert(!reducedBoot.error, reducedBoot.error ? `the page did not boot: ${reducedBoot.error.message}` : "the page did not boot");
   assert(reducedBoot.app && typeof reducedBoot.app === "object", "the page did not return an app");
-  assert(reducedBoot.rafCalls === 0, `the animation loop was scheduled ${reducedBoot.rafCalls} time(s) despite reduced motion`);
+  assert(reducedBoot.raf.calls === 0, `the animation loop was scheduled ${reducedBoot.raf.calls} time(s) despite reduced motion`);
 });
 
 check("with motion allowed, the page schedules the animation loop exactly once", () => {
   assert(!normalBoot.error, normalBoot.error ? `the page did not boot: ${normalBoot.error.message}` : "the page did not boot");
-  assert(normalBoot.rafCalls === 1, `the animation loop was scheduled ${normalBoot.rafCalls} time(s) (expected exactly 1)`);
+  assert(normalBoot.raf.calls === 1, `the animation loop was scheduled ${normalBoot.raf.calls} time(s) (expected exactly 1)`);
+});
+
+check("a live reduced-motion toggle off restarts the loop and resumes sway and ripple", () => {
+  // Boot reduced-motion (the loop is dead). Turning motion back on must
+  // start the loop and read the live flag — not the stale boot value —
+  // so the phases advance again.
+  assert(reducedBoot.app, "the reduced-motion boot returned no app");
+  const swayBefore = getSwayPhase();
+  const rippleBefore = getRipplePhase();
+  reducedBoot.app.setReducedMotion(false);
+  assert(reducedBoot.raf.calls === 1, `the loop was not scheduled after the toggle off (${reducedBoot.raf.calls})`);
+  reducedBoot.app.tick(0.016);
+  assert(getSwayPhase() - swayBefore > 0, "the sway did not advance after the live toggle off");
+  assert(getRipplePhase() - rippleBefore > 0, "the ripple did not advance after the live toggle off");
+  // Toggling back on freezes the scene again (still no advance).
+  const swayBack = getSwayPhase();
+  const rippleBack = getRipplePhase();
+  reducedBoot.app.setReducedMotion(true);
+  reducedBoot.app.tick(0.016);
+  assert(getSwayPhase() - swayBack === 0, "the sway advanced after the live toggle back on");
+  assert(getRipplePhase() - rippleBack === 0, "the ripple advanced after the live toggle back on");
 });
 
 
