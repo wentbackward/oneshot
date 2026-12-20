@@ -53,3 +53,13 @@ a lake-specific terrain. A skill serves every three.js PRD, so:
   to be made with asset-forge (MiniMax). Until then they are labelled
   placeholders, and the README holds the prompt for each. A target
   overrules a photo; the CC0 photos stay for real light and colour.
+
+## 2026-12-20 — STILLWATER targets made with Z-Image Turbo, not MiniMax
+
+spark-02 had only about 14–20 GiB free, and MiniMax-H3 needs about
+30 GiB while it loads. Z-Image Turbo (Apache-2.0) is already in
+asset-forge and fits. It was called through asset-forge's own graph
+builder with the README prompts, because the forge "background" template
+asks for flat 2D game backdrops. 2 candidates per slot; the picks and
+their seeds are in `design/references/stillwater/CREDITS.md`. A MiniMax
+rerun can replace any target later, under the same file name.
