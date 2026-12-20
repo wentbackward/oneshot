@@ -10,7 +10,7 @@
 - [x] The lake reflects the sky and the hills, with soft moving ripples, and reflects more at low angles (Fresnel) — #257
 - [x] Many grass blades, drawn as one instanced batch, sway in the wind — #258
 - [x] Distance fog blends the far hills into the sky colour at every time of day — #257
-- [ ] A wind sound made in code, and quiet birds at dawn; both follow the volume setting — #264
+- [x] A wind sound made in code, and quiet birds at dawn; both follow the volume setting — #264
 - [ ] One key hides every control and the HUD, and a second key saves the current view as a PNG — #265
 - [ ] Clicking the world captures the mouse; looking around never stops at the screen edge; Esc releases it and opens the pause menu — #266
 - [x] Start screen, pause menu (Resume, Time of day, Help, Settings, Exit), Help and Settings all work with the keyboard alone — #259
@@ -24,7 +24,7 @@
 - [x] One palette for each time of day (dawn, noon, dusk, night). The sky, fog, water, terrain and grass take their colours from that palette, and the scene moves smoothly between palettes as the time changes. — #256
 - [x] The colours, wind speed, wave size, fog distances and sun path are named design values in one place. — #256
 - [ ] Motion: slow and soft (grass sway, ripples, the walk). With reduced motion on, the grass and the water are still and the time of day changes without animation. — #267
-- [ ] Sound: soft and low; no sound starts before the user's first action. — #264
+- [x] Sound: soft and low; no sound starts before the user's first action. — #264
 
 ## Finished product (`STANDARDS.md` §4)
 - [x] Kind: a showcase (no win state). The start screen shows the valley behind the title, says 'Walk the valley', shows the controls and has Walk. After Walk, a short hint shows in the world. — #259
