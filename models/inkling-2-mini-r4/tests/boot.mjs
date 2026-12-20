@@ -129,9 +129,19 @@ export async function bootPage({ motionAnswer = false, storage = null, windowPro
     style: {},
     requestFullscreen: () => { fullscreen.requests += 1; },
   };
+  const bodyStub = {
+    style: {},
+    children: [],
+    appendChild(child) { this.children.push(child); return child; },
+    removeChild(child) {
+      const i = this.children.indexOf(child);
+      if (i !== -1) this.children.splice(i, 1);
+      return child;
+    },
+  };
   const documentStub = {
     documentElement: documentElementStub,
-    body: { style: {} },
+    body: bodyStub,
     fullscreenElement: null,
     getElementById: (id) => byId.get(id) ?? null,
     createElement: (tag) => makeStubElement(tag, {}),
