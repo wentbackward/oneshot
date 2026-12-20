@@ -124,6 +124,37 @@ check("a hint element (#hint) shows in the world after Walk", () => {
     `the hint text does not name WASD / Mouse / Esc (has ${JSON.stringify(text)})`);
 });
 
+check("the panels fit inside the viewport — border-box and a viewport-bounded width", () => {
+  const startPanel = elements.get("start-panel");
+  const pauseMenu = elements.get("pause-menu");
+  const helpDialog = elements.get("help-dialog");
+  const settingsDialog = elements.get("settings-dialog");
+  assert(startPanel, "the start panel is missing");
+  assert(startPanel.style.boxSizing === "border-box", `the start panel is content-box (${startPanel.style.boxSizing})`);
+  assert(/100vw/.test(startPanel.style.maxWidth ?? ""), `the start panel max-width is ${startPanel.style.maxWidth} — it does not bound to the viewport`);
+  for (const [name, el] of [["pause menu", pauseMenu], ["help dialog", helpDialog], ["settings dialog", settingsDialog]]) {
+    assert(el, `the ${name} is missing`);
+    assert(el.style.boxSizing === "border-box", `the ${name} is content-box (${el.style.boxSizing})`);
+    assert(/100vw/.test(el.style.width ?? ""), `the ${name} width is ${el.style.width} — it does not bound to the viewport`);
+  }
+});
+
+check("the scrim stays hidden while the walk runs", () => {
+  const scrim = elements.get("scrim");
+  assert(scrim, "the shipped markup carries no scrim element");
+  assert(scrim.style.display !== "block", `the scrim is visible during the walk (display ${scrim.style.display})`);
+});
+
+check("the scrim sits between the scene and the menu", () => {
+  const scrim = elements.get("scrim");
+  assert(scrim, "the shipped markup carries no scrim element");
+  const z = Number(scrim.style.zIndex);
+  const menuZ = Number(elements.get("pause-menu").style.zIndex);
+  const dialogZ = Number(elements.get("help-dialog").style.zIndex);
+  assert(Number.isFinite(z) && z > 0, `the scrim has no usable z-index (${scrim.style.zIndex})`);
+  assert(z < menuZ && z < dialogZ, `the scrim z-index ${z} is not below the menu (${menuZ}) and dialog (${dialogZ})`);
+});
+
 check("a static exit link rides in the start-screen markup", () => {
   const startRegion = html.slice(html.indexOf("<main id=\"start-screen\""), html.indexOf("</main>"));
   assert(/<a\b[^>]*\bhref\s*=\s*"\.\.\/\.\.\/index\.html"/i.test(startRegion),
@@ -152,6 +183,13 @@ check("Esc opens the pause menu and pauses the walk", () => {
 function keyup(win, key) {
   for (const fn of [...(win.listeners.get("keyup") ?? [])]) fn({ key });
 }
+
+check("opening the menu shows the scrim and hides the world hint", () => {
+  const scrim = elements.get("scrim");
+  assert(scrim, "the shipped markup carries no scrim element");
+  assert(scrim.style.display === "block", `the scrim is not shown behind the menu (display ${scrim.style.display})`);
+  assert(hint.style.display === "none", `the world hint stays visible over the menu (display ${hint.style.display})`);
+});
 
 check("the pause menu lists Resume, Time of day (slider), Help, Settings and Exit", () => {
   assert(resume && resume.tagName === "button" && resume.id === "resume", "the Resume button is missing");
@@ -189,6 +227,12 @@ check("Enter on Help opens the Help dialog", () => {
   assert(helpDialog.style.display === "flex", "the Help dialog did not open");
 });
 
+check("opening the dialog keeps the scrim up and leaves the hint hidden", () => {
+  const scrim = elements.get("scrim");
+  assert(scrim.style.display === "block", `the scrim is hidden behind the dialog (display ${scrim.style.display})`);
+  assert(hint.style.display === "none", `the world hint shows over the dialog (display ${hint.style.display})`);
+});
+
 check("Escape closes the Help dialog and returns to the pause menu", () => {
   keydown(win, "Escape");
   assert(helpDialog.style.display === "none", "the Help dialog did not close");
@@ -217,6 +261,12 @@ check("Enter on Resume closes the menu and the walk resumes", () => {
   keyup(win, "w");
   assert(Math.abs(app.camera.position.z - before) > 0,
     "the camera did not move holding w after Resume — the walk did not resume");
+});
+
+check("Resume hides the scrim and shows the world hint again", () => {
+  const scrim = elements.get("scrim");
+  assert(scrim.style.display === "none", `the scrim stays up after Resume (display ${scrim.style.display})`);
+  assert(hint.style.display === "block", `the world hint is not shown after Resume (display ${hint.style.display})`);
 });
 
 check("pressing F while the walk is on requests full screen", () => {
