@@ -12,3 +12,14 @@ All files from Wikimedia Commons. Licence fields copied from the Commons API (`p
 | night-2.jpg | https://commons.wikimedia.org/wiki/File:Buffumville_Lake_at_Sunset_2026-11-21.jpg | https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c4/Buffumville_Lake_at_Sunset_2026-11-21.jpg/1920px-Buffumville_Lake_at_Sunset_2026-11-21.jpg | Peter Cooper Jr. | CC0 / cc0 / Creative Commons Zero, Public Domain Dedication | 6000 x 4000 | Blue hour: deep blue sky with a pink horizon band, treeline mirrored on glassy water (a small dam structure is faintly visible centre). |
 | noon-1.jpg | https://commons.wikimedia.org/wiki/File:Juanita_Lake_in_early_summer_(927d76bed3db4cd2b0562fb8f4717d0f).JPG | https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4e/Juanita_Lake_in_early_summer_%28927d76bed3db4cd2b0562fb8f4717d0f%29.JPG/1920px-Juanita_Lake_in_early_summer_%28927d76bed3db4cd2b0562fb8f4717d0f%29.JPG | NPS Staff | Public domain / pd / Public domain | 4000 x 3000 | Noon: clear blue sky with cumulus, bright green grass foreground sloping to a still lake with reflections; conifers behind. |
 | noon-2.jpg | https://commons.wikimedia.org/wiki/File:Reed_Wetland_and_Green_Hills_across_the_Water_-_Lake_Hodges,_California.jpg | https://thumb.wikimedia.org/wikipedia/commons/thumb/0/02/Reed_Wetland_and_Green_Hills_across_the_Water_-_Lake_Hodges%2C_California.jpg/1920px-Reed_Wetland_and_Green_Hills_across_the_Water_-_Lake_Hodges%2C_California.jpg | Z3lvs | CC0 / cc0 / Creative Commons Zero, Public Domain Dedication | 4032 x 3024 | Noon: rolling green hills forming a valley under clear blue sky, light-blue water; best reference for hill shape and noon light (foreground is scrubby). |
+
+## Targets (generated)
+
+| File | Tool | Model | Date | Prompt | Terms |
+|---|---|---|---|---|---|
+| target-dawn.jpg | — | — | — | placeholder, not made yet (prompt in `README.md`) | — |
+| target-noon.jpg | — | — | — | placeholder, not made yet (prompt in `README.md`) | — |
+| target-dusk.jpg | — | — | — | placeholder, not made yet (prompt in `README.md`) | — |
+| target-night.jpg | — | — | — | placeholder, not made yet (prompt in `README.md`) | — |
+| target-grass.jpg | — | — | — | placeholder, not made yet (prompt in `README.md`) | — |
+| target-water.jpg | — | — | — | placeholder, not made yet (prompt in `README.md`) | — |

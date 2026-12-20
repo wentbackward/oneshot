@@ -1,9 +1,9 @@
 ---
 name: threejs-oneshot
-description: The one way to build a good-looking outdoor three.js scene (sky, terrain, water, grass, light, fog, post-processing) on three@0.187.0 for a oneshot product. Use whenever a ticket renders a 3D world with three.js. Every recipe here was rendered and checked in a real browser.
+description: The one way to build a good-looking three.js scene on three@0.187.0 - setup, colour pipeline, lights, materials, post-processing, frame loop and budget for any scene, plus ready modules for outdoor worlds (sky, fog, terrain, water, grass, stars, times of day). Use whenever a ticket renders 3D with three.js. Every recipe here was rendered and checked in a real browser.
 ---
 
-# three.js outdoor scenes — the oneshot recipes
+# three.js scenes — the oneshot recipes
 
 This skill gives ONE way to do each thing. Do not mix in other ways from
 memory or from other docs. Every recipe below was rendered on
@@ -11,17 +11,37 @@ three@0.187.0 and checked by eye. If you change a number, capture the
 screen and look at it before you keep the change.
 
 Read `design/3d.md` for the art direction. This skill is the code for it.
+The PRD sets what the scene shows and names its reference images. This
+skill does not know the product: it gives the means, the PRD gives the
+picture.
+
+## Which sections you need
+
+| Your scene | Sections |
+|---|---|
+| Any three.js scene | 0, 1, 2, 5, 11, 13, 14, 15, 16 |
+| Outdoors, with a sky | also 3, 4, 12 |
+| Ground you walk or look across | also 6, 7 |
+| Water | also 6, 8 |
+| Grass or other plants in large numbers | also 9 |
+| Night sky | also 10 |
+
+The numbers in the examples (sizes, colours, heights) are starting
+values that were checked together. Change them to fit the PRD, one at a
+time, and capture the screen after each change.
 
 ## 0. Rules
 
 1. Use three@0.187.0 exactly. Many APIs changed between versions. Code
    from memory is often for an older version.
-2. Copy the three files into the sandbox (step 1). Do not load three from
-   a CDN. Then no SRI hash is needed and tests stay hermetic.
-3. Build in this order. Capture after each step. Fix it before you go on:
-   renderer → sky → fog → lights → terrain → water → grass → post.
-4. Put every tuning number in one object per time of day (section 12).
-   Do not scatter numbers through the code.
+2. Copy the three files into the sandbox (step 1). Do this even when the
+   PRD says a CDN is fine: a local copy needs no SRI hash, works
+   offline, and the tests use the same files.
+3. Build in this order, and skip the parts your scene does not have.
+   Capture after each step. Fix it before you go on:
+   renderer → sky → fog → lights → ground → water → plants → post.
+4. Put every tuning number in one place (one object, or one object per
+   time of day as in section 12). Do not scatter numbers through the code.
 5. Never use `MeshBasicMaterial` or `MeshLambertMaterial` for the world.
    Use `MeshStandardMaterial`. Basic and Lambert give the flat, cut-out
    look.
@@ -249,18 +269,23 @@ function heightToGreyTexture(h, size, lo, hi) {
 
 ## 7. Terrain
 
-One `heightAt(x, z)` function. The terrain mesh, the grass, the walker and
-the water edge all use it. Never compute height a second way.
+One `heightAt(x, z)` function. The terrain mesh, the plants, the player
+and any water edge all use it. Never compute height a second way.
+
+Height = large shapes + small ripple + the features the PRD asks for.
+The example feature is a basin that holds water, with the hills rising
+away from it. Replace or add features (a ridge, a path, a flat clearing)
+with the same pattern: a distance `d` to the feature, shaped by `smooth`.
 
 ```js
-const WATER_LEVEL = -1.2;
-const LAKE = { x: 0, z: -10, r: 36 };
+const WATER_LEVEL = -1.2;                    // only if the scene has water
+const BASIN = { x: 0, z: -10, r: 36 };       // example feature
 
 function heightAt(x, z) {
-  const d = Math.hypot(x - LAKE.x, z - LAKE.z);
+  const d = Math.hypot(x - BASIN.x, z - BASIN.z);
   const hills = (fbm(x, z, 5, 0.008, 1.3) * 0.5 + 0.5) * (3 + 38 * smooth(45, 220, d));
   const ripple = fbm(x, z, 3, 0.06, 7.7) * 0.6;
-  const basin = -6.5 * (1 - smooth(LAKE.r * 0.5, LAKE.r * 1.25, d));
+  const basin = -6.5 * (1 - smooth(BASIN.r * 0.5, BASIN.r * 1.25, d));
   return hills + ripple + basin;
 }
 
@@ -314,7 +339,7 @@ const water = new Water(new THREE.PlaneGeometry(400, 400), {
   sunDirection: keyDir.clone(),
   sunColor: T.sun,
   waterColor: 0x0b2a30,
-  distortionScale: 0.8,     // still lake. 3+ looks like a rough sea.
+  distortionScale: 0.8,     // still water. 3+ looks like a rough sea.
   fog: true,
 });
 water.rotation.x = -Math.PI / 2;
@@ -524,14 +549,17 @@ After each step in rule 3:
 
 1. Capture the screen with `node scripts/capture-screens.mjs --out <dir>`.
 2. Look at the browser console. Zero errors. Zero three.js warnings.
-3. Open the reference photo for the same time of day in
-   `design/references/<product>/` (read its `README.md`). Compare:
+3. Open the reference images the PRD names (in `design/references/`;
+   read the folder's `README.md`). Compare your capture with the image
+   for the same view. For the parts your scene has, ask:
+   - Is there one clear light direction, with soft shadows?
+   - Does every surface vary in colour and roughness, or is any of it
+     one flat colour?
+   - Do far things fade into haze in the sky colour?
    - Does the sky change colour from the horizon to the top?
-   - Do far hills fade into haze?
-   - Does the water reflect the sky and the far shore?
-   - Does the ground have colour variation, not one flat colour?
-   - Is the grass dense at the near edge and thin far away?
-   - Is there one clear light direction with soft shadows?
+   - Does water reflect the sky and the far shore?
+   - Are plants dense near the camera and thinner far away?
+   - Is the contrast right: no milky white, no crushed black?
 4. If any answer is no, fix it before the next step. Write what you
    changed and why in `docs/DECISIONS.md`.
 
@@ -541,9 +569,3 @@ The bloom-chain order, the `onBeforeCompile` wind recipe and the list
 of mistakes draw on two MIT-licensed skill sets. The full licence texts
 are in `LICENSE-THIRD-PARTY.md` next to this file.
 
-## Expected look
-
-`expected/dawn.jpg`, `expected/noon.jpg`, `expected/dusk.jpg` and
-`expected/night.jpg` (next to this file) are the code in this skill,
-rendered unchanged at 1280 × 720. If your scene looks worse than these,
-a recipe was changed or left out. Find it before you add anything new.

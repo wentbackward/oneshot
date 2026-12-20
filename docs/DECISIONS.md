@@ -37,3 +37,19 @@ Small models need code they can copy, not art direction alone.
   time of day) from Wikimedia Commons, licence checked through the API,
   credits in `CREDITS.md`. For judging captures only; `design/` is not
   shipped.
+
+## 2026-12-20 — The three.js skill knows no product; the PRD names its images
+
+The first version of `threejs-oneshot` carried STILLWATER renders and
+a lake-specific terrain. A skill serves every three.js PRD, so:
+
+- `SKILL.md` is general: a "which sections you need" table, core
+  sections for any scene and optional outdoor modules. The example
+  terrain feature is a generic basin. The renders (`expected/`) are
+  removed: they were below the bar we want.
+- Each PRD names its own images in a "Reference images" section, from
+  `design/references/<product>/`.
+- STILLWATER gets six target slots (`target-*.jpg`): the look to reach,
+  to be made with asset-forge (MiniMax). Until then they are labelled
+  placeholders, and the README holds the prompt for each. A target
+  overrules a photo; the CC0 photos stay for real light and colour.

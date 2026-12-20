@@ -36,6 +36,24 @@ also cover:
   without animation.
 - Sound: soft and low; no sound starts before the user's first action.
 
+## Reference images
+The look to reach is in `design/references/stillwater/` (read its
+`README.md`). These images are for comparison only: never load or ship
+them.
+
+| View | Target (the look to reach) | Real photos (light and colour) |
+|---|---|---|
+| Walk at dawn | `target-dawn.jpg` | `dawn-1.jpg`, `dawn-2.jpg` |
+| Walk at noon | `target-noon.jpg` | `noon-1.jpg`, `noon-2.jpg` |
+| Walk at dusk | `target-dusk.jpg` | `dusk-1.jpg`, `dusk-2.jpg` |
+| Walk at night | `target-night.jpg` | `night-1.jpg`, `night-2.jpg` |
+| Grass, close | `target-grass.jpg` | — |
+| Water, close | `target-water.jpg` | — |
+
+Each capture of the walk (see "Screens to capture") is compared with the
+target for the same view. A target that shows the word PLACEHOLDER is
+not made yet: compare with the photos instead.
+
 ## Finished product (`STANDARDS.md` §4)
 The brief above is the original one-shot prompt; keep its scope. It must
 still be a **finished product**: it meets `STANDARDS.md` §4 (start screen,
