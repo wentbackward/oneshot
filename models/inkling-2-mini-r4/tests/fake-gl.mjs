@@ -192,12 +192,29 @@ const EXTENSIONS = new Map([
 ]);
 
 export function createFakeCanvas(width = 800, height = 600) {
+  const listeners = new Map();
   const canvas = {
     width,
     height,
     style: {},
-    addEventListener() {},
-    removeEventListener() {},
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const arr = listeners.get(type);
+      if (!arr) return;
+      const i = arr.indexOf(fn);
+      if (i !== -1) arr.splice(i, 1);
+    },
+    click() {
+      for (const fn of [...(listeners.get("click") ?? [])]) fn({ type: "click" });
+    },
+    dispatch(type, event = {}) {
+      for (const fn of [...(listeners.get(type) ?? [])]) {
+        fn(Object.assign({ type }, event));
+      }
+    },
     setAttribute() {},
     hasAttribute() { return false; },
     getContext() { return createFakeGl(canvas); },

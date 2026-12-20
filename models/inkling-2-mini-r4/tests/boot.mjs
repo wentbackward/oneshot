@@ -114,10 +114,18 @@ export async function bootPage({ motionAnswer = false, storage = null, windowPro
 
   const storageMap = storage instanceof Map ? storage : new Map(storage ?? []);
   const localStorage = makeStorage(storageMap);
+  const pointerLock = { requests: 0, exits: 0 };
   const skeleton = parseSkeleton(html);
   const byId = new Map();
   for (const { tag, id, attrs } of skeleton) {
-    if (id === "scene") byId.set("scene", createFakeCanvas(800, 600));
+    if (id === "scene") {
+      const canvas = createFakeCanvas(800, 600);
+      // The Pointer Lock API — stubbed and test-driven: requestPointerLock
+      // records the call; pointerLockElement is set by the test to
+      // simulate the browser granting or dropping the lock.
+      canvas.requestPointerLock = () => { pointerLock.requests += 1; };
+      byId.set("scene", canvas);
+    }
     else byId.set(id, makeStubElement(tag, attrs));
   }
 
@@ -143,9 +151,11 @@ export async function bootPage({ motionAnswer = false, storage = null, windowPro
     documentElement: documentElementStub,
     body: bodyStub,
     fullscreenElement: null,
+    pointerLockElement: null,
     getElementById: (id) => byId.get(id) ?? null,
     createElement: (tag) => makeStubElement(tag, {}),
     exitFullscreen: () => { fullscreen.exits += 1; },
+    exitPointerLock: () => { pointerLock.exits += 1; documentStub.pointerLockElement = null; },
   };
   const windowStub = {
     innerWidth: 800,
@@ -198,6 +208,7 @@ export async function bootPage({ motionAnswer = false, storage = null, windowPro
     listeners,
     raf,
     fullscreen,
+    pointerLock,
     storage: localStorage,
     html,
   };
