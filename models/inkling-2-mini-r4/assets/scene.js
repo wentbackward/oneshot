@@ -1,18 +1,21 @@
 // Stillwater scene — boots the valley and the walk: sky, fog, terrain,
-// lake, sun, stars, grass and the walker.
+// lake, sun, moon, stars, far hills, grass and the walker.
 //
 // start(window, options) builds the scene from the tokens and the
 // shipped assets, applies the default time of day (dusk), poses the
 // camera at the walker's eye and draws one frame. The page passes
-// { reducedMotion } — the page owns the matchMedia read; this module
-// only owns the loop and honours the answer. WASD drives the walker
-// (the walk model in assets/walker.js), the mouse turns the look, and the
-// camera follows the walker at the seeded height field plus the token
-// eye height. applyTime(t) recolours the whole scene for a time of day
-// t in [0, 1]; update(timeSec) re-drives the lake (ripple phase and
-// Fresnel from the frame time) and draws the frame; tick(dt) walks,
-// sways the grass, poses the camera and draws the frame — the scene
-// wires it to requestAnimationFrame in start().
+// { reducedMotion, settings } — the page owns the matchMedia read and
+// the settings load; this module only owns the scene and honours the
+// answers: the field of view, the mouse sensitivity and invert-Y come
+// from the settings, the grass count and the reflection size come
+// from the render quality. The walker (assets/walker.js) is on the
+// WASD keys, the mouse turns the look, the camera follows the walker
+// at the seeded height field plus the token eye height. applyTime(t)
+// recolours the whole scene for a time of day t in [0, 1];
+// update(timeSec) re-drives the lake (ripple phase and Fresnel from
+// the frame time) and draws the frame; tick(dt) walks, sways the
+// grass, poses the camera and draws the frame — the scene wires it
+// to requestAnimationFrame in start().
 //
 // The page loads three.js via an import map (see stillwater.html). In
 // the browser it comes from the CDN; the tests import the locked local
@@ -27,14 +30,25 @@ import { createLake, ripplePhase, fresnel } from "./water.js";
 import { createWalker } from "./walker.js";
 import { createGrass } from "./grass.js";
 
-const DEFAULT_TIME = 2 / 3;             // dusk — the design's reference screen
-const FOV = 60;                         // degrees — the reference page's field of view
+// Dusk — the design's reference screen; the scene boots at this time of day.
+export const DEFAULT_TIME = 2 / 3;
 const STAR_COUNT = 400;                 // stars across the sky dome
 const STAR_SIZE = 2.2;                  // points — the star size on screen
-const SUN_SPHERE_RADIUS = tokens.worldSize / 40;
+const SUN_SPHERE_RADIUS = tokens.worldSize / 16;
+const MOON_SPHERE_RADIUS = tokens.worldSize / 28;
 const LIGHT_INTENSITY = 2.2;            // the key directional light
 const FILL_INTENSITY = 1.1;             // the sky-and-ground fill light
-const SPAWN_Z = -tokens.worldSize * 0.28; // the spawn hill, looking north into the valley
+// The spawn: the walker starts on the near ridge of the valley, looking
+// into it — the ridge keeps a clear sight line to the mirroring lake in
+// the middle of the frame.
+const SPAWN_Z = -tokens.worldSize * 0.12;
+// The far-hill layer: a ring of low rounded silhouettes around the valley,
+// drawn in the fog colour so they read as hazy hills at the edge.
+const FAR_HILL_COUNT = 16;              // hills across the ring
+const FAR_HILL_RADIUS = tokens.worldSize * 0.58; // beyond the terrain edge
+const FAR_HILL_HEIGHT_MIN = 24;         // metres — the shortest hill
+const FAR_HILL_HEIGHT_SPAN = 22;        // metres — the height range of a hill
+const FAR_HILL_WIDTH = 74;              // metres — the base half-width of a hill
 
 // The lake plane is centred on the world origin at the token water
 // level; the Fresnel term is evaluated from the camera at that point.
@@ -47,6 +61,15 @@ const LAKE_CENTRE = new THREE.Vector3(0, tokens.waterLevel, 0);
 function viewCosAngle(camera) {
   const dir = camera.position.clone().sub(LAKE_CENTRE).normalize();
   return Math.max(dir.y, 0.05);
+}
+
+// A deterministic integer hash — the far-hill shape derives from it, so
+// the ring is identical on every boot.
+function hash(i, salt) {
+  let h = (Math.imul(i + 1, 374761393) ^ Math.imul(salt, 668265263)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  return h / 4294967296;
 }
 
 function seededStar(i) {
@@ -81,8 +104,42 @@ function createStars(palette, radius) {
   return stars;
 }
 
+// The far-hill layer: a ring of low squashed domes around the valley.
+// Each one is unlit and fog-free, coloured with the palette fog colour,
+// so the ring reads as hazy hills at the edge of the world — and the
+// lake reflects them. The shape (height and base width) is seeded, so
+// the ring is identical on every boot.
+function createFarHills(palette) {
+  const geometry = new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+  const hills = [];
+  for (let i = 0; i < FAR_HILL_COUNT; i++) {
+    const material = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(palette.fog),
+      fog: false,
+    });
+    const hill = new THREE.Mesh(geometry, material);
+    hill.name = "far-hill";
+    const angle = (i / FAR_HILL_COUNT) * Math.PI * 2;
+    const radius = FAR_HILL_RADIUS + (hash(i, 41) - 0.5) * tokens.worldSize * 0.35;
+    const height = FAR_HILL_HEIGHT_MIN + hash(i, 7) * FAR_HILL_HEIGHT_SPAN;
+    hill.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+    hill.scale.set(
+      FAR_HILL_WIDTH * (0.8 + hash(i, 13) * 0.5),
+      height,
+      FAR_HILL_WIDTH * (0.8 + hash(i, 17) * 0.5)
+    );
+    hills.push(hill);
+  }
+  return hills;
+}
+
 export function start(window, options = {}) {
+  const settings = options.settings ?? {};
   const reducedMotion = options.reducedMotion === true;
+  const fieldOfView = typeof settings.fieldOfView === "number" && settings.fieldOfView > 0
+    ? settings.fieldOfView
+    : tokens.defaults.fieldOfView;
+  const renderQuality = tokens.renderQualities[settings.renderQuality] ?? tokens.renderQualities.medium;
   const document = window.document;
   const canvas = document.getElementById("scene");
   if (!canvas) throw new Error("scene: <canvas id=\"scene\"> is missing from the page");
@@ -100,7 +157,7 @@ export function start(window, options = {}) {
   scene.background = background;
 
   const cameraFar = tokens.worldSize * 1.5;
-  const camera = new THREE.PerspectiveCamera(FOV, width / height, 0.1, cameraFar);
+  const camera = new THREE.PerspectiveCamera(fieldOfView, width / height, 0.1, cameraFar);
   camera.rotation.order = "YXZ";
 
   // Re-fit the renderer and camera to the viewport: the canvas is
@@ -134,7 +191,7 @@ export function start(window, options = {}) {
   const terrain = createTerrainMesh(initialPalette);
   scene.add(terrain);
 
-  const lake = createLake(initialPalette);
+  const lake = createLake(initialPalette, { textureSize: renderQuality.reflectionSize });
   scene.add(lake);
 
   const domeRadius = tokens.worldSize;
@@ -148,11 +205,60 @@ export function start(window, options = {}) {
   sun.name = "sun";
   scene.add(sun);
 
-  // The walk: the walker stands on the spawn hill above the lake,
-  // facing north into the valley, and the grass field covers the land.
-  const walker = createWalker({ x: 0, z: SPAWN_Z, yaw: Math.PI });
-  const grass = createGrass();
+  // The moon — the cool heavenly body of the night palette — rides the
+  // token moonElevation and is hidden by day.
+  const moon = new THREE.Mesh(
+    new THREE.SphereGeometry(MOON_SPHERE_RADIUS, 16, 16),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(initialPalette.sun), fog: false })
+  );
+  moon.name = "moon";
+  moon.visible = false;
+  scene.add(moon);
+
+  // The hazy far hills at the edge of the valley — a silhouette layer in
+  // the fog colour, re-tinted with the palette on every time change.
+  const farHills = createFarHills(initialPalette);
+  for (const hill of farHills) scene.add(hill);
+
+  // The walk: the walker stands on the near ridge above the lake,
+  // looking into the valley, and the grass field covers the land.
+  const walker = createWalker({
+    x: 0,
+    z: SPAWN_Z,
+    yaw: Math.PI,
+    sensitivity: typeof settings.mouseSensitivity === "number" && settings.mouseSensitivity > 0
+      ? settings.mouseSensitivity
+      : tokens.defaults.mouseSensitivity,
+    invertY: settings.invertY === true,
+  });
+  const grass = createGrass({ count: Math.round(tokens.grassCount * renderQuality.grassScale) });
   scene.add(grass.mesh);
+
+  // The reduced-motion preference is applied live: turning it on stops
+  // the loop (the scene holds the first frame); turning it off resumes
+  // it. The shell calls this from the settings dialog.
+  function setReducedMotion(v) {
+    const on = v === true;
+    if (on) stopLoop();
+    else startLoop();
+    return on;
+  }
+
+  // The field of view is the camera feel; the shell applies the stored
+  // setting live, from the settings dialog.
+  function setFieldOfView(v) {
+    camera.fov = Math.min(Math.max(typeof v === "number" && Number.isFinite(v) ? v : tokens.defaults.fieldOfView, 20), 120);
+    camera.updateProjectionMatrix();
+    return camera.fov;
+  }
+
+  // Pausing stops the walk; the scene keeps moving softly (grass sway,
+  // ripples) — only the walker holds still.
+  let paused = false;
+  function setPaused(v) {
+    paused = v === true;
+    return paused;
+  }
 
   const app = {
     renderer,
@@ -162,12 +268,17 @@ export function start(window, options = {}) {
     lake,
     stars,
     sun,
+    moon,
+    farHills,
     walker,
     grass,
     applyTime,
     render,
     update,
     tick,
+    setFieldOfView,
+    setPaused,
+    setReducedMotion,
   };
 
   function applyTime(t) {
@@ -179,18 +290,33 @@ export function start(window, options = {}) {
     fill.groundColor.set(palette.terrain);
 
     const elevation = palette.sunElevation;
-    const elevationRad = (elevation * Math.PI) / 180;
     const clampedRad = Math.max(elevation, 0) * (Math.PI / 180);
     // The sun sits in the direction of the view (the camera looks
-    // north, into the valley), so the low dusk sun is in the frame.
+    // into the valley), so the low dusk sun is in the frame.
     light.position.set(0, Math.sin(clampedRad), Math.cos(clampedRad)).multiplyScalar(tokens.worldSize);
     light.target.position.set(0, 0, 0);
     sun.visible = elevation >= 0;
-    sun.position.set(0, Math.sin(elevationRad), Math.cos(elevationRad)).multiplyScalar(tokens.worldSize);
     sun.material.color.set(palette.sun);
+    if (elevation >= 0) {
+      const elevationRad = elevation * (Math.PI / 180);
+      sun.position.set(0, Math.sin(elevationRad), Math.cos(elevationRad)).multiplyScalar(tokens.worldSize);
+    }
+    // At night the sun falls below the horizon and the moon rises into
+    // its place — the same silhouette direction, the token moon elevation,
+    // and the night palette's cool moon colour.
+    moon.visible = elevation < 0;
+    moon.material.color.set(palette.sun);
+    if (elevation < 0) {
+      const moonRad = tokens.moonElevation * (Math.PI / 180);
+      moon.position.set(0, Math.sin(moonRad), Math.cos(moonRad)).multiplyScalar(tokens.worldSize);
+    }
 
     stars.visible = palette.stars;
     stars.material.color.set(palette.light);
+
+    // The far hills sit at the edge of the world — they re-tint with the
+    // fog colour of the hour so they read as haze at dawn, noon, dusk and night.
+    for (const hill of farHills) hill.material.color.set(palette.fog);
 
     recolorTerrain(terrain, palette);
     lake.material.uniforms.color.value.set(palette.water);
@@ -264,7 +390,7 @@ export function start(window, options = {}) {
   // frame. The scene's animation loop drives it; the tests call it
   // directly, with a fixed dt.
   function tick(dt) {
-    walker.move(dt, input);
+    if (!paused) walker.move(dt, input);
     elapsed += dt;
     grass.sway(elapsed);
     poseCamera();
@@ -281,17 +407,35 @@ export function start(window, options = {}) {
   // by the scene itself. reducedMotion is the page's answer to the
   // prefers-reduced-motion query: when it is set, the loop never
   // starts — the page draws the one frame the scene already rendered
-  // and stays still.
-  if (!reducedMotion && typeof window.requestAnimationFrame === "function") {
+  // and stays still. The loop can be started and stopped again — the
+  // settings dialog toggles the preference — so the same loop handle
+  // is kept and cancelled on stop.
+  let rafHandle = null;
+  let rafRunning = false;
+  function startLoop() {
+    if (rafRunning) return;
+    if (typeof window.requestAnimationFrame !== "function") return;
+    rafRunning = true;
     let last = null;
     const loop = (time) => {
+      if (!rafRunning) return;
       const dt = last === null ? 1 / 60 : Math.min(Math.max((time - last) / 1000, 0), 0.1);
       last = time;
       tick(dt);
-      window.requestAnimationFrame(loop);
+      rafHandle = window.requestAnimationFrame(loop);
     };
-    window.requestAnimationFrame(loop);
+    rafHandle = window.requestAnimationFrame(loop);
   }
+  function stopLoop() {
+    if (!rafRunning) return;
+    rafRunning = false;
+    if (rafHandle !== null && typeof window.cancelAnimationFrame === "function") {
+      window.cancelAnimationFrame(rafHandle);
+    }
+    rafHandle = null;
+  }
+
+  if (!reducedMotion) startLoop();
 
   return app;
 }

@@ -103,10 +103,15 @@ const RIPPLE_SHADER = {
 // The reflector is tinted with the palette's water colour and carries
 // the ripple and Fresnel uniforms; the scene retints it and re-drives
 // the ripple phase and Fresnel on every frame and time-of-day change.
-export function createLake(palette) {
+export function createLake(palette, options = {}) {
+  // The reflection texture is square at the render-quality level's
+  // size (the default 512) — the low setting lowers it.
+  const size = typeof options.textureSize === "number" && options.textureSize > 0
+    ? options.textureSize
+    : 512;
   const lake = new Reflector(new THREE.PlaneGeometry(tokens.worldSize, tokens.worldSize), {
-    textureWidth: 512,
-    textureHeight: 512,
+    textureWidth: size,
+    textureHeight: size,
     clipBias: 0.0025,
     color: new THREE.Color(palette.water),
     shader: RIPPLE_SHADER,

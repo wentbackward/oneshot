@@ -14,11 +14,6 @@
 import { tokens } from "./tokens.js";
 import { heightAt } from "./terrain.js";
 
-// The mouse-look sensitivity, in radians per pixel. The walk ticket
-// has no mouse-sensitivity token yet. It arrives with the settings
-// ticket, which is also when the setting becomes a control.
-const MOUSE_SENSITIVITY = 0.0025;
-
 // Pitch clamp (radians) — the camera never flips over the top.
 const MAX_PITCH = 1.4;
 
@@ -47,6 +42,12 @@ export function createWalker(start = {}) {
     z: clamp(start.z ?? 0, -half, half),
     yaw: start.yaw ?? 0,
     pitch: clamp(start.pitch ?? 0, -MAX_PITCH, MAX_PITCH),
+    // The settings the shell stores — the sensitivity is the camera
+    // feel (radians per pixel), invertY flips the pitch direction.
+    sensitivity: typeof start.sensitivity === "number" && start.sensitivity > 0
+      ? start.sensitivity
+      : tokens.defaults.mouseSensitivity,
+    invertY: start.invertY === true,
   };
 
   // The camera eye in world space: the walker's position on the seeded
@@ -61,10 +62,26 @@ export function createWalker(start = {}) {
 
   // Apply the mouse deltas (pixels) to the look. The mouse turns the
   // yaw and pitch; the deltas are clamped so the camera cannot flip.
+  // With invertY the pitch direction is flipped — the setting is the
+  // shell's stored preference.
   function look(yawDeltaPx, pitchDeltaPx) {
-    state.yaw -= yawDeltaPx * MOUSE_SENSITIVITY;
-    state.pitch = clamp(state.pitch - pitchDeltaPx * MOUSE_SENSITIVITY, -MAX_PITCH, MAX_PITCH);
+    state.yaw -= yawDeltaPx * state.sensitivity;
+    const pitchDirection = state.invertY ? 1 : -1;
+    state.pitch = clamp(state.pitch + pitchDirection * pitchDeltaPx * state.sensitivity, -MAX_PITCH, MAX_PITCH);
     return { yaw: state.yaw, pitch: state.pitch };
+  }
+
+  // Change the sensitivity (radians per pixel) and the invert-Y
+  // preference in place — the shell applies the stored settings when
+  // the user changes them.
+  function setSensitivity(v) {
+    state.sensitivity = typeof v === "number" && Number.isFinite(v) && v > 0 ? v : tokens.defaults.mouseSensitivity;
+    return state.sensitivity;
+  }
+
+  function setInvertY(v) {
+    state.invertY = v === true;
+    return state.invertY;
   }
 
   // Advance the walk by dt seconds. input is { forward, back, left, right }
@@ -94,9 +111,13 @@ export function createWalker(start = {}) {
     get z() { return state.z; },
     get yaw() { return state.yaw; },
     get pitch() { return state.pitch; },
+    get sensitivity() { return state.sensitivity; },
+    get invertY() { return state.invertY; },
     eyePosition,
     look,
     move,
+    setSensitivity,
+    setInvertY,
   };
 }
 

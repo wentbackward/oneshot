@@ -18,34 +18,102 @@
 </style>
 </head>
 <body>
-<canvas id="scene"></canvas>
-<a class="exit" id="exit-link" href="../../index.html">Exit</a>
+
+<canvas id="scene" aria-hidden="true"></canvas>
+
+<!-- Scrim — a quiet darkening of the scene behind the pause menu and
+     dialogs. The shell shows it while the menu or a dialog is up. -->
+<div id="scrim" aria-hidden="true" style="display:none"></div>
+
+<!-- Start screen — over the canvas, the valley behind the title -->
+<main id="start-screen">
+  <div id="start-panel">
+    <h1 id="title">Walk the valley</h1>
+    <p id="tagline">A calm walk through a valley at dusk.</p>
+    <ul id="controls">
+      <li>WASD - walk (arrow keys work too)</li>
+      <li>Mouse - look around</li>
+      <li>Time of day - slider or arrow keys - dawn, noon, dusk, night</li>
+      <li>Esc - pause the walk</li>
+      <li>F - full screen</li>
+    </ul>
+    <button id="walk" type="button">Walk</button>
+    <a class="exit" id="start-exit" href="../../index.html">Exit</a>
+  </div>
+</main>
+
+<!-- The world hint, shown after Walk -->
+<div id="hint" style="display:none"><span id="hint-text">WASD to walk - Mouse to look - Esc to pause</span></div>
+
+<!-- Pause menu -->
+<nav id="pause-menu" aria-label="Pause menu" style="display:none">
+  <h2 id="menu-title">Paused</h2>
+  <button id="resume" type="button">Resume</button>
+  <p id="time-label">Time of day</p>
+  <input type="range" id="time" min="0" max="1" step="0.05" aria-label="Time of day">
+  <button id="help" type="button">Help</button>
+  <button id="settings" type="button">Settings</button>
+  <a class="exit" id="menu-exit" href="../../index.html">Exit</a>
+</nav>
+
+<!-- Help dialog -->
+<div id="help-dialog" role="dialog" aria-modal="true" aria-label="Help" style="display:none">
+  <h2 id="help-title">Help</h2>
+  <ul id="help-list">
+    <li>WASD - walk the valley (arrow keys work too)</li>
+    <li>Mouse - look around</li>
+    <li>Time of day - the slider sets dawn, noon, dusk and night - arrow keys (or drag) set the time</li>
+    <li>Esc - pause the walk and open the menus; again to close</li>
+    <li>F - full screen on and off</li>
+  </ul>
+  <button id="help-close" type="button">Back</button>
+</div>
+
+<!-- Settings dialog -->
+<div id="settings-dialog" role="dialog" aria-modal="true" aria-label="Settings" style="display:none">
+  <h2 id="settings-title">Settings</h2>
+  <div id="sensitivity-row" class="row"><span id="sensitivity-label">Mouse sensitivity</span><input type="range" id="mouse-sensitivity" min="0.0005" max="0.01" step="0.0005" aria-label="Mouse sensitivity"></div>
+  <div id="invert-row" class="row"><span id="invert-label">Invert Y</span><input type="checkbox" id="invert-y" aria-label="Invert Y"></div>
+  <div id="fov-row" class="row"><span id="fov-label">Field of view</span><input type="range" id="field-of-view" min="20" max="120" step="1" aria-label="Field of view"></div>
+  <div id="quality-row" class="row" role="radiogroup" aria-label="Render quality"><span id="quality-label">Render quality</span>
+    <label class="quality-option"><input type="radio" id="quality-low" name="render-quality" value="low"> Low</label>
+    <label class="quality-option"><input type="radio" id="quality-medium" name="render-quality" value="medium" checked> Medium</label>
+    <label class="quality-option"><input type="radio" id="quality-high" name="render-quality" value="high"> High</label>
+  </div>
+  <div id="volume-row" class="row"><span id="volume-label">Volume</span><input type="range" id="volume" min="0" max="1" step="0.05" aria-label="Volume"></div>
+  <div id="reduced-row" class="row"><span id="reduced-label">Reduced motion</span><input type="checkbox" id="reduced-motion" aria-label="Reduced motion"></div>
+  <button id="settings-close" type="button">Back</button>
+</div>
+
 <script>
-  // Import and start the scene. start() owns the one and only animation
-  // loop — it drives the walk, the grass sway and the camera — so the
-  // page just hands the app back. The exit link is painted from the
-  // token file first, so it appears whatever happens later.
-  window.__boot = import('./assets/tokens.js').then(({ tokens }) => {
-    // The exit link is painted from the token file — no literal value is
-    // written here.
-    const exitLink = document.getElementById("exit-link");
-    if (exitLink) {
-      exitLink.style.position = "fixed";
-      exitLink.style.top = `${tokens.exitOffset}px`;
-      exitLink.style.right = `${tokens.exitOffset}px`;
-      exitLink.style.zIndex = "2";
-      exitLink.style.fontFamily = tokens.fonts.body;
-    }
-    return import('./assets/scene.js');
-  }).then((m) => {
-    // The page decides the reduced-motion gate: it owns the matchMedia
-    // read and hands the answer to start(), which owns the loop. The
-    // string must stay in this page — the shipped-file reduced-motion
-    // check scans the shipped files (stillwater.html), not the assets.
-    const reducedMotion = typeof window.matchMedia === "function"
+  // The shell mounts BEFORE the heavy scene import — the chrome is
+  // visible from the first frame and stays wired while the scene loads.
+  // The scene is then imported and attached, so window.__stillwater
+  // .setTime(t) drives the scene state as soon as the scene exists.
+  // The boot is caught at the end, so a failed import never surfaces as
+  // an unhandled rejection in the browser (the test harness still sees
+  // window.__boot reject).
+  const boot = (async () => {
+    const reducedMotionOs = typeof window.matchMedia === "function"
       && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    return m.start(window, { reducedMotion });
-  });
+    // localStorage can throw when storage is unavailable (private
+    // mode, blocked cookies) — treat it as absent, never crash boot.
+    let storage = null;
+    try { storage = window.localStorage ?? null; } catch { storage = null; }
+    const { load } = await import('./assets/settings.js');
+    const settings = load(storage, reducedMotionOs);
+    const shell = await import('./assets/shell.js');
+    const handle = shell.mount(window, { settings });
+    const scene = await import('./assets/scene.js');
+    const app = scene.start(window, {
+      reducedMotion: settings.reducedMotion,
+      settings,
+    });
+    handle.attachApp(app);
+    return app;
+  })();
+  window.__boot = boot;
+  boot.catch(() => {});
 </script>
 </body>
 </html>

@@ -31,6 +31,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { tokens } from "../assets/tokens.js";
+import { heightAt } from "../assets/terrain.js";
 import { ripplePhase } from "../assets/water.js";
 import { createFakeCanvas, createFakeDocument } from "./fake-gl.mjs";
 
@@ -214,6 +215,45 @@ check("at night the stars are on and render in the palette light colour", () => 
   const hex = "#" + app.stars.material.color.getHexString();
   assert(hex.toLowerCase() === night.light.toLowerCase(), `stars render ${hex} at night (expected ${night.light})`);
   app.applyTime(2 / 3);
+});
+
+check("the far-hill layer rings the valley and recolours with the palette", () => {
+  const hills = app.farHills;
+  assert(Array.isArray(hills) && hills.length >= 8, "no far-hill layer in the scene");
+  for (const h of hills) assert(app.scene.children.includes(h), "a far hill is missing from the scene");
+  for (const [name, t] of [["dawn", 0], ["noon", 1 / 3], ["dusk", 2 / 3], ["night", 1]]) {
+    app.applyTime(t);
+    const hex = "#" + hills[0].material.color.getHexString();
+    assert(hex.toLowerCase() === fogHex(name).toLowerCase(), `far hills render ${hex} at ${name} (expected ${fogHex(name)})`);
+  }
+});
+
+check("at night the moon rides the sky and renders the night palette sun colour", () => {
+  const night = tokens.palettes.find((p) => p.name === "night");
+  app.applyTime(1);
+  assert(app.moon && app.moon.visible === true, "the moon is hidden at night");
+  assert(app.moon.position.y > 0, `the moon sits at y=${app.moon.position.y} at night (expected above the horizon)`);
+  assert(app.sun.visible === false, "the sun is still visible at night");
+  const hex = "#" + app.moon.material.color.getHexString();
+  assert(hex.toLowerCase() === night.sun.toLowerCase(), `the moon renders ${hex} at night (expected ${night.sun})`);
+  app.applyTime(2 / 3);
+  assert(app.moon.visible === false, "the moon is visible at dusk");
+  assert(app.sun.visible === true, "the sun is hidden at dusk");
+});
+
+check("the spawn keeps the mirroring lake visible from the framing", () => {
+  const eye = app.walker.eyePosition();
+  const spawnZ = app.walker.z;
+  // The lake sits at the world origin, south of the spawn — the sight
+  // line from the eye to basin points must clear the terrain.
+  for (const lz of [0, -5, -10, -15, -20]) {
+    for (let z = spawnZ; z < lz; z += 1) {
+      const t = (z - spawnZ) / (lz - spawnZ);
+      const lineH = eye.y + (tokens.waterLevel - eye.y) * t;
+      const terrain = heightAt(eye.x, z);
+      assert(terrain < lineH, `the sight line to the lake at z=${lz} is blocked by terrain at z=${z} (h=${terrain.toFixed(2)}, line=${lineH.toFixed(2)})`);
+    }
+  }
 });
 
 check("the renderer re-fits to the viewport on resize, at device pixel ratio", () => {
