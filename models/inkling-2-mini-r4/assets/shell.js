@@ -626,6 +626,10 @@ export function mount(window, options = {}) {
         if (el && el.style) el.style.display = prev;
       }
       photoSnapshots.length = 0;
+      // A blur or lock loss while photo mode was live paused the walk —
+      // returning to the walk hands it back to its default state, unless
+      // the menu is open (the menu's own pause owns the walk then).
+      if (app) app.setPaused(menuOpen);
       // The hint may have been visible before P — re-arm its timer so
       // it fades back to exactly the state it had before the toggle.
       if (els.hint && els.hint.style.display === "block" && hintTimer === null) {
@@ -810,9 +814,11 @@ export function mount(window, options = {}) {
   // Esc releases the lock (the browser does this for free when the lock
   // is held; the shell calls exitPointerLock() so the release is ours),
   // and the pause menu opens. The pointerlockchange and blur handlers
-  // cover the browser-initiated releases: a lock lost mid-walk pauses
-  // the walk and opens the menu. In photo mode the shutter is live —
-  // the walk pauses but the HUD never pops into the frame.
+  // cover the browser-initiated releases: a lock lost or a focus lost
+  // mid-walk pauses the walk and opens the menu. Ordinary photo-mode
+  // entry leaves the walk running (the scene's own WASD listener keeps
+  // firing) — only a lock loss or blur while photo mode is live pauses
+  // the walk, and the HUD never pops into the frame.
 
   function pointerLockActive() {
     return !!document.pointerLockElement;
@@ -820,7 +826,11 @@ export function mount(window, options = {}) {
 
   function releasePointerLock() {
     if (!pointerLockActive()) return;
-    if (typeof document.exitPointerLock === "function") document.exitPointerLock();
+    if (typeof document.exitPointerLock === "function") {
+      // The Pointer Lock API's promise-returning form — a denied release
+      // must not surface as an unhandled rejection.
+      void Promise.resolve(document.exitPointerLock()).catch(() => {});
+    }
   }
 
   const canvas = document.getElementById("scene");
@@ -828,7 +838,11 @@ export function mount(window, options = {}) {
     canvas.addEventListener("click", () => {
       if (!walking || menuOpen || dialog || photoMode) return;
       if (pointerLockActive()) return;
-      if (typeof canvas.requestPointerLock === "function") canvas.requestPointerLock();
+      if (typeof canvas.requestPointerLock === "function") {
+        // The Pointer Lock API's promise-returning form — a denied request
+        // must not surface as an unhandled rejection.
+        void Promise.resolve(canvas.requestPointerLock()).catch(() => {});
+      }
     });
   }
 
