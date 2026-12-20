@@ -1,5 +1,5 @@
 // Stillwater scene — boots the valley and the walk: sky, fog, terrain,
-// lake, sun, stars, grass and the walker.
+// lake, sun, moon, stars, far hills, grass and the walker.
 //
 // start(window, options) builds the scene from the tokens and the
 // shipped assets, applies the default time of day (dusk), poses the
@@ -34,10 +34,21 @@ import { createGrass } from "./grass.js";
 export const DEFAULT_TIME = 2 / 3;
 const STAR_COUNT = 400;                 // stars across the sky dome
 const STAR_SIZE = 2.2;                  // points — the star size on screen
-const SUN_SPHERE_RADIUS = tokens.worldSize / 40;
+const SUN_SPHERE_RADIUS = tokens.worldSize / 16;
+const MOON_SPHERE_RADIUS = tokens.worldSize / 28;
 const LIGHT_INTENSITY = 2.2;            // the key directional light
 const FILL_INTENSITY = 1.1;             // the sky-and-ground fill light
-const SPAWN_Z = -tokens.worldSize * 0.28; // the spawn hill, looking north into the valley
+// The spawn: the walker starts on the near ridge of the valley, looking
+// into it — the ridge keeps a clear sight line to the mirroring lake in
+// the middle of the frame.
+const SPAWN_Z = -tokens.worldSize * 0.12;
+// The far-hill layer: a ring of low rounded silhouettes around the valley,
+// drawn in the fog colour so they read as hazy hills at the edge.
+const FAR_HILL_COUNT = 16;              // hills across the ring
+const FAR_HILL_RADIUS = tokens.worldSize * 0.58; // beyond the terrain edge
+const FAR_HILL_HEIGHT_MIN = 24;         // metres — the shortest hill
+const FAR_HILL_HEIGHT_SPAN = 22;        // metres — the height range of a hill
+const FAR_HILL_WIDTH = 74;              // metres — the base half-width of a hill
 
 // The lake plane is centred on the world origin at the token water
 // level; the Fresnel term is evaluated from the camera at that point.
@@ -50,6 +61,15 @@ const LAKE_CENTRE = new THREE.Vector3(0, tokens.waterLevel, 0);
 function viewCosAngle(camera) {
   const dir = camera.position.clone().sub(LAKE_CENTRE).normalize();
   return Math.max(dir.y, 0.05);
+}
+
+// A deterministic integer hash — the far-hill shape derives from it, so
+// the ring is identical on every boot.
+function hash(i, salt) {
+  let h = (Math.imul(i + 1, 374761393) ^ Math.imul(salt, 668265263)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  return h / 4294967296;
 }
 
 function seededStar(i) {
@@ -82,6 +102,35 @@ function createStars(palette, radius) {
   const stars = new THREE.Points(geometry, material);
   stars.name = "stars";
   return stars;
+}
+
+// The far-hill layer: a ring of low squashed domes around the valley.
+// Each one is unlit and fog-free, coloured with the palette fog colour,
+// so the ring reads as hazy hills at the edge of the world — and the
+// lake reflects them. The shape (height and base width) is seeded, so
+// the ring is identical on every boot.
+function createFarHills(palette) {
+  const geometry = new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+  const hills = [];
+  for (let i = 0; i < FAR_HILL_COUNT; i++) {
+    const material = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(palette.fog),
+      fog: false,
+    });
+    const hill = new THREE.Mesh(geometry, material);
+    hill.name = "far-hill";
+    const angle = (i / FAR_HILL_COUNT) * Math.PI * 2;
+    const radius = FAR_HILL_RADIUS + (hash(i, 41) - 0.5) * tokens.worldSize * 0.35;
+    const height = FAR_HILL_HEIGHT_MIN + hash(i, 7) * FAR_HILL_HEIGHT_SPAN;
+    hill.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+    hill.scale.set(
+      FAR_HILL_WIDTH * (0.8 + hash(i, 13) * 0.5),
+      height,
+      FAR_HILL_WIDTH * (0.8 + hash(i, 17) * 0.5)
+    );
+    hills.push(hill);
+  }
+  return hills;
 }
 
 export function start(window, options = {}) {
@@ -156,8 +205,23 @@ export function start(window, options = {}) {
   sun.name = "sun";
   scene.add(sun);
 
-  // The walk: the walker stands on the spawn hill above the lake,
-  // facing north into the valley, and the grass field covers the land.
+  // The moon — the cool heavenly body of the night palette — rides the
+  // token moonElevation and is hidden by day.
+  const moon = new THREE.Mesh(
+    new THREE.SphereGeometry(MOON_SPHERE_RADIUS, 16, 16),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(initialPalette.sun), fog: false })
+  );
+  moon.name = "moon";
+  moon.visible = false;
+  scene.add(moon);
+
+  // The hazy far hills at the edge of the valley — a silhouette layer in
+  // the fog colour, re-tinted with the palette on every time change.
+  const farHills = createFarHills(initialPalette);
+  for (const hill of farHills) scene.add(hill);
+
+  // The walk: the walker stands on the near ridge above the lake,
+  // looking into the valley, and the grass field covers the land.
   const walker = createWalker({
     x: 0,
     z: SPAWN_Z,
@@ -204,6 +268,8 @@ export function start(window, options = {}) {
     lake,
     stars,
     sun,
+    moon,
+    farHills,
     walker,
     grass,
     applyTime,
@@ -224,18 +290,33 @@ export function start(window, options = {}) {
     fill.groundColor.set(palette.terrain);
 
     const elevation = palette.sunElevation;
-    const elevationRad = (elevation * Math.PI) / 180;
     const clampedRad = Math.max(elevation, 0) * (Math.PI / 180);
     // The sun sits in the direction of the view (the camera looks
-    // north, into the valley), so the low dusk sun is in the frame.
+    // into the valley), so the low dusk sun is in the frame.
     light.position.set(0, Math.sin(clampedRad), Math.cos(clampedRad)).multiplyScalar(tokens.worldSize);
     light.target.position.set(0, 0, 0);
     sun.visible = elevation >= 0;
-    sun.position.set(0, Math.sin(elevationRad), Math.cos(elevationRad)).multiplyScalar(tokens.worldSize);
     sun.material.color.set(palette.sun);
+    if (elevation >= 0) {
+      const elevationRad = elevation * (Math.PI / 180);
+      sun.position.set(0, Math.sin(elevationRad), Math.cos(elevationRad)).multiplyScalar(tokens.worldSize);
+    }
+    // At night the sun falls below the horizon and the moon rises into
+    // its place — the same silhouette direction, the token moon elevation,
+    // and the night palette's cool moon colour.
+    moon.visible = elevation < 0;
+    moon.material.color.set(palette.sun);
+    if (elevation < 0) {
+      const moonRad = tokens.moonElevation * (Math.PI / 180);
+      moon.position.set(0, Math.sin(moonRad), Math.cos(moonRad)).multiplyScalar(tokens.worldSize);
+    }
 
     stars.visible = palette.stars;
     stars.material.color.set(palette.light);
+
+    // The far hills sit at the edge of the world — they re-tint with the
+    // fog colour of the hour so they read as haze at dawn, noon, dusk and night.
+    for (const hill of farHills) hill.material.color.set(palette.fog);
 
     recolorTerrain(terrain, palette);
     lake.material.uniforms.color.value.set(palette.water);

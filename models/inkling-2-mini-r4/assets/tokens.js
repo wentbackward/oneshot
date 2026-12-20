@@ -89,8 +89,10 @@ export const tokens = Object.freeze({
   // Distance fog: the near and far distances in metres (near < far).
   fogDistances: Object.freeze({ near: 60, far: 260 }),
   // The sun elevation in degrees per palette; night is the moon below
-  // the horizon.
+  // the horizon. The sun falls below the horizon at night; the moon
+  // rides the sky at this elevation instead.
   sunPath: Object.freeze({ dawn: 10, noon: 65, dusk: 6, night: -25 }),
+  moonElevation: 26,
 
   // Type families and the one type scale, from title 40 px to small 14 px.
   fonts: Object.freeze({
@@ -103,8 +105,6 @@ export const tokens = Object.freeze({
   cornerRadius: 12,
   // The hairline: the one panel border width.
   hairline: 1,
-  // The exit link: the offset from the page corner.
-  exitOffset: 12,
 
   // Sound levels, each in 0..1. No sound starts before the first user action.
   soundLevels: Object.freeze({ master: 0.75, wind: 0.55, birds: 0.3 }),
@@ -146,6 +146,10 @@ export const tokens = Object.freeze({
   // The quiet-panel shadow — the one place the overlay panel floats
   // over the canvas.
   shadow: "0 12px 48px rgba(12, 10, 8, 0.5)",
+
+  // The scrim behind the pause menu and dialogs — a quiet darkening of
+  // the scene while they are up.
+  scrim: "rgba(13, 10, 8, 0.55)",
 });
 
 export default tokens;
