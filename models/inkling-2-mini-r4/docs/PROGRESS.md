@@ -23,7 +23,7 @@
 - [x] Calm and still, like a landscape painting. Nothing in the scene asks for attention. — #267
 - [x] One palette for each time of day (dawn, noon, dusk, night). The sky, fog, water, terrain and grass take their colours from that palette, and the scene moves smoothly between palettes as the time changes. — #256
 - [x] The colours, wind speed, wave size, fog distances and sun path are named design values in one place. — #256
-- [x] Motion: slow and soft (grass sway, ripples, the walk). With reduced motion on, the grass and the water are still and the time of day changes without animation. — #267
+- [ ] Motion: slow and soft (grass sway, ripples, the walk). With reduced motion on, the grass and the water are still and the time of day changes without animation. — #267
 - [x] Sound: soft and low; no sound starts before the user's first action. — #264
 
 ## Finished product (`STANDARDS.md` §4)

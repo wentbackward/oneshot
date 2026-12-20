@@ -2,11 +2,12 @@
 // capture-dusk.mjs — the dusk still for Stillwater (ticket #267).
 //
 // Serves the repo over a local HTTP server, opens the shipped
-// stillwater.html in a real headless browser (the agent-browser CLI,
-// the same approach as scripts/measure-frames.mjs), seeds the
-// persisted reduced-motion preference through an init script injected
-// before the page's first frame, drives the time to dusk through the
-// exposure (window.__stillwater.setTime(2/3)), waits 1000 ms and
+// stillwater.html in a real headless browser (the agent-browser CLI —
+// a local HTTP server plus a headless-browser capture, no dependency
+// on any other script), seeds the persisted reduced-motion preference
+// through an init script injected before the page's first frame,
+// drives the time to dusk through the exposure
+// (window.__stillwater.setTime(2/3)), waits 1000 ms and
 // captures the current frame — the start screen's valley view behind
 // the title, at the walker's-eye first-person framing (eye height
 // across the valley toward the lake), with no walk started and no
@@ -21,6 +22,7 @@
 // Exit: 0 ok; 2 the page or the browser could not be driven.
 import { createServer } from "node:http";
 import net from "node:net";
+import os from "node:os";
 import { execFile, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
@@ -141,7 +143,9 @@ async function main() {
   }
   const base = `http://127.0.0.1:${server.address().port}/${SANDBOX_RELPATH}`;
 
-  const initPath = path.join(SANDBOX, `.capture-dusk-init-${process.pid}.js`);
+  // The init script lives in the system temp dir — never in the sandbox
+  // root, so an interrupted capture leaves no untracked file behind.
+  const initPath = path.join(os.tmpdir(), `.capture-dusk-init-${process.pid}.js`);
   cleanupState.initPath = initPath;
   writeFileSync(initPath, INIT_SRC);
 
