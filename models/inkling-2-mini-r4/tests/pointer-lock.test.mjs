@@ -19,8 +19,8 @@ import { bootPage, keydown } from "./boot.mjs";
 
 let passed = 0;
 let failed = 0;
-function check(name, fn) {
-  try { fn(); passed += 1; console.log(`ok   - ${name}`); }
+async function check(name, fn) {
+  try { await fn(); passed += 1; console.log(`ok   - ${name}`); }
   catch (err) {
     failed += 1;
     process.stderr.write(`FAIL - ${name}\n       ${err.message}\n`);
@@ -71,37 +71,37 @@ function dispatchPointerLockChange() {
   }
 }
 
-check("the page boots and hands the app back", () => {
+await check("the page boots and hands the app back", () => {
   assert(app && typeof app === "object", "the page did not return an app");
   assert(app.camera && app.walker && app.scene && app.renderer, "the app is missing scene/renderer/camera/walker");
 });
 
-check("zero console errors are recorded at boot", () => {
+await check("zero console errors are recorded at boot", () => {
   assert(consoleErrors.length === 0, `console.error called: ${consoleErrors.slice(0, 3).join(" | ")}`);
   assert(consoleErrorsAtBoot.length === 0, `console.error called during boot: ${consoleErrorsAtBoot.slice(0, 3).join(" | ")}`);
 });
 
-check("clicking the canvas before Walk does not capture the mouse", () => {
+await check("clicking the canvas before Walk does not capture the mouse", () => {
   const before = pointerLock.requests;
   canvas.click();
   assert(pointerLock.requests === before,
     `requestPointerLock fired ${pointerLock.requests - before} times before the walk started`);
 });
 
-check("clicking #walk leaves the walk live", () => {
+await check("clicking #walk leaves the walk live", () => {
   walk.click();
   assert(startScreen.style.display === "none", `the start screen is not hidden (display ${startScreen.style.display})`);
   assert(hint && hint.style.display === "block", `the hint is not visible after Walk (${hint && hint.style.display})`);
 });
 
-check("clicking the canvas while the walk runs captures the mouse", () => {
+await check("clicking the canvas while the walk runs captures the mouse", () => {
   const before = pointerLock.requests;
   canvas.click();
   assert(pointerLock.requests === before + 1,
     `requestPointerLock fired ${pointerLock.requests - before} times, expected 1`);
 });
 
-check("re-clicking the canvas while the lock is held does not re-capture the mouse", () => {
+await check("re-clicking the canvas while the lock is held does not re-capture the mouse", () => {
   // The stub browser holds the lock once it is granted — the product
   // must not ask for a second capture.
   document.pointerLockElement = canvas;
@@ -111,7 +111,7 @@ check("re-clicking the canvas while the lock is held does not re-capture the mou
     `requestPointerLock fired ${pointerLock.requests - before} times while the lock is held`);
 });
 
-check("mouse deltas accumulate yaw past ±180° while the pitch stays within ±80°", () => {
+await check("mouse deltas accumulate yaw past ±180° while the pitch stays within ±80°", () => {
   dispatchMouseMove(6000, 4000);
   const look = stillwater.look();
   assert(look && typeof look.yaw === "number" && typeof look.pitch === "number",
@@ -124,7 +124,7 @@ check("mouse deltas accumulate yaw past ±180° while the pitch stays within ±8
     `pitch ${look.pitch} (${(look.pitch / DEG).toFixed(1)}°) never reached the clamp — the mouse delta was not honoured`);
 });
 
-check("the look exposure reads the camera's rotation", () => {
+await check("the look exposure reads the camera's rotation", () => {
   const look = stillwater.look();
   assert(Math.abs(look.yaw - app.camera.rotation.y) < 1e-9,
     `look().yaw ${look.yaw} disagrees with the camera ${app.camera.rotation.y}`);
@@ -132,7 +132,7 @@ check("the look exposure reads the camera's rotation", () => {
     `look().pitch ${look.pitch} disagrees with the camera ${app.camera.rotation.x}`);
 });
 
-check("Esc while the lock is held releases it (exitPointerLock) and opens the pause menu", () => {
+await check("Esc while the lock is held releases it (exitPointerLock) and opens the pause menu", () => {
   document.pointerLockElement = canvas; // the stub browser granted the lock
   const before = pointerLock.exits;
   keydown(win, "Escape");
@@ -143,7 +143,7 @@ check("Esc while the lock is held releases it (exitPointerLock) and opens the pa
   assert(stillwater.walkPaused === true, "the walk is not paused after Esc");
 });
 
-check("Esc while nothing is held does not release anything and closes the menu", () => {
+await check("Esc while nothing is held does not release anything and closes the menu", () => {
   // Esc opened the menu above; a second press closes it (the shell's
   // existing behaviour) and the walk resumes.
   document.pointerLockElement = null; // the stub browser already released
@@ -155,7 +155,7 @@ check("Esc while nothing is held does not release anything and closes the menu",
   assert(stillwater.walkPaused === false, "the walk is not resumed after the menu closed");
 });
 
-check("a pointerlockchange event that loses the lock opens the pause menu", () => {
+await check("a pointerlockchange event that loses the lock opens the pause menu", () => {
   // Simulate the browser dropping the lock mid-walk (e.g. a browser-
   // initiated release) — no keydown, no exitPointerLock.
   document.pointerLockElement = null;
@@ -165,7 +165,7 @@ check("a pointerlockchange event that loses the lock opens the pause menu", () =
   assert(pauseMenu.style.display === "flex", `the pause menu is not visible (display ${pauseMenu.style.display})`);
 });
 
-check("a pointerlockchange event that acquires the lock keeps the menu closed", () => {
+await check("a pointerlockchange event that acquires the lock keeps the menu closed", () => {
   keydown(win, "Escape"); // close the menu — the run resumes
   assert(stillwater.menuOpen === false, "the menu did not close");
   document.pointerLockElement = canvas;
@@ -179,7 +179,7 @@ check("a pointerlockchange event that acquires the lock keeps the menu closed", 
   assert(stillwater.menuOpen === false, "the menu did not close");
 });
 
-check("a window blur pauses the walk and opens the pause menu", () => {
+await check("a window blur pauses the walk and opens the pause menu", () => {
   assert(stillwater.menuOpen === false, "the menu is open — blur must start from the walk");
   const before = app.camera.position.z;
   dispatchBlur();
@@ -192,13 +192,68 @@ check("a window blur pauses the walk and opens the pause menu", () => {
     "the camera moved while the walk is paused on blur — the walk did not pause");
 });
 
-check("Esc after the blur closes the menu and resumes the walk", () => {
+await check("Esc after the blur closes the menu and resumes the walk", () => {
   keydown(win, "Escape");
   assert(stillwater.menuOpen === false, "the menu did not close after blur");
   assert(stillwater.walkPaused === false, "the walk did not resume after the menu closed");
 });
 
-check("the Help dialog names photo mode — P toggles, C saves", () => {
+await check("photo mode exited via P restores the walk after a blur pauses it", () => {
+  assert(stillwater.walkPaused === false, "the walk is not live before photo mode");
+  keydown(win, "p");
+  assert(stillwater.photoMode === true, "photo mode did not turn on");
+  // Ordinary photo-mode entry leaves the walk running — the scene's own
+  // WASD listener still fires; only a lock loss or blur in photo mode pauses it.
+  assert(stillwater.walkPaused === false,
+    "ordinary photo-mode entry paused the walk — the scene's own WASD listener must keep the walk live");
+  dispatchBlur();
+  assert(stillwater.walkPaused === true, "the walk did not pause on blur while photo mode was live");
+  keydown(win, "p");
+  assert(stillwater.photoMode === false, "photo mode did not turn off");
+  assert(stillwater.walkPaused === false,
+    `the walk stayed frozen after P exited photo mode (walkPaused ${stillwater.walkPaused}) — the P-restore path must return the walk to its default state`);
+});
+
+await check("a denied requestPointerLock does not surface as an unhandled rejection", async () => {
+  const unhandled = [];
+  const handler = (reason) => unhandled.push(reason);
+  process.on("unhandledRejection", handler);
+  const original = canvas.requestPointerLock;
+  try {
+    canvas.requestPointerLock = () => Promise.reject(new Error("denied by the browser"));
+    canvas.click(); // denied — the same call the shell makes on a canvas click
+    await new Promise((r) => setTimeout(r, 20));
+    assert(unhandled.length === 0,
+      `${unhandled.length} unhandled rejection(s) surfaced: ${unhandled.map(String).join(" | ")}`);
+  } finally {
+    canvas.requestPointerLock = original;
+    process.removeListener("unhandledRejection", handler);
+  }
+});
+
+await check("a denied exitPointerLock does not surface as an unhandled rejection", async () => {
+  const unhandled = [];
+  const handler = (reason) => unhandled.push(reason);
+  process.on("unhandledRejection", handler);
+  const original = document.exitPointerLock;
+  try {
+    document.pointerLockElement = canvas; // the lock is held
+    document.exitPointerLock = () => Promise.reject(new Error("denied by the browser"));
+    keydown(win, "Escape"); // releases the lock (denied) and opens the menu
+    await new Promise((r) => setTimeout(r, 20));
+    assert(unhandled.length === 0,
+      `${unhandled.length} unhandled rejection(s) surfaced: ${unhandled.map(String).join(" | ")}`);
+  } finally {
+    document.exitPointerLock = original;
+    document.pointerLockElement = null; // the stub would null the lock on a real release
+    process.removeListener("unhandledRejection", handler);
+  }
+  keydown(win, "Escape"); // close the menu the first press opened — restore the run
+  assert(stillwater.menuOpen === false, "the pause menu did not close after the denied release");
+  assert(stillwater.walkPaused === false, "the walk did not resume after the denied release");
+});
+
+await check("the Help dialog names photo mode — P toggles, C saves", () => {
   const m = /<ul id="help-list">([\s\S]*?)<\/ul>/.exec(html);
   const text = (m ? m[1] : "").toLowerCase();
   assert(/photo/.test(text), `Help does not mention photo mode (has ${JSON.stringify(text)})`);
@@ -208,7 +263,17 @@ check("the Help dialog names photo mode — P toggles, C saves", () => {
   assert(/save/.test(text), `Help does not say C saves (has ${JSON.stringify(text)})`);
 });
 
-check("zero console errors are recorded across the whole run", () => {
+await check("the Help dialog names the time slider and its keys — arrows, Home and End", () => {
+  const m = /<ul id="help-list">([\s\S]*?)<\/ul>/.exec(html);
+  const list = (m ? m[1] : "").toLowerCase();
+  assert(/slider/.test(list), `Help does not mention the time slider (has ${JSON.stringify(list)})`);
+  assert(/key/.test(list), `Help does not name the slider's keys (has ${JSON.stringify(list)})`);
+  assert(/arrow/.test(list), `Help does not name the arrow keys (has ${JSON.stringify(list)})`);
+  assert(/home/.test(list), `Help does not name Home (has ${JSON.stringify(list)})`);
+  assert(/end/.test(list), `Help does not name End (has ${JSON.stringify(list)})`);
+});
+
+await check("zero console errors are recorded across the whole run", () => {
   assert(consoleErrors.length === 0, `console.error called: ${consoleErrors.slice(0, 3).join(" | ")}`);
   assert(consoleErrorsAtBoot.length === 0, `console.error called during boot: ${consoleErrorsAtBoot.slice(0, 3).join(" | ")}`);
 });
