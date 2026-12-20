@@ -3,16 +3,17 @@
 // Unit tests — assets/grass.js (ticket #258)
 //
 // The grass field: one instanced batch at the token grassCount, one
-// geometry and one material, the sway phase animated from the time and
-// the sway amplitude from the token windSpeed. Every blade stands on
-// the land, out of the lake basin.
+// geometry and one material, the sway phase a module-level accumulator
+// the motion system advances by the token wind speed, the sway
+// amplitude from the token windSpeed. Every blade stands on the land,
+// out of the lake basin.
 //
 // Hermetic: node + file reads only, no network.
 // Run: node tests/grass.test.mjs
 // ================================================================
 import { tokens } from "../assets/tokens.js";
 import { heightAt } from "../assets/terrain.js";
-import { createGrass } from "../assets/grass.js";
+import { createGrass, getSwayPhase, advanceSway } from "../assets/grass.js";
 
 let passed = 0;
 let failed = 0;
@@ -37,14 +38,29 @@ check("the grass has one geometry and one material", () => {
   assert(!Array.isArray(g.mesh.material), "the mesh holds more than one material");
 });
 
-check("the sway phase animates from the time", () => {
+check("a single advance moves the sway phase by exactly the token wind speed per tick", () => {
+  const before = getSwayPhase();
+  advanceSway(16);
+  const after = getSwayPhase();
+  assert(after - before === tokens.windSpeed * (16 / 1000),
+    `sway advanced by ${after - before} (expected ${tokens.windSpeed * (16 / 1000)})`);
+});
+
+check("the sway phase is additive over advances, never re-derived from wall time", () => {
+  const before = getSwayPhase();
+  advanceSway(16);
+  advanceSway(16);
+  advanceSway(16);
+  const after = getSwayPhase();
+  assert(after - before === 3 * tokens.windSpeed * (16 / 1000),
+    `sway advanced by ${after - before} (expected ${3 * tokens.windSpeed * (16 / 1000)}) — the phase is not additive over advances`);
+});
+
+check("the sway uniform mirrors the accumulator", () => {
   const g = createGrass();
-  g.sway(0);
-  assert(g.material.uniforms.uTime.value === 0, "the sway phase does not start at zero");
-  g.sway(5.5);
-  assert(g.material.uniforms.uTime.value === 5.5, "the sway phase did not advance with the time");
-  g.sway(1.25);
-  assert(g.material.uniforms.uTime.value === 1.25, "the sway phase did not animate");
+  g.sway();
+  assert(g.material.uniforms.uTime.value === getSwayPhase(),
+    `uTime is ${g.material.uniforms.uTime.value} (expected the accumulator ${getSwayPhase()})`);
 });
 
 check("the sway amplitude comes from the token windSpeed", () => {
