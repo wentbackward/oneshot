@@ -28,13 +28,8 @@
 // Hermetic: node + file reads only, no network.
 // Run: node tests/playable.test.mjs
 // ================================================================
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
 import { bootPage, keydown, elementKeydown } from "./boot.mjs";
 import { paletteForTime } from "../assets/sky.js";
-
-const sandbox = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 let passed = 0;
 let failed = 0;
@@ -204,7 +199,6 @@ check("pressing P hides the HUD and flips the photo mode exposure", () => {
 // photo ticket's seam: C must call toDataURL("image/png") and
 // download through a temporary link with a download attribute.
 const toDataURLCalls = [];
-const canvasToDataURL = canvas.toDataURL;
 canvas.toDataURL = (type) => {
   toDataURLCalls.push(type);
   return "data:image/png;base64,AAAA";
