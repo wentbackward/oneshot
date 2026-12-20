@@ -103,7 +103,7 @@ export function makeStorage(seed) {
 
 // Boot the shipped page once. Returns the stub windows, the app, the
 // skeleton elements and the counters. Cleanup happens with the caller.
-export async function bootPage({ motionAnswer = false, storage = null } = {}) {
+export async function bootPage({ motionAnswer = false, storage = null, windowProps = {} } = {}) {
   const html = readFileSync(htmlPath, "utf8");
   const inlineMatch = html.match(SCRIPT_RE);
   if (!inlineMatch) throw new Error("stillwater.html holds no inline <script>");
@@ -153,6 +153,7 @@ export async function bootPage({ motionAnswer = false, storage = null } = {}) {
     cancelAnimationFrame: () => {},
     localStorage,
     location: { href: "https://example.invalid/stillwater.html" },
+    ...windowProps,
   };
 
   const prevWindow = globalThis.window;

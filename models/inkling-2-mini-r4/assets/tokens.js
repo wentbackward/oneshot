@@ -107,7 +107,28 @@ export const tokens = Object.freeze({
   hairline: 1,
 
   // Sound levels, each in 0..1. No sound starts before the first user action.
-  soundLevels: Object.freeze({ master: 0.75, wind: 0.55, birds: 0.3 }),
+  // dawnBirdCutoff is the time of day (0 = dawn) below which the birds sound;
+  // at the cutoff the bird group is 0, so no birds sound by noon. The
+  // master level token is kept for reference and is deliberately unused —
+  // the shell volume setting is the single sound control.
+  soundLevels: Object.freeze({ master: 0.75, wind: 0.55, birds: 0.3, dawnBirdCutoff: 1 / 6 }),
+
+  // Sound construction — the wind bed and the dawn birds, made in code
+  // (no audio files). windBufferSeconds sets the looped noise buffer
+  // length; windFilterHz and windFilterQ set the low-pass on the bed;
+  // birdPitchHz and birdHarmonics set the partial oscillators;
+  // envelopePeak is the chirp envelope's peak (before the bird group
+  // level); chirpRateHz and chirpDepth set the chirp LFO.
+  sound: Object.freeze({
+    windBufferSeconds: 2,
+    windFilterHz: 420,
+    windFilterQ: 0.6,
+    birdPitchHz: 2500,
+    birdHarmonics: Object.freeze([1, 1.42, 2.11]),
+    envelopePeak: 0.55,
+    chirpRateHz: 2.2,
+    chirpDepth: 0.45,
+  }),
 
   // The shell's stored settings — the defaults. Mouse sensitivity is the
   // camera feel (radians per pixel); the field of view is the camera feel
