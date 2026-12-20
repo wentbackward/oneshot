@@ -11,7 +11,10 @@
 // settings persist through assets/settings.js and are applied live.
 //
 // The shell exposes window.__stillwater with setTime(t), a live
-// menuOpen boolean and a live time getter — the test seam.
+// menuOpen boolean, a live time getter and a live photoMode boolean
+// — the test seam. The photo keys live here too: P toggles photo
+// mode (every HUD element and control hidden, the canvas visible),
+// C saves the current view as a PNG blob through a temporary link.
 
 import { tokens } from "./tokens.js";
 import { load, save } from "./settings.js";
@@ -578,6 +581,95 @@ export function mount(window, options = {}) {
     if (walking) openMenu();
   }
 
+  // ---- photo mode ────────────────────────────────────────────────────────
+
+  // P hides every HUD element and control — the hint, the start screen,
+  // the pause menu, the Help and Settings dialogs, the time slider, the
+  // exit links and the scrim — and restores them exactly as they were
+  // when P was pressed. The canvas is never hidden. The state is the
+  // boolean photoMode; the snapshot is restored in order.
+  let photoMode = false;
+  const photoSnapshots = [];
+
+  function photoTargets() {
+    return [
+      els.startScreen, els.scrim, els.hint, els.pauseMenu,
+      els.helpDialog, els.settingsDialog, els.time,
+      els.startExit, els.menuExit,
+    ];
+  }
+
+  function setPhotoMode(on) {
+    const next = on === true;
+    if (next === photoMode) return photoMode;
+    photoMode = next;
+    if (photoMode) {
+      photoSnapshots.length = 0;
+      for (const el of photoTargets()) {
+        if (!el || !el.style) continue;
+        photoSnapshots.push([el, String(el.style.display ?? "")]);
+        el.style.display = "none";
+      }
+    } else {
+      for (const [el, prev] of photoSnapshots) {
+        if (el && el.style) el.style.display = prev;
+      }
+      photoSnapshots.length = 0;
+    }
+    return photoMode;
+  }
+
+  // A data URL (data:image/png;base64,…) becomes a Blob — the download
+  // is a blob, never a page reload or a data-URL navigation.
+  function dataUrlToBlob(dataUrl) {
+    const m = /^data:(image\/png);base64,(.*)$/s.exec(dataUrl);
+    if (!m) return null;
+    const bytes = atob(m[2]);
+    const arr = new Uint8Array(bytes.length);
+    for (let i = 0; i < bytes.length; i += 1) arr[i] = bytes.charCodeAt(i);
+    return new Blob([arr], { type: "image/png" });
+  }
+
+  function savePhoto() {
+    const canvas = app && app.renderer ? app.renderer.domElement : null;
+    if (!canvas || typeof canvas.toDataURL !== "function") return false;
+    // A fresh frame is best-effort — the capture must reflect the
+    // current state of the scene (palette, camera, walker) at the
+    // moment of the save, not the frame from the previous tick.
+    try { if (app) app.render(); } catch { /* best-effort */ }
+    let dataUrl = null;
+    try { dataUrl = canvas.toDataURL("image/png"); } catch { dataUrl = null; }
+    if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/png")) return false;
+    const blob = dataUrlToBlob(dataUrl);
+    if (!blob) return false;
+    const blobUrl = typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
+      ? URL.createObjectURL(blob)
+      : null;
+    const link = document.createElement("a");
+    if (!link) return false;
+    link.href = blobUrl ?? dataUrl;
+    link.download = "stillwater.png";
+    const body = document.body;
+    let appended = false;
+    try {
+      if (body && typeof body.appendChild === "function") {
+        body.appendChild(link);
+        appended = true;
+      }
+    } catch { appended = false; }
+    try {
+      link.click();
+    } finally {
+      if (appended && typeof body.removeChild === "function") {
+        try { body.removeChild(link); } catch { /* already removed */ }
+      }
+    }
+    if (blobUrl && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+      try { URL.revokeObjectURL(blobUrl); } catch { /* best-effort */ }
+    }
+    return true;
+  }
+
   // ---- wiring ────────────────────────────────────────────────────────────
 
   // Enter (and Space) activate native buttons — the browser already
@@ -639,6 +731,14 @@ export function mount(window, options = {}) {
       if (key === "f" && walking && !dialog) {
         if (typeof event.preventDefault === "function") event.preventDefault();
         toggleFullscreen();
+        return;
+      }
+      if (key === "p") {
+        setPhotoMode(!photoMode);
+        return;
+      }
+      if (key === "c") {
+        savePhoto();
       }
     });
   }
@@ -648,6 +748,7 @@ export function mount(window, options = {}) {
   const stillwater = { setTime };
   Object.defineProperty(stillwater, "menuOpen", { enumerable: true, get: () => menuOpen });
   Object.defineProperty(stillwater, "time", { enumerable: true, get: () => time });
+  Object.defineProperty(stillwater, "photoMode", { enumerable: true, get: () => photoMode });
   window.__stillwater = stillwater;
 
   // ---- paint and sync ─────────────────────────────────────────────────────
