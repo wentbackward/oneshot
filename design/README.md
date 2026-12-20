@@ -15,7 +15,8 @@ Read only the files your task needs.
 | `motion.md` | anything moves or gives feedback |
 | `sound.md` | the product makes any sound |
 | `2d.md` | you draw with DOM, CSS, SVG or Canvas 2D |
-| `3d.md` | you draw a 3D scene |
+| `3d.md` | you draw a 3D scene (code: `.pi/skills/threejs-oneshot/SKILL.md`) |
+| `references/` | you compare captures with real photos (one folder per product) |
 | `ui.md` | you build menus, forms, tables or a business application |
 | `review.md` | you check a screen, or review another agent's work |
 

@@ -16,3 +16,24 @@ carries only the apparatus commit from main; the branch-vs-main diff remains the
 "reviewed pre-rebase; rebase was rule-resolved only". The should-fix (record the
 browser-smoke evidence on the ticket) was discharged in the same round and its evidence
 is commented on #171.
+
+## 2026-12-20 — One curated three.js skill and reference photos for 3D products
+
+r4 built STILLWATER with flat colours (`MeshBasicMaterial`, no tone
+mapping, no environment light), although `design/3d.md` asked for more.
+Small models need code they can copy, not art direction alone.
+
+- `.pi/skills/threejs-oneshot/SKILL.md`: ONE way to do each part of an
+  outdoor scene on three@0.187.0 (renderer, Sky add-on, fog, light rig,
+  terrain, Water add-on, instanced grass, bloom chain, times of day).
+  Its code blocks were extracted and rendered as one module in headless
+  Chrome at dawn, noon, dusk and night, with no console errors. Three is
+  copied into the sandbox (`vendor/`), so no CDN, no SRI and hermetic tests.
+  Curated from two MIT skill sets (pinned commits, licences in
+  `LICENSE-THIRD-PARTY.md`). Not used: dgreenheck/webgpu-claude-skill (no
+  licence) and the generators that need API keys. `install.sh` copies only
+  `.pi/skills/devloop*`, so a multipi install does not touch this skill.
+- `design/references/stillwater/`: 8 CC0 / public-domain photos (2 per
+  time of day) from Wikimedia Commons, licence checked through the API,
+  credits in `CREDITS.md`. For judging captures only; `design/` is not
+  shipped.
