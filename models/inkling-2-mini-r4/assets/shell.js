@@ -449,22 +449,26 @@ export function mount(window, options = {}) {
 
   function wireSettingsControls() {
     if (els.sensitivity) els.sensitivity.addEventListener("change", () => {
+      if (photoMode) return;  // the HUD is hidden — no control acts
       const v = parseFloat(els.sensitivity.value);
       if (!Number.isFinite(v)) return;
       settings.mouseSensitivity = v;
       persistAndApply();
     });
     if (els.invertY) els.invertY.addEventListener("change", () => {
+      if (photoMode) return;
       settings.invertY = els.invertY.checked === true;
       persistAndApply();
     });
     if (els.fov) els.fov.addEventListener("change", () => {
+      if (photoMode) return;
       const v = parseFloat(els.fov.value);
       if (!Number.isFinite(v)) return;
       settings.fieldOfView = v;
       persistAndApply();
     });
     if (els.volume) els.volume.addEventListener("change", () => {
+      if (photoMode) return;
       const v = parseFloat(els.volume.value);
       if (!Number.isFinite(v)) return;
       settings.volume = v;
@@ -472,12 +476,14 @@ export function mount(window, options = {}) {
       sound.setVolume(v);
     });
     if (els.reducedMotion) els.reducedMotion.addEventListener("change", () => {
+      if (photoMode) return;
       settings.reducedMotion = els.reducedMotion.checked === true;
       persistAndApply();
     });
     for (const [el, name] of [[els.qualityLow, "low"], [els.qualityMedium, "medium"], [els.qualityHigh, "high"]]) {
       if (!el) continue;
       el.addEventListener("change", () => {
+        if (photoMode) return;
         if (!el.checked) return;
         settings.renderQuality = name;
         save(storage, settings);
@@ -604,6 +610,11 @@ export function mount(window, options = {}) {
     if (next === photoMode) return photoMode;
     photoMode = next;
     if (photoMode) {
+      // Clear any pending hint timer — the hint is hidden anyway, and a
+      // stale timer must not fire mid-photo-mode. The restore re-arms
+      // it if the hint is visible again.
+      if (hintTimer !== null && typeof window.clearTimeout === "function") window.clearTimeout(hintTimer);
+      hintTimer = null;
       photoSnapshots.length = 0;
       for (const el of photoTargets()) {
         if (!el || !el.style) continue;
@@ -615,6 +626,11 @@ export function mount(window, options = {}) {
         if (el && el.style) el.style.display = prev;
       }
       photoSnapshots.length = 0;
+      // The hint may have been visible before P — re-arm its timer so
+      // it fades back to exactly the state it had before the toggle.
+      if (els.hint && els.hint.style.display === "block" && hintTimer === null) {
+        showHint();
+      }
     }
     return photoMode;
   }
@@ -630,24 +646,45 @@ export function mount(window, options = {}) {
     return new Blob([arr], { type: "image/png" });
   }
 
+  function logPhotoFailure(message) {
+    if (typeof console !== "undefined" && typeof console.error === "function") {
+      console.error(`stillwater: ${message}`);
+    }
+  }
+
   function savePhoto() {
     const canvas = app && app.renderer ? app.renderer.domElement : null;
-    if (!canvas || typeof canvas.toDataURL !== "function") return false;
+    if (!canvas || typeof canvas.toDataURL !== "function") {
+      logPhotoFailure("photo mode — no canvas to capture");
+      return false;
+    }
     // A fresh frame is best-effort — the capture must reflect the
     // current state of the scene (palette, camera, walker) at the
     // moment of the save, not the frame from the previous tick.
     try { if (app) app.render(); } catch { /* best-effort */ }
     let dataUrl = null;
     try { dataUrl = canvas.toDataURL("image/png"); } catch { dataUrl = null; }
-    if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/png")) return false;
+    if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/png")) {
+      logPhotoFailure("photo mode — the canvas could not be captured as a PNG");
+      return false;
+    }
     const blob = dataUrlToBlob(dataUrl);
-    if (!blob) return false;
+    if (!blob) {
+      logPhotoFailure("photo mode — the PNG could not be decoded from the canvas");
+      return false;
+    }
     // The download is a blob — without a blob URL there is no download,
     // and a data-URL href would not be a blob at all.
-    if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return false;
+    if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+      logPhotoFailure("photo mode — the blob URL is unavailable");
+      return false;
+    }
     const blobUrl = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    if (!link) return false;
+    if (!link) {
+      logPhotoFailure("photo mode — the download link could not be created");
+      return false;
+    }
     link.href = blobUrl;
     link.download = "stillwater.png";
     const body = document.body;
@@ -660,6 +697,12 @@ export function mount(window, options = {}) {
     } catch { appended = false; }
     try {
       link.click();
+    } catch (err) {
+      // A download that never starts never needs the URL revoked later —
+      // revoke it now and say so, instead of swallowing the failure.
+      logPhotoFailure("photo mode — the download could not be started");
+      try { URL.revokeObjectURL(blobUrl); } catch { /* best-effort */ }
+      return false;
     } finally {
       if (appended && typeof body.removeChild === "function") {
         try { body.removeChild(link); } catch { /* already removed */ }
@@ -667,7 +710,7 @@ export function mount(window, options = {}) {
     }
     // Revoke the blob URL after the browser has had a chance to start
     // the download — revocation inside the same tick can cancel it.
-    if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
+    if (typeof window.setTimeout === "function") {
       window.setTimeout(() => {
         try { URL.revokeObjectURL(blobUrl); } catch { /* best-effort */ }
       }, tokens.durations.normal);
@@ -684,13 +727,14 @@ export function mount(window, options = {}) {
   function wireActivation(el, action) {
     if (!el) return;
     el.addEventListener("keydown", (e) => {
+      if (photoMode) return;   // the HUD is hidden — no control acts
       const key = String(e.key ?? "");
       if (key === "Enter" || key === " ") {
         if (typeof e.preventDefault === "function") e.preventDefault();
         action();
       }
     });
-    el.addEventListener("click", () => action());
+    el.addEventListener("click", () => { if (photoMode) return; action(); });
   }
 
   wireActivation(els.walk, enterWalk);
@@ -710,6 +754,7 @@ export function mount(window, options = {}) {
 
   if (els.time) {
     els.time.addEventListener("keydown", (e) => {
+      if (photoMode) return;
       const key = String(e.key ?? "");
       let handled = false;
       if (key === "ArrowLeft" || key === "ArrowDown") { setTime(time - tokens.timeStep); handled = true; }
@@ -719,6 +764,7 @@ export function mount(window, options = {}) {
       if (handled && typeof e.preventDefault === "function") e.preventDefault();
     });
     els.time.addEventListener("input", () => {
+      if (photoMode) return;
       const v = parseFloat(els.time.value);
       if (Number.isFinite(v)) setTime(v);
     });
@@ -728,6 +774,14 @@ export function mount(window, options = {}) {
     window.addEventListener("keydown", (event) => {
       sound.ensureStarted();
       const key = String(event.key ?? "").toLowerCase();
+      // Photo mode is a shutter — only the two photo keys act while it is
+      // on, so a state-mutating key can never re-show a HUD element
+      // mid-capture.
+      if (photoMode) {
+        if (key === "p") { setPhotoMode(false); return; }
+        if (key === "c") { savePhoto(); return; }
+        return;
+      }
       if (key === "escape") {
         if (typeof event.preventDefault === "function") event.preventDefault();
         onEscape();
@@ -739,7 +793,7 @@ export function mount(window, options = {}) {
         return;
       }
       if (key === "p") {
-        setPhotoMode(!photoMode);
+        setPhotoMode(true);
         return;
       }
       if (key === "c") {
