@@ -11,7 +11,7 @@
 - [x] Many grass blades, drawn as one instanced batch, sway in the wind — #258
 - [x] Distance fog blends the far hills into the sky colour at every time of day — #257
 - [x] A wind sound made in code, and quiet birds at dawn; both follow the volume setting — #264
-- [ ] One key hides every control and the HUD, and a second key saves the current view as a PNG — #265
+- [x] One key hides every control and the HUD, and a second key saves the current view as a PNG — #265
 - [ ] Clicking the world captures the mouse; looking around never stops at the screen edge; Esc releases it and opens the pause menu — #266
 - [x] Start screen, pause menu (Resume, Time of day, Help, Settings, Exit), Help and Settings all work with the keyboard alone — #259
 - [x] Mouse sensitivity, invert-Y, field of view, render quality, volume and reduced motion persist across a reload — #259
