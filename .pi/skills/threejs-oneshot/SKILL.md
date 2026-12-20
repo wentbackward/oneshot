@@ -540,3 +540,10 @@ After each step in rule 3:
 The bloom-chain order, the `onBeforeCompile` wind recipe and the list
 of mistakes draw on two MIT-licensed skill sets. The full licence texts
 are in `LICENSE-THIRD-PARTY.md` next to this file.
+
+## Expected look
+
+`expected/dawn.jpg`, `expected/noon.jpg`, `expected/dusk.jpg` and
+`expected/night.jpg` (next to this file) are the code in this skill,
+rendered unchanged at 1280 × 720. If your scene looks worse than these,
+a recipe was changed or left out. Find it before you add anything new.
