@@ -283,6 +283,10 @@ export function start(window, options = {}) {
     setPaused,
     setReducedMotion,
   };
+  // A live read of the pause flag — the shell mirrors it onto
+  // window.__stillwater.walkPaused so the test seam can prove the
+  // walk is paused without reaching for the scene's internals.
+  Object.defineProperty(app, "walkPaused", { enumerable: true, get: () => paused });
 
   function applyTime(t) {
     const palette = paletteForTime(t);

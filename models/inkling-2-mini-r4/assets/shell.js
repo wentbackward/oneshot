@@ -626,6 +626,10 @@ export function mount(window, options = {}) {
         if (el && el.style) el.style.display = prev;
       }
       photoSnapshots.length = 0;
+      // A blur or lock loss while photo mode was live paused the walk —
+      // returning to the walk hands it back to its default state, unless
+      // the menu is open (the menu's own pause owns the walk then).
+      if (app) app.setPaused(menuOpen);
       // The hint may have been visible before P — re-arm its timer so
       // it fades back to exactly the state it had before the toggle.
       if (els.hint && els.hint.style.display === "block" && hintTimer === null) {
@@ -784,6 +788,7 @@ export function mount(window, options = {}) {
       }
       if (key === "escape") {
         if (typeof event.preventDefault === "function") event.preventDefault();
+        releasePointerLock();
         onEscape();
         return;
       }
@@ -802,12 +807,70 @@ export function mount(window, options = {}) {
     });
   }
 
+  // ---- pointer lock and focus ────────────────────────────────────────────
+  //
+  // The canvas click captures the mouse (the Pointer Lock API — §4.3):
+  // only while the walk is live and no menu or dialog is up over the HUD.
+  // Esc releases the lock (the browser does this for free when the lock
+  // is held; the shell calls exitPointerLock() so the release is ours),
+  // and the pause menu opens. The pointerlockchange and blur handlers
+  // cover the browser-initiated releases: a lock lost or a focus lost
+  // mid-walk pauses the walk and opens the menu. Ordinary photo-mode
+  // entry leaves the walk running (the scene's own WASD listener keeps
+  // firing) — only a lock loss or blur while photo mode is live pauses
+  // the walk, and the HUD never pops into the frame.
+
+  function pointerLockActive() {
+    return !!document.pointerLockElement;
+  }
+
+  function releasePointerLock() {
+    if (!pointerLockActive()) return;
+    if (typeof document.exitPointerLock === "function") {
+      // The Pointer Lock API's promise-returning form — a denied release
+      // must not surface as an unhandled rejection.
+      void Promise.resolve(document.exitPointerLock()).catch(() => {});
+    }
+  }
+
+  const canvas = document.getElementById("scene");
+  if (canvas && typeof canvas.addEventListener === "function") {
+    canvas.addEventListener("click", () => {
+      if (!walking || menuOpen || dialog || photoMode) return;
+      if (pointerLockActive()) return;
+      if (typeof canvas.requestPointerLock === "function") {
+        // The Pointer Lock API's promise-returning form — a denied request
+        // must not surface as an unhandled rejection.
+        void Promise.resolve(canvas.requestPointerLock()).catch(() => {});
+      }
+    });
+  }
+
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener("pointerlockchange", () => {
+      if (pointerLockActive()) return;   // the lock was granted — leave the chrome alone
+      if (!walking) return;
+      if (photoMode) { if (app) app.setPaused(true); return; }
+      if (!menuOpen) openMenu();
+    });
+    window.addEventListener("blur", () => {
+      if (!walking) return;
+      if (photoMode) { if (app) app.setPaused(true); return; }
+      if (!menuOpen) openMenu();
+    });
+  }
+
   // ---- the shell's contract ──────────────────────────────────────────────
 
   const stillwater = { setTime };
   Object.defineProperty(stillwater, "menuOpen", { enumerable: true, get: () => menuOpen });
   Object.defineProperty(stillwater, "time", { enumerable: true, get: () => time });
   Object.defineProperty(stillwater, "photoMode", { enumerable: true, get: () => photoMode });
+  Object.defineProperty(stillwater, "walkPaused", { enumerable: true, get: () => (app ? app.walkPaused : menuOpen) });
+  stillwater.look = () => {
+    if (!app || !app.camera) return { yaw: 0, pitch: 0 };
+    return { yaw: app.camera.rotation.y, pitch: app.camera.rotation.x };
+  };
   window.__stillwater = stillwater;
 
   // ---- paint and sync ─────────────────────────────────────────────────────

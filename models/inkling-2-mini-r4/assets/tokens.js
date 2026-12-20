@@ -70,6 +70,9 @@ export const tokens = Object.freeze({
   worldSize: 400,
   // The camera feel: the height of the walker's eye in metres.
   eyeHeight: 1.7,
+  // The camera feel: the largest pitch the camera may reach, in degrees —
+  // a comfortable range, so the view never flips over the top.
+  maxPitchDegrees: 80,
   // The motion speed: the walk and the wind, in metres per second.
   walkSpeed: 2.5,
   windSpeed: 2.0,
