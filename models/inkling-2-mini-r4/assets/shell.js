@@ -30,6 +30,7 @@ function fmtTime(t) {
 function resolveEls(window) {
   const document = window.document;
   return {
+    scrim: document.getElementById("scrim"),
     startScreen: document.getElementById("start-screen"),
     startPanel: document.getElementById("start-panel"),
     title: document.getElementById("title"),
@@ -85,6 +86,17 @@ function paintLink(link) {
 
 let els;                                   // set by mount; the start-screen painter needs only els
 
+function paintScrim() {
+  if (!els.scrim) return;
+  const scrim = els.scrim;
+  scrim.style.position = "fixed";
+  scrim.style.inset = "0";
+  scrim.style.zIndex = "25";
+  scrim.style.background = tokens.scrim;
+  scrim.style.display = "none";
+  scrim.style.pointerEvents = "none";
+}
+
 function paintStartScreenPanel(els) {
   const panel = els.startScreen;
   if (!panel) return;
@@ -105,7 +117,8 @@ function paintStartScreenPanel(els) {
     inner.style.display = "flex";
     inner.style.flexDirection = "column";
     inner.style.alignItems = "flex-start";
-    inner.style.maxWidth = "min(90vw, 30rem)";
+    inner.style.boxSizing = "border-box";
+    inner.style.maxWidth = "min(calc(100vw - 2rem), 30rem)";
     inner.style.maxHeight = "calc(100vh - 2rem)";
     inner.style.overflowY = "auto";
     inner.style.boxShadow = tokens.shadow;
@@ -210,7 +223,8 @@ export function mount(window, options = {}) {
     menu.style.display = "none";
     menu.style.flexDirection = "column";
     menu.style.gap = `${tokens.spacingScale[3]}px`;
-    menu.style.width = "min(92vw, 26rem)";
+    menu.style.boxSizing = "border-box";
+    menu.style.width = "min(calc(100vw - 2rem), 26rem)";
     menu.style.color = DUSK.light;
     menu.style.fontFamily = tokens.fonts.body;
     menu.style.fontSize = `${tokens.typeScale.body}px`;
@@ -276,7 +290,8 @@ export function mount(window, options = {}) {
     panel.style.display = "none";
     panel.style.flexDirection = "column";
     panel.style.gap = `${tokens.spacingScale[3]}px`;
-    panel.style.width = "min(92vw, 30rem)";
+    panel.style.boxSizing = "border-box";
+    panel.style.width = "min(calc(100vw - 2rem), 30rem)";
     panel.style.color = DUSK.light;
     panel.style.fontFamily = tokens.fonts.body;
     panel.style.fontSize = `${tokens.typeScale.body}px`;
@@ -463,38 +478,56 @@ export function mount(window, options = {}) {
 
   // ---- the walk / the menu / the dialogs ────────────────────────────────
 
+  function showHint() {
+    if (!els.hint) return;
+    els.hint.style.display = "block";
+    els.hint.style.opacity = "1";
+    if (typeof window.setTimeout === "function") {
+      if (hintTimer !== null) window.clearTimeout(hintTimer);
+      hintTimer = window.setTimeout(() => {
+        if (els.hint) els.hint.style.display = "none";
+      }, tokens.hintMs);
+    }
+  }
+
+  function hideHint() {
+    if (!els.hint) return;
+    els.hint.style.display = "none";
+    if (hintTimer !== null && typeof window.clearTimeout === "function") window.clearTimeout(hintTimer);
+    hintTimer = null;
+  }
+
   function enterWalk() {
     if (walking) return;
     walking = true;
     if (els.startScreen) els.startScreen.style.display = "none";
-    if (els.hint) {
-      els.hint.style.display = "block";
-      els.hint.style.opacity = "1";
-      if (typeof window.setTimeout === "function") {
-        if (hintTimer !== null) window.clearTimeout(hintTimer);
-        hintTimer = window.setTimeout(() => {
-          if (els.hint) els.hint.style.display = "none";
-        }, tokens.hintMs);
-      }
-    }
+    showHint();
   }
 
   function openMenu() {
     menuOpen = true;
     if (els.pauseMenu) els.pauseMenu.style.display = "flex";
+    if (els.scrim) els.scrim.style.display = "block";
+    hideHint();
     if (app) app.setPaused(true);
   }
 
   function closeMenu() {
     menuOpen = false;
     if (els.pauseMenu) els.pauseMenu.style.display = "none";
+    if (els.scrim) els.scrim.style.display = "none";
     if (app) app.setPaused(false);
     closeDialog();
+    showHint();
   }
 
   function openDialog(kind) {
     closeDialog();
     dialog = kind;
+    // The menu is hidden behind the dialog — the dialog reads as a
+    // clean overlay of the dimmed scene, not a stacked panel.
+    if (els.pauseMenu) els.pauseMenu.style.display = "none";
+    hideHint();
     if (kind === "help" && els.helpDialog) els.helpDialog.style.display = "flex";
     if (kind === "settings" && els.settingsDialog) {
       syncControls();
@@ -507,6 +540,10 @@ export function mount(window, options = {}) {
     if (els.helpDialog) els.helpDialog.style.display = "none";
     if (els.settingsDialog) els.settingsDialog.style.display = "none";
     dialog = null;
+    // Returning from a dialog to the pause menu: the menu comes back
+    // as long as the menu is still open — closing the menu itself hides
+    // it outright.
+    if (menuOpen && els.pauseMenu) els.pauseMenu.style.display = "flex";
   }
 
   function toggleFullscreen() {
@@ -606,6 +643,7 @@ export function mount(window, options = {}) {
 
   // ---- paint and sync ─────────────────────────────────────────────────────
 
+  paintScrim();
   paintStartScreenPanel(els);
   paintHint();
   paintMenu();

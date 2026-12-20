@@ -227,9 +227,10 @@ check("Enter on Help opens the Help dialog", () => {
   assert(helpDialog.style.display === "flex", "the Help dialog did not open");
 });
 
-check("opening the dialog keeps the scrim up and leaves the hint hidden", () => {
+check("opening the dialog hides the pause menu and the hint and keeps the scrim up", () => {
   const scrim = elements.get("scrim");
   assert(scrim.style.display === "block", `the scrim is hidden behind the dialog (display ${scrim.style.display})`);
+  assert(pauseMenu.style.display === "none", `the pause menu stays stacked behind the dialog (display ${pauseMenu.style.display})`);
   assert(hint.style.display === "none", `the world hint shows over the dialog (display ${hint.style.display})`);
 });
 

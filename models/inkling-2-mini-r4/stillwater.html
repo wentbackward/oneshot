@@ -21,6 +21,10 @@
 
 <canvas id="scene" aria-hidden="true"></canvas>
 
+<!-- Scrim — a quiet darkening of the scene behind the pause menu and
+     dialogs. The shell shows it while the menu or a dialog is up. -->
+<div id="scrim" aria-hidden="true" style="display:none"></div>
+
 <!-- Start screen — over the canvas, the valley behind the title -->
 <main id="start-screen">
   <div id="start-panel">
@@ -81,43 +85,15 @@
   <button id="settings-close" type="button">Back</button>
 </div>
 
-<a class="exit" id="exit-link" href="../../index.html">Exit</a>
-
 <script>
   // The shell mounts BEFORE the heavy scene import — the chrome is
   // visible from the first frame and stays wired while the scene loads.
   // The scene is then imported and attached, so window.__stillwater
   // .setTime(t) drives the scene state as soon as the scene exists.
-  // The exit link is painted first — before the scene import and
-  // everything heavier — so it stays on the page whatever happens
-  // later, and its failure never blocks the rest of the boot. The boot
-  // is caught at the end, so a failed import never surfaces as an
-  // unhandled rejection in the browser (the test harness still sees
+  // The boot is caught at the end, so a failed import never surfaces as
+  // an unhandled rejection in the browser (the test harness still sees
   // window.__boot reject).
-  const exitLink = document.getElementById("exit-link");
-  async function paintExitLink() {
-    if (!exitLink) return;
-    try {
-      const { tokens } = await import('./assets/tokens.js');
-      const dusk = tokens.palettes.find((p) => p.name === 'dusk');
-      exitLink.style.position = "fixed";
-      exitLink.style.top = `${tokens.exitOffset}px`;
-      exitLink.style.right = `${tokens.exitOffset}px`;
-      exitLink.style.zIndex = "2";
-      exitLink.style.fontFamily = tokens.fonts.body;
-      exitLink.style.fontSize = `${tokens.typeScale.small}px`;
-      exitLink.style.color = dusk.light;
-      exitLink.style.textDecoration = "none";
-      exitLink.style.border = `${tokens.hairline}px solid ${dusk.fog}`;
-      exitLink.style.borderRadius = `${tokens.cornerRadius}px`;
-      exitLink.style.padding = `${tokens.spacingScale[2]}px ${tokens.spacingScale[3]}px`;
-      exitLink.style.background = "transparent";
-    } catch {
-      // The link still navigates; leave it plain.
-    }
-  }
   const boot = (async () => {
-    await paintExitLink();
     const reducedMotionOs = typeof window.matchMedia === "function"
       && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // localStorage can throw when storage is unavailable (private
