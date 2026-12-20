@@ -4,7 +4,8 @@
 //
 // The lake is a reflection pass at the token waterLevel. The Fresnel
 // term grows toward grazing angles, the ripple amplitude equals the
-// token waveSize and the ripple phase animates from the time.
+// token waveSize and the ripple phase is a module-level accumulator that
+// the motion system advances by the token wind speed per tick.
 //
 // Hermetic: node + file reads only, no network.
 // Run: node tests/water.test.mjs
@@ -25,7 +26,7 @@ try {
   process.exit(1);
 }
 
-const { createLake, fresnel, rippleAmplitude, ripplePhase } = water;
+const { createLake, fresnel, rippleAmplitude, getRipplePhase, advanceRipple } = water;
 const dusk = tokens.palettes.find((p) => p.name === "dusk");
 
 let passed = 0;
@@ -79,20 +80,38 @@ try {
   rmSync(tmpWater, { recursive: true, force: true });
 }
 
-check("the ripple phase tracks the token wind speed", () => {
-  assert(!waterMutationError, `the wind-speed mutation fixture failed: ${waterMutationError && waterMutationError.message}`);
-  assert(ripplePhase(2) === 2 * tokens.windSpeed, `phase at t=2 is ${ripplePhase(2)} — expected ${2 * tokens.windSpeed} (time times the token wind speed)`);
-  assert(ripplePhase(0.5) === 0.5 * tokens.windSpeed, `phase at t=0.5 is ${ripplePhase(0.5)} — expected ${0.5 * tokens.windSpeed}`);
-  const mutatedPhase = mutatedWater.ripplePhase(5);
-  const expected = 5 * tokens.windSpeed * 2;
-  assert(mutatedPhase === expected, `doubled wind speed gives phase ${mutatedPhase} (expected ${expected}) — the phase is not driven by the token wind speed`);
-  assert(mutatedPhase > ripplePhase(5) * 1.5, `doubled wind speed barely moved the phase (${mutatedPhase} vs ${ripplePhase(5)}) — the phase is not driven by the token wind speed`);
+check("a single advance moves the ripple phase by exactly the token wind speed per tick", () => {
+  const before = getRipplePhase();
+  advanceRipple(16);
+  const after = getRipplePhase();
+  assert(after - before === tokens.windSpeed * (16 / 1000),
+    `phase advanced by ${after - before} (expected ${tokens.windSpeed * (16 / 1000)})`);
 });
 
-check("the ripple phase animates from the time", () => {
-  assert(ripplePhase(0) !== ripplePhase(1), "the phase does not move with the time");
-  assert(ripplePhase(5) !== ripplePhase(3), "the phase does not animate at a later time");
-  assert(ripplePhase(2) > ripplePhase(1), "the phase does not advance with the time");
+check("the ripple phase is additive over advances, never re-derived from wall time", () => {
+  const before = getRipplePhase();
+  advanceRipple(16);
+  advanceRipple(16);
+  advanceRipple(16);
+  const after = getRipplePhase();
+  assert(after - before === 3 * tokens.windSpeed * (16 / 1000),
+    `phase advanced by ${after - before} (expected ${3 * tokens.windSpeed * (16 / 1000)}) — the phase is not additive over advances`);
+});
+
+check("a second call to the getter before any further advance returns the same phase", () => {
+  const a = getRipplePhase();
+  const b = getRipplePhase();
+  assert(a === b, `the getter returned ${a} then ${b} without an advance in between`);
+});
+
+check("the ripple accumulator tracks the token wind speed", () => {
+  assert(!waterMutationError, `the wind-speed mutation fixture failed: ${waterMutationError && waterMutationError.message}`);
+  const mutatedBefore = mutatedWater.getRipplePhase();
+  mutatedWater.advanceRipple(16);
+  const mutatedAfter = mutatedWater.getRipplePhase();
+  const expected = tokens.windSpeed * 2 * (16 / 1000);
+  assert(mutatedAfter - mutatedBefore === expected,
+    `doubled wind speed advanced the phase by ${mutatedAfter - mutatedBefore} (expected ${expected}) — the accumulator is not driven by the token wind speed`);
 });
 
 

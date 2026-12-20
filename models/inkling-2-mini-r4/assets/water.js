@@ -4,22 +4,34 @@
 // hills through a THREE.Reflector pass (three.js's reflection helper),
 // re-tinted with a soft ripple shimmer and a Fresnel mixing term on the
 // custom shader below. The ripple amplitude is the token waveSize and
-// the ripple phase animates from the time, at the token wind speed.
-// The Fresnel term is the same Schlick-style term as the JS fresnel()
-// below, evaluated once per frame by the scene.
+// the ripple phase lives in a module-level accumulator that the motion
+// system advances by the token windSpeed each tick, never re-derived
+// from wall time. The Fresnel term is the same Schlick-style term as
+// the JS fresnel() below, evaluated once per frame by the scene.
 
 import * as THREE from "three";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { tokens } from "./tokens.js";
 
-// The ripple amplitude in metres — the token waveSize. The phase is
-// driven by the time at the token wind speed.
+// The ripple amplitude in metres — the token waveSize.
 export function rippleAmplitude() {
   return tokens.waveSize;
 }
 
-export function ripplePhase(timeSec) {
-  return timeSec * tokens.windSpeed;
+// The ripple phase is a module-level accumulator: the motion system
+// advances it by the token windSpeed (windSpeed * dtMs/1000) per
+// tick, and the scene reads the current value — never re-derived
+// from wall time. It is consumed from the caller, never read itself.
+let ripplePhase = 0;
+
+export function getRipplePhase() {
+  return ripplePhase;
+}
+
+export function advanceRipple(dtMs, reducedMotion) {
+  if (reducedMotion === true) return ripplePhase;
+  ripplePhase += tokens.windSpeed * (dtMs / 1000);
+  return ripplePhase;
 }
 
 // The Fresnel term grows toward grazing angles. cosAngle is the cosine

@@ -32,7 +32,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { tokens } from "../assets/tokens.js";
 import { heightAt } from "../assets/terrain.js";
-import { ripplePhase } from "../assets/water.js";
+import { getRipplePhase } from "../assets/water.js";
 import { createFakeCanvas, createFakeDocument } from "./fake-gl.mjs";
 
 const sandbox = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -276,13 +276,13 @@ check("the renderer re-fits to the viewport on resize, at device pixel ratio", (
   }
 });
 
-check("the app re-drives the lake's ripple phase and Fresnel from the frame time", () => {
-  assert(app && typeof app.update === "function", "the app exposes no update(timeSec)");
-  app.update(5);
+check("the app re-drives the lake's ripple phase and Fresnel on update", () => {
+  assert(app && typeof app.update === "function", "the app exposes no update()");
+  app.update();
   assert(app.renderer.info.render.frame >= 1, "update() did not draw a frame");
   const uniforms = app.lake.material.uniforms;
   assert(uniforms && Number.isFinite(uniforms.uRipplePhase && uniforms.uRipplePhase.value), "no uRipplePhase uniform on the lake");
-  assert(uniforms.uRipplePhase.value === ripplePhase(5), `uRipplePhase is ${uniforms.uRipplePhase.value} (expected ${ripplePhase(5)})`);
+  assert(uniforms.uRipplePhase.value === getRipplePhase(), `uRipplePhase is ${uniforms.uRipplePhase.value} (expected the accumulator ${getRipplePhase()})`);
   const fresnel = uniforms.uFresnel && uniforms.uFresnel.value;
   assert(Number.isFinite(fresnel) && fresnel > 0 && fresnel <= 1, `uFresnel is ${fresnel} (expected in (0, 1])`);
 });

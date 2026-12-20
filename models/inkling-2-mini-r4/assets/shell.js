@@ -10,16 +10,25 @@
 // Tab focuses, the arrow keys move the slider, Enter activates. The
 // settings persist through assets/settings.js and are applied live.
 //
-// The shell exposes window.__stillwater with setTime(t), a live
-// menuOpen boolean, a live time getter and a live photoMode boolean
-// — the test seam. The photo keys live here too: P toggles photo
-// mode (every HUD element and control hidden, the canvas visible),
-// C saves the current view as a PNG blob through a temporary link.
+// The shell exposes window.__stillwater with setTime(t), tick(dtMs),
+// getAppliedPalette(), getPhases() and a live reducedMotion boolean —
+// the motion hooks this ticket commits — reusing the shell's own
+// committed setTime/menuOpen/time/photoMode/walkPaused/look. The
+// time-of-day lerp lives in assets/motion.js and the phases live in
+// the grass and water modules; the shell only wires the exposure and
+// keeps the reduced-motion value in force. The photo keys live here
+// too: P toggles photo mode (every HUD element and control hidden,
+// the canvas visible), C saves the current view as a PNG blob through
+// a temporary link.
 
 import { tokens } from "./tokens.js";
 import { load, save } from "./settings.js";
 import { createSound } from "./sound.js";
 import { DEFAULT_TIME } from "./scene.js";
+import { paletteForTime } from "./sky.js";
+import * as motion from "./motion.js";
+import { getSwayPhase } from "./grass.js";
+import { getRipplePhase } from "./water.js";
 
 const DUSK = tokens.palettes.find((p) => p.name === "dusk");
 const ACCENT = DUSK.sun;
@@ -415,10 +424,21 @@ export function mount(window, options = {}) {
     if (!Number.isFinite(v)) v = time;
     time = Math.min(Math.max(v, 0), 1);
     sound.setTime(time);
-    const palette = app ? app.applyTime(time) : null;
+    const target = paletteForTime(time);
+    if (settings.reducedMotion) {
+      // Reduced motion: the target applies on the same frame — no
+      // lerp step, no palette animation.
+      motion.setCurrent(target);
+      if (app) app.applyPalette(target);
+    } else {
+      // Motion on: the lerp starts from the palette in force — the
+      // palette the scene was showing at the moment of the call — and
+      // converges to the target over the token durations.slow window.
+      motion.startLerp(target);
+    }
     if (els.time) els.time.value = String(time);
     if (els.timeLabel) els.timeLabel.textContent = `Time of day — ${fmtTime(time)}`;
-    return palette;
+    return;
   }
 
   // ---- settings ────────────────────────────────────────────────────────
@@ -862,9 +882,37 @@ export function mount(window, options = {}) {
 
   // ---- the shell's contract ──────────────────────────────────────────────
 
-  const stillwater = { setTime };
+  // The five motion hooks on the shell's committed exposure. tick(dtMs)
+  // drives the lerp, the sway and the ripple — the modules consume the
+  // reduced-motion flag from the caller (this tick), never a live read.
+  function tick(dtMs) {
+    const reducedMotion = settings.reducedMotion === true;
+    if (app) app.advanceMotion(dtMs, reducedMotion);
+    return;
+  }
+
+  function getAppliedPalette() {
+    const palette = motion.getCurrent();
+    if (!palette) return null;
+    return {
+      sky: palette.sky,
+      fog: palette.fog,
+      water: palette.water,
+      terrain: palette.terrain,
+      grass: palette.grass,
+      sun: palette.sun,
+      light: palette.light,
+    };
+  }
+
+  function getPhases() {
+    return { sway: getSwayPhase(), ripple: getRipplePhase() };
+  }
+
+  const stillwater = { setTime, tick, getAppliedPalette, getPhases };
   Object.defineProperty(stillwater, "menuOpen", { enumerable: true, get: () => menuOpen });
   Object.defineProperty(stillwater, "time", { enumerable: true, get: () => time });
+  Object.defineProperty(stillwater, "reducedMotion", { enumerable: true, get: () => settings.reducedMotion === true });
   Object.defineProperty(stillwater, "photoMode", { enumerable: true, get: () => photoMode });
   Object.defineProperty(stillwater, "walkPaused", { enumerable: true, get: () => (app ? app.walkPaused : menuOpen) });
   stillwater.look = () => {
@@ -882,6 +930,10 @@ export function mount(window, options = {}) {
   paintHelpDialog();
   paintSettingsDialog();
   syncControls();
+  // Initialize the palette in force to the boot palette — the scene
+  // applies it too — then set the time of day (which starts the lerp
+  // from the palette in force).
+  motion.setCurrent(paletteForTime(time));
   setTime(DEFAULT_TIME);
 
   // Attach the scene once the heavy import resolves — the shell only
@@ -891,7 +943,7 @@ export function mount(window, options = {}) {
   function attachApp(ref) {
     app = ref ?? null;
     if (app) {
-      app.applyTime(time);
+      app.applyPalette(motion.getCurrent());
       applyLive();
       app.setPaused(menuOpen);
     }

@@ -11,11 +11,13 @@
 // from the render quality. The walker (assets/walker.js) is on the
 // WASD keys, the mouse turns the look, the camera follows the walker
 // at the seeded height field plus the token eye height. applyTime(t)
-// recolours the whole scene for a time of day t in [0, 1];
-// update(timeSec) re-drives the lake (ripple phase and Fresnel from
-// the frame time) and draws the frame; tick(dt) walks, sways the
-// grass, poses the camera and draws the frame — the scene wires it
-// to requestAnimationFrame in start().
+// recolours the whole scene for a time of day t in [0, 1]; applyPalette
+// recolours the scene with an explicit palette — the motion system
+// passes the interpolated palette each tick while a lerp is in flight.
+// advanceMotion(dtMs, reducedMotion) is the motion-system step: the
+// lerp, the sway accumulator and the ripple accumulator, then the
+// render — tick(dt) layers the walk on top of it, and the scene wires
+// it to requestAnimationFrame in start().
 //
 // The page loads three.js via an import map (see stillwater.html). In
 // the browser it comes from the CDN; the tests import the locked local
@@ -26,9 +28,10 @@ import * as THREE from "three";
 import { tokens } from "./tokens.js";
 import { createTerrainMesh, recolorTerrain } from "./terrain.js";
 import { paletteForTime } from "./sky.js";
-import { createLake, ripplePhase, fresnel } from "./water.js";
+import { createLake, getRipplePhase, advanceRipple, fresnel } from "./water.js";
 import { createWalker } from "./walker.js";
-import { createGrass } from "./grass.js";
+import { createGrass, advanceSway } from "./grass.js";
+import * as motion from "./motion.js";
 
 // Dusk — the design's reference screen; the scene boots at this time of day.
 export const DEFAULT_TIME = 2 / 3;
@@ -276,6 +279,8 @@ export function start(window, options = {}) {
     walker,
     grass,
     applyTime,
+    applyPalette,
+    advanceMotion,
     render,
     update,
     tick,
@@ -288,8 +293,10 @@ export function start(window, options = {}) {
   // walk is paused without reaching for the scene's internals.
   Object.defineProperty(app, "walkPaused", { enumerable: true, get: () => paused });
 
-  function applyTime(t) {
-    const palette = paletteForTime(t);
+  function applyPalette(palette) {
+    // The scene recolours from the explicit palette — the motion
+    // system passes the interpolated palette mid-lerp and the target
+    // palette at rest. Every value below derives from the palette.
     background.set(palette.sky);
     fog.color.set(palette.fog);
     light.color.set(palette.light);
@@ -336,17 +343,35 @@ export function start(window, options = {}) {
     return palette;
   }
 
+  function applyTime(t) {
+    return applyPalette(paletteForTime(t));
+  }
+
   function render() {
     renderer.render(scene, camera);
   }
 
-  // Re-drives the lake from the frame time — the ripple phase from
-  // the token wind speed, the Fresnel from the view angle — then
-  // draws the frame. Called once at boot and from the scene's loop.
-  function update(timeSec) {
-    lake.material.uniforms.uRipplePhase.value = ripplePhase(timeSec);
+  // Re-drives the ripple phase from the module-level accumulator
+  // and the Fresnel from the view angle — then draws the frame.
+  // Called once at boot and from the motion system.
+  function update() {
+    lake.material.uniforms.uRipplePhase.value = getRipplePhase();
     lake.material.uniforms.uFresnel.value = fresnel(viewCosAngle(camera));
     render();
+    return app;
+  }
+
+  // The motion-system step: the lerp, the sway accumulator and the
+  // ripple accumulator, then the render. reducedMotion is the shell's
+  // value in force (the caller passes it — the modules never read it
+  // themselves); when it is in force, nothing advances but the render.
+  function advanceMotion(dtMs, reducedMotion) {
+    const palette = motion.step(dtMs, reducedMotion);
+    applyPalette(palette);
+    advanceSway(dtMs, reducedMotion);
+    grass.sway();
+    advanceRipple(dtMs, reducedMotion);
+    update();
     return app;
   }
 
@@ -391,23 +416,20 @@ export function start(window, options = {}) {
     });
   }
 
-  let elapsed = 0;
-
-  // Walk the walker, sway the grass, pose the camera and draw the
-  // frame. The scene's animation loop drives it; the tests call it
-  // directly, with a fixed dt.
+  // Walk the walker, pose the camera and take the motion step
+  // (lerp, sway accumulator, ripple accumulator, render). The scene's
+  // animation loop drives it; the tests call it directly, with a
+  // fixed dt.
   function tick(dt) {
     if (!paused) walker.move(dt, input);
-    elapsed += dt;
-    grass.sway(elapsed);
     poseCamera();
-    update(elapsed);
+    advanceMotion(dt * 1000, reducedMotion);
     return app;
   }
 
   applyTime(DEFAULT_TIME);
   poseCamera();
-  update(0);
+  update();
 
   // The scene's one and only animation loop: real elapsed time per
   // frame (capped so a hidden tab can't teleport the walker), ticked

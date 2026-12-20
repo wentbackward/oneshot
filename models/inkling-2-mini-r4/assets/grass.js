@@ -4,9 +4,10 @@
 // THREE.InstancedMesh, one geometry and one material, every blade
 // standing on the land (no blades on the lake basin). All blades keep
 // one fixed orientation so the field leans together like meadow grass
-// in a breeze; the sway phase animates from the elapsed time, the sway
-// amplitude comes from the token windSpeed, and the tip bow scales
-// with the blade height. The whole field is one draw call;
+// in a breeze; the sway phase lives in a module-level accumulator
+// that the motion system advances by the token windSpeed each tick,
+// the sway amplitude comes from the token windSpeed, and the tip bow
+// scales with the blade height. The whole field is one draw call;
 // frustumCulled is off so the far field is never culled away by a
 // shared mesh origin.
 //
@@ -17,6 +18,22 @@
 import * as THREE from "three";
 import { tokens } from "./tokens.js";
 import { heightAt } from "./terrain.js";
+
+// The sway phase is a module-level accumulator: the motion system
+// advances it by the token windSpeed (windSpeed * dtMs/1000) per
+// tick, and the renderer reads the current value — never re-derived
+// from wall time. It is consumed from the caller, never read itself.
+let swayPhase = 0;
+
+export function getSwayPhase() {
+  return swayPhase;
+}
+
+export function advanceSway(dtMs, reducedMotion) {
+  if (reducedMotion === true) return swayPhase;
+  swayPhase += tokens.windSpeed * (dtMs / 1000);
+  return swayPhase;
+}
 
 const BLADE_WIDTH = 0.16;    // metres — the blade width
 const BLADE_HEIGHT_MIN = 1.1;  // metres — the shortest variation
@@ -141,10 +158,11 @@ export function createGrass(options = {}) {
   }
   mesh.instanceMatrix.needsUpdate = true;
 
-  // The sway phase animates from the elapsed time; the amplitude is
-  // the token windSpeed (set once, at creation).
-  function sway(timeSec) {
-    material.uniforms.uTime.value = timeSec;
+  // The sway uniform mirrors the module-level accumulator — the
+  // motion system advances it per tick (advanceSway) and calls this
+  // to push it into the material before every render.
+  function sway() {
+    material.uniforms.uTime.value = swayPhase;
     return material.uniforms.uTime.value;
   }
 
