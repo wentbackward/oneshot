@@ -1,0 +1,7 @@
+# multipi provenance stamp — written by scripts/install.sh at the end of a successful run.
+# Advisory: which source commit this installed copy came from. scripts/doctor.sh reads it
+# for a NOTE (docs/SPEC.md §11); nothing in the loop consumes it. Safe to delete: the
+# next install rewrites it.
+oid=5945219142e20d7ae47ff477c862f42c9d450bf8
+installed=2026-12-21T08:00:07Z
+installer=0.1.0
