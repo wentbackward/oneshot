@@ -215,18 +215,6 @@ export function parsePlan(text: string): Plan {
 	return plan;
 }
 
-/**
- * The FOUNDATION pass's marker content on disk (ticket #435): the title outline (at least
- * one `## Ticket:` heading) plus the `## Ledger` section when the slice is first and the
- * `## Design direction` section when one is configured. True = the pass is done and the
- * tickets pass may append the bodies to the same file.
- */
-export function foundationComplete(plan: Plan, o: { ledger: boolean; design: boolean }): boolean {
-	if (o.ledger && plan.ledger === null) return false;
-	if (o.design && plan.designDirection === null) return false;
-	return plan.tickets.length > 0;
-}
-
 export interface LintOptions {
 	/** The spec's `##`/`###` headings (normalised by the shared `normHeading` rule: no
 	 * surrounding backticks, no leading `#` marker); undefined for a `focus` plan (no coverage classes). */
@@ -352,6 +340,20 @@ function ledgerLineErrors(t: PlanTicket, rows: readonly PlanLedgerRow[], source:
 	return errors;
 }
 
+/** The requirement texts the plan's tickets claim (ticket #446): every `Ledger:` value
+ * but `none`. A value matching no row errors on its own line and can never satisfy a gap
+ * row here either (a value that matches a gap row IS a valid claim), so the raw set is
+ * sound as the claim answer. */
+function claimedRowTexts(tickets: readonly PlanTicket[]): Set<string> {
+	const claimed = new Set<string>();
+	for (const t of tickets) for (const v of t.ledgerLines) if (!isNoneForm(v)) claimed.add(v);
+	return claimed;
+}
+
+/** The unclaimed-row error of ticket #446: names the row, the rule and the consequence. */
+const unclaimedGapRowError = (text: string, source: string): string =>
+	`ledger gap row "${text}": no ticket names it — every GAP row of ${source} must be claimed by a ticket's \`Ledger:\` line (a row nobody claims is a requirement dropped with the lint green)`;
+
 /**
  * The ledger-mode lint (spec-ledger §4, ticket #191). Mode "first": the plan's own
  * `## Ledger` section must cover every heading (an out-of-scope entry counts), and the
@@ -359,6 +361,11 @@ function ledgerLineErrors(t: PlanTicket, rows: readonly PlanLedgerRow[], source:
  * against the base ledger and a `## Ledger` section is refused; a base that does not
  * parse yields the parse error ALONE — the row checks can never run, and a silent skip
  * would let every `Ledger:` line pass.
+ *
+ * Both modes then run the #446 second direction on the mode's own row set: every GAP row
+ * must be claimed by at least one ticket's `Ledger:` line; the error names the unclaimed
+ * row. Ticketed or merged rows are exempt — the check pairs rows with tickets, it does
+ * not re-ask what the ledger already answered.
  */
 function ledgerModeErrors(plan: Plan, led: NonNullable<LintOptions["ledger"]>, heads: string[] | undefined): string[] {
 	if (led.mode === "later") {
@@ -372,6 +379,8 @@ function ledgerModeErrors(plan: Plan, led: NonNullable<LintOptions["ledger"]>, h
 		// a plain "no row of the base ledger" reads as a bug when the file has no rows.
 		const source = rows.length === 0 ? "the base ledger (the file exists but holds no rows)" : "the base ledger";
 		for (const t of plan.tickets) errors.push(...ledgerLineErrors(t, rows, source));
+		const claimed = claimedRowTexts(plan.tickets);
+		for (const r of rows) if (r.state === "gap" && !claimed.has(r.text)) errors.push(unclaimedGapRowError(r.text, source));
 		return errors;
 	}
 	const errors: string[] = [];
@@ -390,6 +399,8 @@ function ledgerModeErrors(plan: Plan, led: NonNullable<LintOptions["ledger"]>, h
 	}
 	const rows = plan.ledger?.entries.flatMap((e) => e.rows) ?? [];
 	for (const t of plan.tickets) errors.push(...ledgerLineErrors(t, rows, "the plan's `## Ledger` section"));
+	const claimed = claimedRowTexts(plan.tickets);
+	for (const r of rows) if (r.state === "gap" && !claimed.has(r.text)) errors.push(unclaimedGapRowError(r.text, "the plan's `## Ledger` section"));
 	return errors;
 }
 
@@ -411,8 +422,10 @@ function ledgerModeErrors(plan: Plan, led: NonNullable<LintOptions["ledger"]>, h
  * `[hit i/m]`) — PROSE list;
  * (9) the ledger modes of spec-ledger §4 (ticket #191) — with `ledger`: the `## Ledger`
  * section and the tickets' `Ledger:` lines (mode "first"), or the base ledger's rows and
- * the refused section (mode "later"); `docsError` replaces classes 5, 6 and 9 and the
- * Coverage half of class 4 — the `## Out of scope` requirement stands even with it.
+ * the refused section (mode "later"); in both modes every GAP row of the row set must be
+ * claimed by some ticket's `Ledger:` line (ticket #446); `docsError` replaces classes 5,
+ * 6 and 9 and the Coverage half of class 4 — the `## Out of scope` requirement stands
+ * even with it.
  * Classes 5, 6 and the Coverage half of 4 apply only with `specHeadings`.
  */
 export interface PlanLint {
@@ -559,16 +572,11 @@ export interface ProseFixChain {
 }
 
 /**
- * The analyst round's phase sub-state (ticket #435): where the two-pass chain of a first
- * round stands. The FOUNDATION pass writes the skeleton (the ledger gap, the design
- * direction, the out-of-scope list, the ticket titles — no bodies); the TICKETS pass
- * appends the bodies under the existing headings. `"foundation"` — the skeleton is on disk
- * and the tickets pass is pending; `"tickets"` — the round is recorded. ABSENT — a legacy
- * record predating #435 — reads as legacy and behaves exactly as before (the #416 `prose?`
- * precedent).
+ * The analyst round's phase sub-state was the #435 two-pass chain position. The chain is
+ * REMOVED (ticket #445): one analyst child authors the plan file per round. A legacy
+ * record on disk may still carry the `phase` field — it reads cleanly and is ignored;
+ * a record written from now on carries no phase (the #416 optional-field precedent).
  */
-export type PlanPhase = "foundation" | "tickets";
-
 export interface PlanRecord {
 	/** The analyst dispatch key (`analyst-<slug>`). */
 	key: string;
@@ -596,10 +604,6 @@ export interface PlanRecord {
 	 * loop stops on the BLOCKED analyst path (proseFixStuck). A full analyst round clears
 	 * it: the chain restarts with the next fix pass. */
 	proseFix?: ProseFixChain;
-	/** The analyst round's phase (ticket #435): the two-pass chain position. ABSENT — a
-	 * legacy record, or a round outside the chain — dispatches exactly as before #435
-	 * (the whole-plan brief); see `nextAnalystPass`. */
-	phase?: PlanPhase;
 	/** Per ticket stage, per normalised ticket title: the review of that ticket text. */
 	tickets: Record<string, Record<string, ReviewMark>>;
 	/** Per plan stage: the review of the whole plan. */
@@ -708,25 +712,6 @@ export function nextPlanStep(rec: PlanRecord, plan: Plan, stages: PlanStages): P
 		if (!m || m.sha !== rec.planSha) return { kind: "plan-stage", stage: st.name };
 	}
 	return { kind: "approved" };
-}
-
-/** What an analyst dispatch runs (ticket #435): the whole-plan brief (`"full"` — a fix
- * round, a wording fix, a recorded round, or a legacy record), the FOUNDATION pass (a
- * fresh source: the skeleton first, no bodies), or the TICKETS pass (a foundation
- * checkpoint on disk: the chain resumes at the bodies). */
-export type AnalystDispatchPass = "full" | "foundation" | "tickets";
-
-/**
- * The chain router of an analyst dispatch (ticket #435): with no record the round starts
- * at the FOUNDATION pass; a record whose phase is `"foundation"` (the skeleton on disk,
- * the tickets pass never recorded) resumes at the TICKETS pass; a legacy record (no phase)
- * or a recorded round takes the whole-plan brief, exactly as before #435. A DEAD foundation
- * pass writes no checkpoint: the next dispatch routes to the FOUNDATION pass again, never
- * to the tickets pass.
- */
-export function nextAnalystPass(rec: PlanRecord | null): AnalystDispatchPass {
-	if (!rec) return "foundation";
-	return rec.phase === "foundation" ? "tickets" : "full";
 }
 
 /** The no-progress key of a planned ticket: its title AND its text (case and white space ignored). */
