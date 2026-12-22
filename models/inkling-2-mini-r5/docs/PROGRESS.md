@@ -1,0 +1,46 @@
+# Progress — STILLWATER.PRD.md
+<!-- multipi:ledger prd=STILLWATER.PRD.md -->
+
+### Brief
+- [ ] A calm first-person walk through a valley at dusk — #284
+- [ ] A serverless, browser-only app using Three.js — #280
+- [ ] Terrain, sky, water and grass made in code and shaders, with no image or model files — #282
+- [ ] Rolling hills, a still lake and long grass that moves in the wind — #282
+- [ ] A sky that moves from dawn to night with a slider — #283
+- [ ] The light, the sky colour and the fog change together, so every time of day looks like one painting — #283
+- [ ] WASD walks, the mouse looks around, and the walker stays on the ground — #284
+- [ ] No goal: it is a place to be in — #286
+
+### Acceptance Criteria
+- [ ] Terrain: Loads into rolling hills made from noise, coloured by height and slope, with a lake in a low basin — #280
+- [ ] Movement: WASD walks, mouse looks around in first person; the walker follows the ground and cannot walk into the lake or off the edge of the world — #284
+- [ ] Sky and light: A sky with a sun; the slider sets the time of day (dawn, noon, dusk, night) and the sun position, light colour, sky colour and fog change together; stars show at night — #280
+- [ ] Water: The lake reflects the sky and the hills, with soft moving ripples, and reflects more at low angles (Fresnel) — #281
+- [ ] Grass: Many grass blades, drawn as one instanced batch, sway in the wind — #282
+- [ ] Fog: Distance fog blends the far hills into the sky colour at every time of day — #280
+- [ ] Sound: A wind sound made in code, and quiet birds at dawn; both follow the volume setting — #285
+- [ ] Photo mode: One key hides every control and the HUD, and a second key saves the current view as a PNG — #287
+- [ ] Pointer lock: Clicking the world captures the mouse; looking around never stops at the screen edge; Esc releases it and opens the pause menu — #284
+- [ ] Shell: Start screen, pause menu (Resume, Time of day, Help, Settings, Exit), Help and Settings all work with the keyboard alone — #286
+- [ ] Settings: Mouse sensitivity, invert-Y, field of view, render quality, volume and reduced motion persist across a reload — #288
+- [ ] Performance: Holds 60 fps at the default quality on a mid-range laptop; the low quality setting lowers the grass count, the water reflection size and the draw distance — #289
+- [ ] Exit: The start screen and the pause menu link back to the site — #286
+- [ ] Playable: From the start screen, a user can walk, look, change the time of day, take a photo, open each menu and exit, with no page reload — #290
+
+### Look, motion and sound
+- [ ] The mood: calm and still, like a landscape painting. Nothing in the scene asks for attention. — #286
+- [ ] One palette for each time of day (dawn, noon, dusk, night). The sky, fog, water, terrain and grass take their colours from that palette, and the scene moves smoothly between palettes as the time changes. — #283
+- [x] The colours, wind speed, wave size, fog distances and sun path are named design values in one place. — #279
+- [ ] Motion: slow and soft (grass sway, ripples, the walk). With reduced motion on, the grass and the water are still and the time of day changes without animation. — #283
+- [ ] Sound: soft and low; no sound starts before the user's first action. — #285
+
+### Reference images
+- [ ] Each capture of the walk is compared with the target for the same view; a target listed in the folder's PLACEHOLDERS file is compared with the photos instead — #290
+
+### Finished product (`STANDARDS.md` §4)
+- [ ] Kind: a showcase (no win state). The start screen shows the valley behind the title, says "Walk the valley", shows the controls and has Walk. After Walk, a short hint shows in the world. — #286
+- [ ] Mouse-look: Pointer Lock API (§4.3). Losing pointer lock or focus pauses the walk and opens the pause menu. — #286
+- [ ] Pause menu (`Esc`): Resume, Time of day (the slider), Help, Settings, Exit. Pausing stops the walk; the scene may keep moving softly. — #286
+- [ ] Help: every control (WASD, mouse, the time slider and its keys, photo mode, `Esc`, full screen). — #288
+- [ ] Settings: mouse sensitivity, invert-Y, field of view, render quality (low, medium, high), volume, reduced motion. — #288
+- [ ] Screens to capture (§4.4): the start screen, the walk at dawn, noon, dusk and night, the pause menu, Help and Settings. — #290

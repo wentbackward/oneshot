@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stillwater — design tokens</title>
+<!--
+  Dev reference page (ticket 279). Not a product screen: it never ships,
+  is never listed under "ship", and later slices keep it. Every value on
+  this page is read from the token file stillwater/src/design/tokens.js
+  by the inline module script below; the markup and this style block hold
+  no literal colour and no bare length.
+-->
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--ink);
+    color: var(--paper);
+    font-family: var(--reading);
+    font-size: var(--body-size);
+    line-height: 1.5;
+    padding: var(--page-pad);
+  }
+  header {
+    border-bottom: var(--edge) solid var(--rule);
+    margin-bottom: var(--section-gap);
+    padding-bottom: var(--section-gap);
+  }
+  h1 { font-family: var(--title-family); font-size: var(--display-size); font-weight: 400; }
+  .tagline { color: var(--caption); font-size: var(--caption-size); margin-top: var(--sp-sm); }
+  section { margin-bottom: var(--section-gap); }
+  h2 {
+    font-family: var(--title-family);
+    font-size: var(--title-size);
+    font-weight: 400;
+    margin-bottom: var(--sp-md);
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Stillwater — design tokens</h1>
+  <p class="tagline">Dev reference. Every value on this page is read from stillwater/src/design/tokens.js.</p>
+</header>
+<main id="main"></main>
+<script type="module">
+import tokens from "../../stillwater/src/design/tokens.js";
+
+const {
+  colours, type, typeFamilies, spacing, durations, easing,
+  radii, border, shadow, windSpeed, waveSize,
+} = tokens;
+
+// ---- feed the stylesheet from the tokens -----------------------------------
+const css = document.documentElement.style;
+const setVar = (name, value) => css.setProperty(name, String(value));
+setVar("--ink", colours.ink);
+setVar("--paper", colours.paper);
+setVar("--caption", colours.caption);
+setVar("--rule", colours.caption);
+setVar("--reading", typeFamilies.reading);
+setVar("--title-family", typeFamilies.title);
+setVar("--body-size", `${type.body}px`);
+setVar("--display-size", `${type.display}px`);
+setVar("--title-size", `${type.title}px`);
+setVar("--caption-size", `${type.caption}px`);
+setVar("--page-pad", `${spacing["3xl"]}px`);
+setVar("--section-gap", `${spacing["2xl"]}px`);
+setVar("--sp-sm", `${spacing.sm}px`);
+setVar("--sp-md", `${spacing.md}px`);
+setVar("--edge", `${border}px`);
+
+// ---- helpers ---------------------------------------------------------------
+const main = document.getElementById("main");
+function el(tag, style, text) {
+  const node = document.createElement(tag);
+  Object.assign(node.style, style ?? {});
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function section(title) {
+  const s = el("section");
+  s.appendChild(el("h2", {}, title));
+  main.appendChild(s);
+  return s;
+}
+const row = () => el("div", { display: "flex", flexWrap: "wrap", gap: `${spacing.base}px` });
+const card = () => el("div", {
+  border: `${border}px solid var(--rule)`,
+  borderRadius: `${radii.panel}px`,
+  boxShadow: shadow,
+  padding: `${spacing.md}px`,
+  flex: "1 1 14rem",
+});
+
+// ---- colours: swatches for ink, paper, caption, accent ----------------------
+{
+  const s = section("Colours — shell chrome");
+  const r = row();
+  const swatches = [
+    ["ink — panel", colours.ink, colours.paper],
+    ["paper — text", colours.paper, colours.ink],
+    ["caption — quiet text", colours.caption, colours.ink],
+    ["accent — gold", colours.accent, colours.ink],
+  ];
+  for (const [label, bg, fg] of swatches) {
+    const c = card();
+    c.style.background = bg;
+    c.appendChild(el("div", { color: fg, fontFamily: typeFamilies.title, fontSize: `${type.subtitle}px` }, label));
+    c.appendChild(el("div", { color: fg, fontSize: `${type.caption}px`, marginTop: `${spacing.sm}px` }, bg));
+    r.appendChild(c);
+  }
+  s.appendChild(r);
+}
+
+// ---- type scale: display through caption ------------------------------------
+{
+  const s = section("Type scale");
+  const samples = [
+    ["display", type.display, typeFamilies.title],
+    ["title", type.title, typeFamilies.title],
+    ["subtitle", type.subtitle, typeFamilies.reading],
+    ["body", type.body, typeFamilies.reading],
+    ["caption", type.caption, typeFamilies.reading],
+  ];
+  for (const [name, size, family] of samples) {
+    const line = el("div", {
+      borderBottom: `${border}px solid var(--rule)`,
+      fontFamily: family,
+      fontSize: `${size}px`,
+      padding: `${spacing.sm}px 0`,
+    });
+    line.textContent = `Walk the valley — ${name}, ${size}px`;
+    s.appendChild(line);
+  }
+}
+
+// ---- spacing scale: xs through 3xl ------------------------------------------
+{
+  const s = section("Spacing scale");
+  const steps = [
+    ["xs", spacing.xs],
+    ["sm", spacing.sm],
+    ["md", spacing.md],
+    ["base", spacing.base],
+    ["lg", spacing.lg],
+    ["xl", spacing.xl],
+    ["2xl", spacing["2xl"]],
+    ["3xl", spacing["3xl"]],
+  ];
+  for (const [name, px] of steps) {
+    const line = el("div", {
+      display: "flex",
+      alignItems: "center",
+      gap: `${spacing.base}px`,
+      marginBottom: `${spacing.sm}px`,
+    });
+    line.appendChild(el("span", {}, name));
+    line.appendChild(el("div", {
+      width: `${px}px`,
+      height: `${spacing.xs}px`,
+      background: colours.accent,
+      borderRadius: `${radii.control}px`,
+    }));
+    line.appendChild(el("span", { color: colours.caption }, `${px}px`));
+    s.appendChild(line);
+  }
+}
+
+// ---- contrast: the three chrome pairs, checked by scripts/check-design.mjs ---
+{
+  const s = section("Contrast — chrome over the scene");
+  const lum = (hex) => {
+    const n = parseInt(hex.slice(1), 16);
+    const ch = (v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * ch((n >> 16) & 255) + 0.7152 * ch((n >> 8) & 255) + 0.0722 * ch(n & 255);
+  };
+  const ratioOf = (fg, bg) => {
+    const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const pairs = [
+    ["paper on ink", colours.paper, colours.ink],
+    ["caption on ink", colours.caption, colours.ink],
+    ["accent on ink", colours.accent, colours.ink],
+  ];
+  const r = row();
+  for (const [label, fg, bg] of pairs) {
+    const c = card();
+    c.style.background = bg;
+    c.style.color = fg;
+    c.appendChild(el("div", { fontFamily: typeFamilies.title, fontSize: `${type.subtitle}px` }, label));
+    c.appendChild(el("div", {
+      fontSize: `${type.body}px`,
+      marginTop: `${spacing.sm}px`,
+    }, `${ratioOf(fg, bg).toFixed(2)}:1 — the gate requires 4.5:1`));
+    r.appendChild(c);
+  }
+  s.appendChild(r);
+}
+
+// ---- shape and motion: the remaining singletons ------------------------------
+{
+  const s = section("Shape and motion");
+  const r = row();
+  const chip = (label, style) => {
+    const c = card();
+    Object.assign(c.style, style);
+    c.appendChild(el("div", {}, label));
+    r.appendChild(c);
+  };
+  chip(`panel radius ${radii.panel}px`, { borderRadius: `${radii.panel}px` });
+  chip(`control radius ${radii.control}px`, { borderRadius: `${radii.control}px` });
+  chip(`border ${border}px, one soft shadow`, { boxShadow: shadow });
+  s.appendChild(r);
+  s.appendChild(el("p", {
+    color: colours.caption,
+    marginTop: `${spacing.md}px`,
+  }, `UI durations ${durations.fast} / ${durations.normal} / ${durations.slow} ms — one curve: ${easing}. Wind ${windSpeed} m/s, waves ${waveSize} m.`));
+}
+</script>
+</body>
+</html>
