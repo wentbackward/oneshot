@@ -41,6 +41,10 @@ const spacing = deepFreeze({ xs: 4, sm: 8, md: 12, base: 16, lg: 24, xl: 32, "2x
 const radii = deepFreeze({ panel: 8, control: 4 });
 const border = 1; // px
 const shadow = "0 8px 24px rgba(14, 22, 35, 0.35)";
+// Minimum tap-target height for touch chrome (design review of #280): the
+// accessibility floor is 44 px; this grows it onto the 4 px scale. The page
+// writes it as --tap-target; the exit chip uses it as min-height.
+const tapTarget = 48; // px
 
 // ---- Motion -----------------------------------------------------------------
 // UI durations in ms with one ease-out curve; scene motion is slow.
@@ -65,7 +69,10 @@ const waveSize = 0.3; // m, gentle ripples
 const waterLevel = -2; // m, the lake surface below the shore path
 const walkSpeed = 2.2; // m/s, a stroll
 const eyeHeight = 1.7; // m, per the target-dawn prompt
-const fov = deepFreeze({ default: 60, min: 45, max: 85 }); // degrees
+const fov = deepFreeze({ default: 60, min: 45, max: 85, refAspect: 1.6 }); // degrees
+// refAspect is the framed desktop capture (1280x800): the horizontal coverage
+// it sees is held at every aspect, the vertical FOV adapts between min/max
+// (design review round 2: the pinned vertical FOV cropped the sun on phones).
 
 // Quality tiers; `default` is what a first run picks. grassCount stays under
 // the 100 000-blade InstancedMesh budget of the threejs skill.
@@ -119,21 +126,86 @@ const times = deepFreeze({
     moonAzimuth: 260,
   },
   dusk: {
-    sunElevation: 3,
-    sunAzimuth: 180,
-    skyTurbidity: 4,
-    skyRayleigh: 2.5,
-    skyMie: 0.005,
-    skyG: 0.8,
-    exposure: 0.3,
-    sunColor: "#ffa060",
-    hemiSkyColor: "#d8a088",
-    hemiGroundColor: "#3a2a20",
-    fogColor: "#d89a72",
+    // Look review round 6: the sun sat dead ahead of the pinned camera
+    // (azimuth 12 rendered centre-frame in the old field), so every
+    // camera-facing slope was in shadow and the hills read flat and dim.
+    // Round 6 swings the sun to the LEFT of the frame (a camera looking
+    // down +z sees +x on its left): slopes facing left catch the gold,
+    // shadows rake right across the basin. The azimuth stays inside the
+    // phone frame's horizontal half-angle (22.9 degrees at fov.max).
+    // Round 8 (design review): the disc rested one tenth of a degree under
+    // the ridge; round 14 (look review) found that read as "a small clipped
+    // orange dot". The disc now SEATS on the ridge: its centre sits at the
+    // saddle the pinned frame sees (5.92 degrees from the height field, in
+    // tests/dusk-light.test.mjs), the base grazes the ridge and the dome
+    // reads as a half-disc, as in target-dusk.jpg. The key light cannot drop
+    // that far: at the saddle the far rim shadows the whole bowl (bisected in
+    // captures). Two elevations, one sun: 6.8 lights the valley, 5.9 seats
+    // the disc.
+    sunElevation: 6.8,
+    // Round 8 (design review): the VISIBLE disc is drawn lower than the key
+    // light; round 14 seats it ON the ridge as a half-disc. The light cannot
+    // drop that far: at the saddle the far rim shadows the whole bowl
+    // (bisected in captures). Two elevations, one sun: 6.8 lights the valley,
+    // 5.9 seats the disc.
+    sunDiscElevation: 5.9,
+    sunAzimuth: 14,
+    skyTurbidity: 6, // round 5: dust for a warm skirt; the wide gold band is the horizon glow shell
+    skyRayleigh: 1.6, // round 5: less blue wash — the zenith stays teal, not pale cyan
+    skyMie: 0.0003, // round 5: a whisper; 0.0015 domed the whole horizon white
+    skyG: 0.85, // round 5: the lobe still hugs the sun, the skirt stops clipping
+    cloudCoverage: 0.16, // thin overcast; moved here from scene.js (review S3)
+    cloudDensity: 0.35, // soft cloud bodies; same values as before the move
+    exposure: 0.55, // round 5: a shade brighter — the fill yielded to the key
+    sunColor: "#ffa058",
+    hemiSkyColor: "#6fa083", // round 5: saturated sage-teal dome: shaded slopes read green, not grey
+    hemiGroundColor: "#5c4b2f", // olive-warm bounce: hollows stay cool, not rust
+    fogColor: "#f2ae7e", // round 7: warmer horizon gold — the middle ridges take the haze and sit back
     waterColor: "#bf8a5c", // a bright sun path on the lake
-    sunIntensity: 2.0,
-    hemiIntensity: 0.45,
-    fogDistance: 750, // warm haze
+    sunIntensity: 6.5, // round 6: the side rake carries the gold rims and the long shadows
+    hemiIntensity: 1.0, // round 6: the key shapes the slopes; the fill only keeps shade green
+    fogDistance: 340, // round 7: one step denser than round 6's 420 — the middle ridges
+    // carry real aerial-perspective haze while the near shore (40 m) stays crisp
+    // and the far ridge still dissolves; pinned in tests/dusk-light.test.mjs
+    envIntensity: 0.55, // round 6: the environment bake lifted one step: the bowl floor
+    // keeps visible relief until the water ticket paints the lake (design review 2)
+    // The physical sky disc clamps to white at this exposure; the look
+    // review asks for an orange core on the ridge. A small additive core
+    // at the sun direction supplies it; the ridge occludes its lower part.
+    // Round 5 dropped the radiance from 10 (a white blob) to a warm band.
+    // Round 8 (design review): even 4.2 clipped through ACES to a pale
+    // cream disc (tone 0.997/0.912/0.763). The disc is now an OPAQUE body
+    // (scene.js normal-blends it), radiating at 2.05 with a deeper hot hue:
+    // through ACES the body lands orange (0.95/0.64/0.31), under the bloom
+    // threshold so it does not bloom back to milk, and the ridge clips its
+    // base. The additive halo around it stays a whisper.
+    sunCoreColor: "#ff8c3a",
+    sunCoreHotColor: "#ff8438", // the deeper warm centre of the disc (round 8)
+    sunCoreDegrees: 3.2, // round 14: the 2 degree cap read as a small clipped dot; a 3.2 degree disc seats a readable dome on the ridge
+    sunHaloDegrees: 10, // round 8: the 16 deg halo washed the frame pale; the ring narrows
+    sunHaloIntensity: 1.1, // round 14: the round-8 whisper grew into the soft bloom glow around the seated half-disc
+    sunCoreIntensity: 2.05, // round 8: opaque body below the ACES white-clip point
+    // Round 4 kept the glints out of the bloom with roughness 1. Round 8 puts
+    // the threshold ABOVE the disc radiance: the disc body stays out of the
+    // bloom (a bloomed disc clips back to milk); the glow is the halo and
+    // the horizon shell.
+    bloomThreshold: 2.6,
+    // Design review round 1: the post chain left its anonymous literals in
+    // scene.js — a hole in the one-place rule. The bloom and vignette knobs
+    // are dusk tokens now; the move carries the reviewed values unchanged.
+    bloomStrength: 0.25, // strength of the bloom pass (was a literal in scene.js)
+    bloomRadius: 0.12, // wide radius for the sun halo (was a literal in scene.js)
+    vignetteStrength: 0.22, // corner darkening (was a literal in scene.js)
+    vignetteSize: 0.8, // distance from centre where the vignette starts (was a literal)
+    // Round 5: the target's wide gold-to-teal sky is not something the
+    // physical Preetham sky art-directs (raising Mie domed the horizon
+    // white). A full-around additive horizon glow shell supplies the band:
+    // warm at the horizon, fading out by horizonGlowDegrees of altitude.
+    horizonGlowColor: "#ff9a4d",
+    horizonGlowDegrees: 30, // round 8: the band reaches higher so the saturated shell
+    // orange replaces the milky Preetham horizon at the disc's own altitude;
+    // at 22 the disc sat in a diluted pale wash
+    horizonGlowIntensity: 1.0, // alpha of the warm band at the horizon line
     moonElevation: 12,
     moonAzimuth: 290,
   },
@@ -168,6 +240,7 @@ export const tokens = deepFreeze({
   radii,
   border,
   shadow,
+  tapTarget,
   soundLevels,
   birdScaleHz,
   birdBand,

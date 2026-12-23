@@ -1,0 +1,10 @@
+{
+  "screens": [
+    {
+      "name": "dusk-frame",
+      "steps": [
+        { "wait": 1500 }
+      ]
+    }
+  ]
+}
