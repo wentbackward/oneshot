@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Stillwater — a valley at dusk</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three-0.187.0/build/three.module.js",
+    "three/addons/": "./vendor/three-0.187.0/jsm/"
+  }
+}
+</script>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    background: var(--ink);
+    color: var(--paper);
+    font-family: var(--font-reading);
+    font-size: var(--type-body);
+  }
+  canvas { display: block; }
+  .exit {
+    /* The design review of ticket 280 measured the bare link at ~3.7:1
+       and ~1.8:1 on the live scene. The opaque ink chip fixes the
+       contrast (caption on ink passes 4.5:1) and carries the tap target;
+       the 24 px screen offset stays. */
+    position: fixed;
+    left: var(--space-lg);
+    bottom: var(--space-lg);
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-target);
+    padding: var(--space-sm) var(--space-md);
+    background: var(--ink);
+    border-radius: var(--radius-control);
+    color: var(--caption);
+    text-decoration: none;
+    transition: color var(--dur-normal) var(--ease);
+  }
+  .exit:hover, .exit:focus-visible {
+    color: var(--accent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .exit { transition: none; }
+  }
+</style>
+</head>
+<body>
+<a class="exit" href="../../../index.html">Back to the picker</a>
+<script type="module">
+  // Boot: every style value above is a custom property written here from
+  // the token file, so the look lives in one place (STANDARDS.md §2).
+  import { tokens } from './src/design/tokens.js';
+  const { colours, type, typeFamilies, spacing, radii, durations, easing, tapTarget } = tokens;
+  const css = document.documentElement.style;
+  css.setProperty('--ink', colours.ink);
+  css.setProperty('--paper', colours.paper);
+  css.setProperty('--caption', colours.caption);
+  css.setProperty('--accent', colours.accent);
+  css.setProperty('--type-body', type.body + 'px');
+  css.setProperty('--font-reading', typeFamilies.reading);
+  css.setProperty('--space-sm', spacing.sm + 'px');
+  css.setProperty('--space-md', spacing.md + 'px');
+  css.setProperty('--space-lg', spacing.lg + 'px');
+  css.setProperty('--radius-control', radii.control + 'px');
+  css.setProperty('--tap-target', tapTarget + 'px');
+  css.setProperty('--dur-normal', durations.normal + 'ms');
+  css.setProperty('--ease', easing);
+</script>
+<script type="module" src="./src/scene.js"></script>
+</body>
+</html>

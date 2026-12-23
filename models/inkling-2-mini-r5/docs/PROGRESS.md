@@ -3,7 +3,7 @@
 
 ### Brief
 - [ ] A calm first-person walk through a valley at dusk — #284
-- [ ] A serverless, browser-only app using Three.js — #280
+- [x] A serverless, browser-only app using Three.js — #280
 - [ ] Terrain, sky, water and grass made in code and shaders, with no image or model files — #282
 - [ ] Rolling hills, a still lake and long grass that moves in the wind — #282
 - [ ] A sky that moves from dawn to night with a slider — #283
@@ -12,12 +12,12 @@
 - [ ] No goal: it is a place to be in — #286
 
 ### Acceptance Criteria
-- [ ] Terrain: Loads into rolling hills made from noise, coloured by height and slope, with a lake in a low basin — #280
+- [x] Terrain: Loads into rolling hills made from noise, coloured by height and slope, with a lake in a low basin — #280
 - [ ] Movement: WASD walks, mouse looks around in first person; the walker follows the ground and cannot walk into the lake or off the edge of the world — #284
-- [ ] Sky and light: A sky with a sun; the slider sets the time of day (dawn, noon, dusk, night) and the sun position, light colour, sky colour and fog change together; stars show at night — #280
+- [x] Sky and light: A sky with a sun; the slider sets the time of day (dawn, noon, dusk, night) and the sun position, light colour, sky colour and fog change together; stars show at night — #280
 - [ ] Water: The lake reflects the sky and the hills, with soft moving ripples, and reflects more at low angles (Fresnel) — #281
 - [ ] Grass: Many grass blades, drawn as one instanced batch, sway in the wind — #282
-- [ ] Fog: Distance fog blends the far hills into the sky colour at every time of day — #280
+- [x] Fog: Distance fog blends the far hills into the sky colour at every time of day — #280
 - [ ] Sound: A wind sound made in code, and quiet birds at dawn; both follow the volume setting — #285
 - [ ] Photo mode: One key hides every control and the HUD, and a second key saves the current view as a PNG — #287
 - [ ] Pointer lock: Clicking the world captures the mouse; looking around never stops at the screen edge; Esc releases it and opens the pause menu — #284

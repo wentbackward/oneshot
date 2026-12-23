@@ -1,5 +1,8 @@
 {
   "name": "Inkling 2 mini",
   "slug": "inkling-2-mini-r5",
-  "notes": "Fifth attempt: three.js skill, pictures-only look critic with reference targets"
+  "notes": "Fifth attempt: three.js skill, pictures-only look critic with reference targets",
+  "ship": [
+    "stillwater/"
+  ]
 }
