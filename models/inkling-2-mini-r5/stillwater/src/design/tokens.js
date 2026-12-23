@@ -79,8 +79,8 @@ const fov = deepFreeze({ default: 60, min: 45, max: 85, refAspect: 1.6 }); // de
 const quality = deepFreeze({
   default: "medium",
   low: { grassCount: 20000, reflectionSize: 128, drawDistance: 300 },
-  medium: { grassCount: 60000, reflectionSize: 256, drawDistance: 600 },
-  high: { grassCount: 100000, reflectionSize: 512, drawDistance: 900 },
+  medium: { grassCount: 60000, reflectionSize: 1024, drawDistance: 600 },
+  high: { grassCount: 100000, reflectionSize: 2048, drawDistance: 900 },
 });
 
 // ---- Palettes: one per time of day ------------------------------------------
@@ -151,17 +151,56 @@ const times = deepFreeze({
     sunDiscElevation: 5.9,
     sunAzimuth: 14,
     skyTurbidity: 6, // round 5: dust for a warm skirt; the wide gold band is the horizon glow shell
-    skyRayleigh: 1.6, // round 5: less blue wash — the zenith stays teal, not pale cyan
+    skyRayleigh: 1.0, // look review 281 r1: the Rayleigh phase peaks at the sun azimuth
+    // (the pale column); less of it warms the column and deepens the zenith
     skyMie: 0.0003, // round 5: a whisper; 0.0015 domed the whole horizon white
     skyG: 0.85, // round 5: the lobe still hugs the sun, the skirt stops clipping
     cloudCoverage: 0.16, // thin overcast; moved here from scene.js (review S3)
     cloudDensity: 0.35, // soft cloud bodies; same values as before the move
+    // Look review 281 round 1: the tokens claimed a cloud layer that never
+    // read (the vendored sky branch cannot carve bodies at its field scale,
+    // and the glow shell painted over the band). clouds.js is the renderer
+    // that honours both tokens; these two name its look: a rose-gold tint
+    // and the altitude at which the layer is gone.
+    cloudColor: "#f2b28c", // rose-gold, the target's lit cloud hue
+    cloudCeilingDegrees: 30, // look review 281 round 2 finding e: at 22 the fade ate the
+    // only body row and left the gold band, whose hue the clouds cannot
+    // contrast against; 30 keeps the bodies in the mauve-to-teal zone
     exposure: 0.55, // round 5: a shade brighter — the fill yielded to the key
     sunColor: "#ffa058",
     hemiSkyColor: "#6fa083", // round 5: saturated sage-teal dome: shaded slopes read green, not grey
     hemiGroundColor: "#5c4b2f", // olive-warm bounce: hollows stay cool, not rust
     fogColor: "#f2ae7e", // round 7: warmer horizon gold — the middle ridges take the haze and sit back
-    waterColor: "#bf8a5c", // a bright sun path on the lake
+    // Look review 281 round 2 finding a: the old #bf8a5c rendered the near
+    // half as a muddy brown-purple wash. A deep desaturated slate-teal keeps
+    // the near water dark and clear, so the mirrored shapes stay readable
+    // and the sun path still reads as the one bright column on it.
+    waterColor: "#4a5a61",
+    // The waterline mask's shore fade (look review 281 round 2 findings c/d,
+    // rebuilt round 5 finding 1): inside fadeM the mirror blends toward this
+    // tone, so the mirrored shore dirt dissolves into the water body instead
+    // of seaming against it. The round-2 tone was a deep clear slate at 0.85
+    // weight, and the round-4 wider feather exposed it as a near-black navy
+    // collar along every waterline. The round-5 transition picks up the warm
+    // shore light instead: a warm earth-gold tone at a lighter weight, so the
+    // shallow water keeps the lake's warm reflected light.
+    waterShoreTint: "#9a7050",
+    waterShoreFade: 0.45, // 0-1 mix weight of the shore tone at the level set
+    // Look review 281 round 6 finding 2: beyond the mirror camera's cone the
+    // mirror sample clamps to the frustum rim's sky colour — the lavender-blue
+    // blotch on the near-middle water, matching nothing reflected above it.
+    // The patch's gate fades the sample to this dark near-shore tone instead:
+    // near water stays dark and clear, the reflection grows only towards the
+    // horizon, as ref-target-water.jpg has it. The tone is the shaded bank's
+    // own dark green-slate, so the near water reads as deep clear water.
+    waterNearColor: "#303d33",
+    // Look review 281 round 2 finding f: the upper sky ramped gold straight
+    // into plain blue. A teal veil over the sky shell ramps the upper sky
+    // toward teal above the gold horizon band, as the target's sky does.
+    zenithTealColor: "#55a294",
+    zenithTealStartDegrees: 12, // the veil starts just above the gold band's fade end
+    zenithTealDegrees: 35, // full teal by this altitude
+    zenithTealIntensity: 0.85, // alpha of the veil at full altitude
     sunIntensity: 6.5, // round 6: the side rake carries the gold rims and the long shadows
     hemiIntensity: 1.0, // round 6: the key shapes the slopes; the fill only keeps shade green
     fogDistance: 340, // round 7: one step denser than round 6's 420 — the middle ridges
@@ -182,8 +221,8 @@ const times = deepFreeze({
     sunCoreColor: "#ff8c3a",
     sunCoreHotColor: "#ff8438", // the deeper warm centre of the disc (round 8)
     sunCoreDegrees: 3.2, // round 14: the 2 degree cap read as a small clipped dot; a 3.2 degree disc seats a readable dome on the ridge
-    sunHaloDegrees: 10, // round 8: the 16 deg halo washed the frame pale; the ring narrows
-    sunHaloIntensity: 1.1, // round 14: the round-8 whisper grew into the soft bloom glow around the seated half-disc
+    sunHaloDegrees: 8, // look review 281 round 1: the 10 deg ring bled pale; the halo tightens onto the disc
+    sunHaloIntensity: 0.85, // look review 281 round 1: a shade under the round-14 glow so the band stays gold
     sunCoreIntensity: 2.05, // round 8: opaque body below the ACES white-clip point
     // Round 4 kept the glints out of the bloom with roughness 1. Round 8 puts
     // the threshold ABOVE the disc radiance: the disc body stays out of the
@@ -194,7 +233,7 @@ const times = deepFreeze({
     // scene.js — a hole in the one-place rule. The bloom and vignette knobs
     // are dusk tokens now; the move carries the reviewed values unchanged.
     bloomStrength: 0.25, // strength of the bloom pass (was a literal in scene.js)
-    bloomRadius: 0.12, // wide radius for the sun halo (was a literal in scene.js)
+    bloomRadius: 0.05, // look review 281 round 1: tightened from 0.12 — the wide radius smeared the bright horizon into a pale wash over the sky
     vignetteStrength: 0.22, // corner darkening (was a literal in scene.js)
     vignetteSize: 0.8, // distance from centre where the vignette starts (was a literal)
     // Round 5: the target's wide gold-to-teal sky is not something the
@@ -202,10 +241,11 @@ const times = deepFreeze({
     // white). A full-around additive horizon glow shell supplies the band:
     // warm at the horizon, fading out by horizonGlowDegrees of altitude.
     horizonGlowColor: "#ff9a4d",
-    horizonGlowDegrees: 30, // round 8: the band reaches higher so the saturated shell
-    // orange replaces the milky Preetham horizon at the disc's own altitude;
-    // at 22 the disc sat in a diluted pale wash
-    horizonGlowIntensity: 1.0, // alpha of the warm band at the horizon line
+    horizonGlowDegrees: 22, // look review 281 r1: the fade end; the band is
+    // gone before the upper sky, so the zenith keeps its teal
+    horizonGlowStartDegrees: 12, // the plateau: full gold from the horizon up
+    horizonGlowIntensity: 1.0, // alpha of the warm band at the horizon line;
+    // above 1 NormalBlending subtracts the sky and reads magenta
     moonElevation: 12,
     moonAzimuth: 290,
   },
