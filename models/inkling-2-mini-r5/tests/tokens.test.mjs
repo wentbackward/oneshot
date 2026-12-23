@@ -155,8 +155,8 @@ for (const tier of TIERS) {
     continue;
   }
   inRange(`quality.${tier}.grassCount`, t.grassCount, 10000, 150000);
-  if (![128, 256, 512, 1024].includes(t.reflectionSize)) {
-    fail(`quality.${tier}.reflectionSize: ${JSON.stringify(t.reflectionSize)} not in {128, 256, 512, 1024}`);
+  if (![128, 256, 512, 1024, 2048].includes(t.reflectionSize)) {
+    fail(`quality.${tier}.reflectionSize: ${JSON.stringify(t.reflectionSize)} not in {128, 256, 512, 1024, 2048}`);
   }
   inRange(`quality.${tier}.drawDistance`, t.drawDistance, 150, 1200);
 }
@@ -189,9 +189,15 @@ const TIME_REQUIRED = [
 const TIME_OPTIONAL = {
   dusk: ["sunCoreColor", "sunCoreHotColor", "sunCoreDegrees", "sunHaloDegrees",
     "sunHaloIntensity", "sunCoreIntensity", "sunDiscElevation", "cloudCoverage", "cloudDensity",
+    "cloudColor", "cloudCeilingDegrees",
     "bloomThreshold", "envIntensity", "horizonGlowColor", "horizonGlowDegrees",
-    "horizonGlowIntensity", "bloomStrength", "bloomRadius",
-    "vignetteStrength", "vignetteSize"],
+    "horizonGlowIntensity", "horizonGlowStartDegrees", "bloomStrength", "bloomRadius",
+    "vignetteStrength", "vignetteSize",
+    // Look review 281 round 2 (fix round 3): the waterline mask's shore
+    // tone and fade weight, and the teal veil that ramps the upper sky
+    // above the gold horizon band (findings a and f).
+    "waterShoreTint", "waterShoreFade", "zenithTealColor", "zenithTealStartDegrees",
+    "zenithTealDegrees", "zenithTealIntensity", "waterNearColor"],
 };
 for (const t of TIME_KEYS) {
   const g = times[t];
@@ -209,10 +215,21 @@ for (const t of TIME_KEYS) {
   }
   for (const k of TIME_OPTIONAL[t] ?? []) {
     if (!(k in g)) continue;
-    if (k === "sunCoreColor" || k === "sunCoreHotColor" || k === "horizonGlowColor") {
+    if (k === "sunCoreColor" || k === "sunCoreHotColor" || k === "horizonGlowColor"
+      || k === "cloudColor" || k === "waterShoreTint" || k === "zenithTealColor"
+      || k === "waterNearColor") {
       if (!isHex6(g[k])) fail(`times.${t}.${k}: ${JSON.stringify(g[k])} is not a #rrggbb string`);
+    } else if (k === "cloudCeilingDegrees") {
+      // Look review 281 round 1: the cloud layer hugs the horizon and is gone
+      // by the ceiling; below 8 deg it would sit on the ridge, above 40 deg it
+      // would repaint the upper sky the target keeps bare.
+      inRange(`times.${t}.${k}`, g[k], 8, 40);
     } else if (k === "horizonGlowDegrees") {
       inRange(`times.${t}.${k}`, g[k], 2, 40);
+    } else if (k === "horizonGlowStartDegrees") {
+      // The plateau start of the horizon band: at or above the top token the
+      // fade inverts, below 0 it would sit under the horizon line.
+      inRange(`times.${t}.${k}`, g[k], 0, 20);
     } else if (k === "horizonGlowIntensity") {
       inRange(`times.${t}.${k}`, g[k], 0, 2);
     } else if (k === "sunCoreDegrees") {
@@ -227,6 +244,16 @@ for (const t of TIME_KEYS) {
       inRange(`times.${t}.${k}`, g[k], 0, 60);
     } else if (k === "cloudCoverage" || k === "cloudDensity") {
       inRange(`times.${t}.${k}`, g[k], 0, 1);
+    } else if (k === "waterShoreFade" || k === "zenithTealIntensity") {
+      inRange(`times.${t}.${k}`, g[k], 0, 1);
+    } else if (k === "zenithTealStartDegrees") {
+      // The altitude in degrees where the teal veil starts to rise. 0 is the
+      // horizon, where the veil would fight the gold band; the bound 40 stays
+      // near the zenithTealDegrees full-teal altitude — above it the
+      // smoothstep(uStart, uTop, alt) ramp inverts and the veil vanishes.
+      inRange(`times.${t}.${k}`, g[k], 0, 40);
+    } else if (k === "zenithTealDegrees") {
+      inRange(`times.${t}.${k}`, g[k], 20, 89);
     } else if (k === "bloomThreshold") {
       // Look review round 4 raised it so glint pixels stay out of the bloom;
       // round 8 puts it ABOVE the core radiance so the disc body stays out
@@ -257,6 +284,16 @@ for (const t of TIME_KEYS) {
     else if (g.cloudCoverage !== 0.16) fail(`times.dusk.cloudCoverage: ${JSON.stringify(g.cloudCoverage)} !== pinned 0.16`);
     if (!("cloudDensity" in g)) fail('times.dusk: missing key "cloudDensity"');
     else if (g.cloudDensity !== 0.35) fail(`times.dusk.cloudDensity: ${JSON.stringify(g.cloudDensity)} !== pinned 0.35`);
+    // Look review 281 round 2 (fix round 3): the waterline mask's shore tone
+    // and fade weight, and the teal veil that ramps the upper sky above the
+    // gold horizon band, are required for dusk.
+    for (const k of ["waterShoreTint", "waterShoreFade", "zenithTealColor",
+      "zenithTealStartDegrees", "zenithTealDegrees", "zenithTealIntensity",
+      // Look review 281 round 6 finding 2: the tone the gated mirror sample
+      // fades to beyond the reflection frustum (the dark near-shore water).
+      "waterNearColor"]) {
+      if (!(k in g)) fail(`times.dusk: missing key "${k}" (look review 281 round 2)`);
+    }
     if (!("bloomThreshold" in g)) fail('times.dusk: missing key "bloomThreshold" (look review round 4)');
     else if (g.bloomThreshold <= g.sunCoreIntensity) {
       // Round 8 (design review): the disc body must stay OUT of the bloom so
@@ -272,7 +309,10 @@ for (const t of TIME_KEYS) {
     if (!("bloomStrength" in g)) fail('times.dusk: missing key "bloomStrength"');
     else if (g.bloomStrength !== 0.25) fail(`times.dusk.bloomStrength: ${JSON.stringify(g.bloomStrength)} !== pinned 0.25`);
     if (!("bloomRadius" in g)) fail('times.dusk: missing key "bloomRadius"');
-    else if (g.bloomRadius !== 0.12) fail(`times.dusk.bloomRadius: ${JSON.stringify(g.bloomRadius)} !== pinned 0.12`);
+    // Look review 281 round 1 tightened the radius from the pinned 0.12:
+    // the wide ring smeared the bright horizon into a pale wash over the
+    // sky. The pin follows the sanctioned value.
+    else if (g.bloomRadius !== 0.05) fail(`times.dusk.bloomRadius: ${JSON.stringify(g.bloomRadius)} !== pinned 0.05`);
     if (!("vignetteStrength" in g)) fail('times.dusk: missing key "vignetteStrength"');
     else if (g.vignetteStrength !== 0.22) fail(`times.dusk.vignetteStrength: ${JSON.stringify(g.vignetteStrength)} !== pinned 0.22`);
     if (!("vignetteSize" in g)) fail('times.dusk: missing key "vignetteSize"');
@@ -295,6 +335,22 @@ for (const t of TIME_KEYS) {
   inRange(`times.${t}.moonAzimuth`, g.moonAzimuth, 0, 360);
   for (const c of ["sunColor", "hemiSkyColor", "hemiGroundColor", "fogColor", "waterColor"]) {
     if (!isHex6(g[c])) fail(`times.${t}.${c}: ${JSON.stringify(g[c])} is not a #rrggbb string`);
+  }
+}
+
+// Code review round 6 SHOULD 1: the ramp pairs feed GLSL smoothstep(uStart,
+// uTop, alt); with edge0 >= edge1 the ramp is undefined and the band or the
+// veil can render arbitrarily. The per-range checks above pass on an inverted
+// pair, so the cross-token check pins the order both ramps ship.
+for (const t of TIME_KEYS) {
+  const g = times[t];
+  if (g === undefined || g === null || typeof g !== "object") continue;
+  for (const [start, top] of [["horizonGlowStartDegrees", "horizonGlowDegrees"],
+    ["zenithTealStartDegrees", "zenithTealDegrees"]]) {
+    if (!(start in g) || !(top in g)) continue;
+    if (!(g[start] < g[top])) {
+      fail(`times.${t}: ${start} (${g[start]}) must stay below ${top} (${g[top]}) — an inverted smoothstep pair renders arbitrarily`);
+    }
   }
 }
 

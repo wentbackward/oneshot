@@ -15,7 +15,7 @@
 - [x] Terrain: Loads into rolling hills made from noise, coloured by height and slope, with a lake in a low basin — #280
 - [ ] Movement: WASD walks, mouse looks around in first person; the walker follows the ground and cannot walk into the lake or off the edge of the world — #284
 - [x] Sky and light: A sky with a sun; the slider sets the time of day (dawn, noon, dusk, night) and the sun position, light colour, sky colour and fog change together; stars show at night — #280
-- [ ] Water: The lake reflects the sky and the hills, with soft moving ripples, and reflects more at low angles (Fresnel) — #281
+- [x] Water: The lake reflects the sky and the hills, with soft moving ripples, and reflects more at low angles (Fresnel) — #281
 - [ ] Grass: Many grass blades, drawn as one instanced batch, sway in the wind — #282
 - [x] Fog: Distance fog blends the far hills into the sky colour at every time of day — #280
 - [ ] Sound: A wind sound made in code, and quiet birds at dawn; both follow the volume setting — #285
@@ -33,6 +33,7 @@
 - [x] The colours, wind speed, wave size, fog distances and sun path are named design values in one place. — #279
 - [ ] Motion: slow and soft (grass sway, ripples, the walk). With reduced motion on, the grass and the water are still and the time of day changes without animation. — #283
 - [ ] Sound: soft and low; no sound starts before the user's first action. — #285
+- [ ] (new) Water look consensus: the lake ships as-is. The look stage reached its six-round cap without agreement on the frame — pale shore ring, blocky mirrored hills, striped sun glitter, patchy teal sky, uniform copper lake body. Deferred to a later iteration by operator decision 2026-12-23 (trail: #281 comment 8000982881)
 
 ### Reference images
 - [ ] Each capture of the walk is compared with the target for the same view; a target listed in the folder's PLACEHOLDERS file is compared with the photos instead — #290
