@@ -8,7 +8,9 @@
 //  2. the water freeze predicate flips with the flag;
 //  3. a mid-session media-query change moves the flag live (the OS can flip
 //     the preference while the page runs);
-//  4. the state reads exactly the prefers-reduced-motion query.
+//  4. the state reads exactly the prefers-reduced-motion query;
+//  5. invertY defaults to false (ticket #284): the walker's pitch sign flip
+//     starts un-inverted and the settings ticket binds persistence later.
 //
 // Hermetic: a pure module with an injected matcher stub. No DOM, no
 // network, no browser.
@@ -84,6 +86,14 @@ createProductState(asked);
 check("the state reads the prefers-reduced-motion query",
   asked.queries.includes("(prefers-reduced-motion: reduce)"),
   JSON.stringify(asked.queries));
+
+// The walk ticket adds the invert-Y field here; the settings ticket (#288)
+// binds persistence later. Default false: the pitch sign starts un-inverted.
+check("invertY defaults to false", moving.invertY === false,
+  `got ${JSON.stringify(moving.invertY)}`);
+const flippedState = createProductState(matcherFor(false));
+flippedState.invertY = true;
+check("invertY is a live mutable field the walker reads", flippedState.invertY === true);
 
 if (failed) console.error(`${failed} check(s) failed`);
 else console.log("state.test.mjs: all checks passed");

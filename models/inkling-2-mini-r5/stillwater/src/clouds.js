@@ -19,6 +19,17 @@
 // and each body carries a lit core so the layer reads as soft dusk-lit
 // shapes with volume instead of flat stains.
 //
+// Ticket ticket 284 (banked debt 2, the azimuth wrap seam): the angular projection
+// fed the azimuth to the noise LINEARLY (atan(dir.x, dir.z) * scale), and
+// atan jumps a full turn at +-pi — a seam slicing the cloud layer that no
+// pinned camera could see and every pointer-lock turn would. The azimuth now
+// walks a CIRCLE in noise space: the noise is three-dimensional and its
+// horizontal coordinates are (cos az, sin az) * ring, so the field is
+// periodic in azimuth and the wrap cannot show. The ring radius keeps the
+// old body density (the circumference carries the span the linear azimuth
+// used), the elevation keeps its own scale, and the drift keeps its pair of
+// rates: an angular rate along the ring and a rise rate up the elevation.
+//
 // The dome sits between the glow shell (9400 m) and the sky shell (10000
 // m), BackSide, no depth write: the terrain occludes it through the depth
 // test, and the sun core paints over it by renderOrder. The look values read
@@ -31,11 +42,38 @@ import { tokens } from "./design/tokens.js";
 const dusk = tokens.times.dusk;
 
 const CLOUD_RADIUS_M = 9600; // between the glow shell and the sky shell
-// Angular field scales: the visible sky ring spans ~1.5 rad of azimuth and
-// ~0.4 of elevation; these put a few soft bodies across the frame (the
-// round-1 plane scale could not: it diverged at the horizon).
-const CLOUD_AZ_SCALE = 1.8;
-const CLOUD_EL_SCALE = 3.5;
+// Angular field scales: the ring radius carries the azimuth (the circle's
+// circumference spans what the old linear azimuth spanned, so the body
+// density round the horizon is unchanged) and the elevation scale carries
+// the altitude band. Exported as CLOUD_FIELD, with cloudRingPoint below
+// carrying the same mapping for tests/clouds.test.mjs: the suite pins the
+// projection's periodicity and wrap continuity through the public function,
+// never through the shader's source text.
+export const CLOUD_FIELD = Object.freeze({
+  ring: 1.8,
+  elScale: 3.5,
+  elvOffset: -0.15,
+  driftPerSecond: 0.004, // uv units per second of scene time
+  octaves: 4,
+});
+// The angular drift rate: the linear drift rate over the ring radius, so a
+// body slides along the ring at the old sideways speed.
+const CLOUD_RING_DRIFT_RATE = CLOUD_FIELD.driftPerSecond / CLOUD_FIELD.ring;
+// The rise rate: the elevation-scaled units per second, the old uv.y drift.
+const CLOUD_RISE_PER_SECOND = CLOUD_FIELD.driftPerSecond;
+// The ring projection as a public function: the JS twin of the shader's
+// mapping, built from the same named constants above. The tests check the
+// projection through this interface — periodic across the +-pi wrap and
+// continuous through it — so a reformat cannot break the pin and a semantic
+// tear cannot hide behind it.
+export function cloudRingPoint(azimuthRad, altitude, timeSec) {
+  const drifted = azimuthRad + timeSec * CLOUD_RING_DRIFT_RATE;
+  return [
+    Math.cos(drifted) * CLOUD_FIELD.ring,
+    altitude * CLOUD_FIELD.elScale + CLOUD_FIELD.elvOffset + timeSec * CLOUD_RISE_PER_SECOND,
+    Math.sin(drifted) * CLOUD_FIELD.ring,
+  ];
+}
 // Coverage is an AREA fraction, not a threshold: the fbm field carries a
 // standard deviation near 0.11, so a raw 1 - coverage threshold would sit
 // past three sigma and carve no bodies at all. This multiplier maps the
@@ -47,16 +85,10 @@ const COVERAGE_TO_THRESHOLD = 3.6;
 // The density token sets how solid the bodies read; this named gain carries
 // it onto the alpha (fix-round nit: the gain was an anonymous literal).
 const DENSITY_GAIN = 3.4;
-// Elevation offset: a small walk of the fbm's occupied cell row. The mask
-// debug (pass 3) pinned the strong bodies at ~13-20 degrees; the ceiling
-// token moved with the offset so the row stays inside the window, above the
-// gold band the clouds cannot contrast against (look review round 2, e).
-const CLOUD_ELV_OFFSET = -0.15;
 // How far the body core walks from the rose-gold tint toward the pale
 // warm light a dusk cloud carries on its dense side (finding e).
 const CLOUD_CORE_MIX = 0.7;
-const CLOUD_DRIFT_PER_SECOND = 0.004; // uv units per second of scene time
-const CLOUD_OCTAVES = 4;
+const CLOUD_OCTAVES = CLOUD_FIELD.octaves;
 
 export function createCloudDome() {
   const material = new THREE.ShaderMaterial({
@@ -78,28 +110,39 @@ export function createCloudDome() {
       varying vec3 vPos;
 
       // Gradient noise on a lattice, then fbm: the same family as the
-      // vendored sky's clouds, at a field scale that carves bodies.
-      vec2 gradient(vec2 i) {
+      // vendored sky's clouds, at a field scale that carves bodies. The
+      // lattice is three-dimensional: the ring projection below feeds it
+      // (cos az, elevation, sin az), so the azimuth wraps seamlessly.
+      vec3 gradient3(vec3 i) {
         vec3 p = fract(i.xyx * vec3(0.1031, 0.1030, 0.0973));
-        p += dot(p, p.yzx + 33.33);
-        return fract((p.xx + p.yz) * p.zy) * 2.0 - 1.0;
+        p += dot(p, p.zyx + 33.33);
+        return fract((p.xxy + p.yxx) * p.zyx) * 2.0 - 1.0;
       }
-      float noise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-        float a = dot(gradient(i), f);
-        float b = dot(gradient(i + vec2(1.0, 0.0)), f - vec2(1.0, 0.0));
-        float c = dot(gradient(i + vec2(0.0, 1.0)), f - vec2(0.0, 1.0));
-        float d = dot(gradient(i + vec2(1.0, 1.0)), f - vec2(1.0, 1.0));
-        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y) * 1.6;
+      float noise3(vec3 p) {
+        vec3 i = floor(p);
+        vec3 f = fract(p);
+        vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+        return mix(
+          mix(
+            mix(dot(gradient3(i), f),
+                dot(gradient3(i + vec3(1.0, 0.0, 0.0)), f - vec3(1.0, 0.0, 0.0)), u.x),
+            mix(dot(gradient3(i + vec3(0.0, 1.0, 0.0)), f - vec3(0.0, 1.0, 0.0)),
+                dot(gradient3(i + vec3(1.0, 1.0, 0.0)), f - vec3(1.0, 1.0, 0.0)), u.x),
+            u.y),
+          mix(
+            mix(dot(gradient3(i + vec3(0.0, 0.0, 1.0)), f - vec3(0.0, 0.0, 1.0)),
+                dot(gradient3(i + vec3(1.0, 0.0, 1.0)), f - vec3(1.0, 0.0, 1.0)), u.x),
+            mix(dot(gradient3(i + vec3(0.0, 1.0, 1.0)), f - vec3(0.0, 1.0, 1.0)),
+                dot(gradient3(i + vec3(1.0, 1.0, 1.0)), f - vec3(1.0, 1.0, 1.0)), u.x),
+            u.y),
+          u.z) * 1.6;
       }
-      float fbm(vec2 p) {
+      float fbm3(vec3 p) {
         float result = 0.0;
         float amplitude = 1.0;
         float norm = 0.0;
         for (int i = 0; i < ${CLOUD_OCTAVES}; i++) {
-          result += amplitude * noise(p);
+          result += amplitude * noise3(p);
           norm += amplitude;
           amplitude *= 0.5;
           p = p * 2.03 + 17.1;
@@ -110,13 +153,18 @@ export function createCloudDome() {
       void main() {
         vec3 dir = normalize(vPos);
         float alt = dir.y;
-        // Angular projection: azimuth wraps the dome once around, elevation
-        // carries the altitude band; neither diverges at the horizon, so the
-        // bodies keep their shape from the ridge line to the ceiling.
-        vec2 uv = vec2(atan(dir.x, dir.z) * ${CLOUD_AZ_SCALE.toFixed(2)},
-          alt * ${CLOUD_EL_SCALE.toFixed(2)} + ${CLOUD_ELV_OFFSET.toFixed(2)});
-        uv += uTime * ${CLOUD_DRIFT_PER_SECOND.toFixed(4)};
-        float field = clamp(fbm(uv) * 0.5 + 0.5, 0.0, 1.0);
+        // Ring projection: the azimuth walks a circle in noise space, so the
+        // field is periodic across the +-pi wrap (the old linear azimuth tore
+        // a seam there); the elevation rides the circle's own y axis, so a
+        // body keeps its shape from the ridge line to the ceiling. The drift
+        // rotates the sample along the ring and lifts it up the elevation.
+        float az = atan(dir.x, dir.z) + uTime * ${CLOUD_RING_DRIFT_RATE.toFixed(6)};
+        vec3 p = vec3(
+          cos(az) * ${CLOUD_FIELD.ring.toFixed(2)},
+          alt * ${CLOUD_FIELD.elScale.toFixed(2)} + ${CLOUD_FIELD.elvOffset.toFixed(2)}
+            + uTime * ${CLOUD_RISE_PER_SECOND.toFixed(4)},
+          sin(az) * ${CLOUD_FIELD.ring.toFixed(2)});
+        float field = clamp(fbm3(p) * 0.5 + 0.5, 0.0, 1.0);
         // Coverage carves the sparseness: only the tail of the field rises
         // above the threshold; density sets how solid the bodies read.
         float threshold = 1.0 - uCoverage * ${COVERAGE_TO_THRESHOLD.toFixed(2)};

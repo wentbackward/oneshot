@@ -21,6 +21,8 @@ import { createWater, createShoreBand, sunDirectionFor, RIPPLE_TIME_RATE } from 
 import { createCloudDome } from './clouds.js';
 import { createProductState } from './state.js';
 import { buildGrass, windStrengthFor, viewSpaceSunDirection, PLAYER_START } from './grass.js';
+import { createWalkState, stepWalk, MAX_PITCH_DEG } from './walk.js';
+import { createWalkControls } from './controls.js';
 import { verticalFovFor } from './fov.js';
 import { tokens } from './design/tokens.js';
 
@@ -58,8 +60,30 @@ const scene = new THREE.Scene();
 // adapts between the fov tokens' min/max, at boot and on every resize.
 const bootAspect = viewportAspect();
 const camera = new THREE.PerspectiveCamera(verticalFovFor(bootAspect, fov), bootAspect, 0.1, 20000);
-camera.position.set(PLAYER_START.x, heightAt(PLAYER_START.x, PLAYER_START.z) + eyeHeight, PLAYER_START.z);
-camera.lookAt(LOOK_AT.x, LOOK_AT.y, LOOK_AT.z);
+// The boot pose stays pinned (the capture and the later e2e judge it): the
+// yaw and pitch of the pinned LOOK_AT direction are derived once, and every
+// frame — boot included — drives camera.rotation with the YXZ order the
+// walker speaks in.
+const BOOT_EYE_Y = heightAt(PLAYER_START.x, PLAYER_START.z) + eyeHeight;
+camera.position.set(PLAYER_START.x, BOOT_EYE_Y, PLAYER_START.z);
+const bootDir = new THREE.Vector3(
+  LOOK_AT.x - PLAYER_START.x,
+  LOOK_AT.y - BOOT_EYE_Y,
+  LOOK_AT.z - PLAYER_START.z,
+).normalize();
+const BOOT_YAW = Math.atan2(-bootDir.x, -bootDir.z);
+const BOOT_PITCH = Math.asin(THREE.MathUtils.clamp(bootDir.y, -1, 1));
+camera.rotation.order = 'YXZ';
+
+// The walker (ticket ticket 284). On portrait aspects the boot look tilts down by
+// the fov tokens' portraitPitch (banked debt 1: the tall frame seated its
+// lower third on readable blades instead of the near bank at the edge).
+const isPortraitAspect = () => viewportAspect() < 1;
+const portraitPitchRad = THREE.MathUtils.degToRad(fov.portraitPitch);
+let portraitNow = isPortraitAspect();
+const bootPitch = () => BOOT_PITCH + (portraitNow ? portraitPitchRad : 0);
+const walk = createWalkState(PLAYER_START.x, PLAYER_START.z, BOOT_YAW, bootPitch());
+camera.rotation.set(bootPitch(), BOOT_YAW, 0);
 
 // --- sky and environment (SKILL.md §3) ---
 const sky = new Sky();
@@ -436,7 +460,27 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
   composer.setSize(innerWidth, innerHeight);
+  // Crossing the portrait boundary moves the boot tilt with it (ticket ticket 284).
+  const portrait = viewportAspect() < 1;
+  if (portrait !== portraitNow) {
+    walk.pitch += portrait ? portraitPitchRad : -portraitPitchRad;
+    portraitNow = portrait;
+  }
 });
+
+// --- input (ticket ticket 284): WASD, pointer lock and the drag-look fallback ------
+// The whole session is controls.js (fix round): a pure module bound to the
+// real DOM surfaces, carrying the corrected semantics — pointer-lock
+// denials are counted and retried by the next click instead of latching the
+// fallback, the pause episode closes on resume transitions instead of only
+// on a lock, and blur releases the held keys. tests/controls.test.mjs
+// drives it with doubles; the scene only wires the surfaces and drains the
+// bag each frame.
+const controls = createWalkControls({ canvas: renderer.domElement, document, window });
+// One mutable input bag the frame loop drains: no allocation per frame. The
+// look deltas accumulate between frames (mousemove fires per event); the
+// walk step consumes them and the loop zeroes them after.
+const input = controls.input;
 
 // --- frame loop (SKILL.md §13): THREE.Timer, dt clamped, no allocation ---
 const timer = new THREE.Timer();
@@ -445,12 +489,47 @@ const timer = new THREE.Timer();
 // frame. The listener only updates the flag.
 const state = createProductState();
 let elapsed = 0;
+
+// The walk bob (ticket ticket 284): a sine on a phase advanced by the distance
+// walked — one cycle per walkBob.period seconds at the walkSpeed — riding the
+// camera y only while the walker moves. The staging pump (fix round 3 G,
+// first caller) spreads a recentre rebuild over frames: this many placement
+// steps per frame keeps every pump inside the frame budget.
+const TAU = Math.PI * 2;
+const STAGE_STEPS_PER_FRAME = 1500;
+let bobPhase = 0;
+let grassCentreX = PLAYER_START.x;
+let grassCentreZ = PLAYER_START.z;
+
 renderer.setAnimationLoop(() => {
   timer.update();
   const dt = Math.min(timer.getDelta(), 0.1);
   if (!state.reducedMotion) elapsed += dt;
   su.time.value = elapsed;
   clouds.material.uniforms.uTime.value = elapsed;
+  // --- walk (ticket ticket 284): look, move, ground, bob, meadow follow ----------
+  walk.invertY = state.invertY;
+  const prevWalkX = walk.x;
+  const prevWalkZ = walk.z;
+  const eyeY = stepWalk(walk, input, dt);
+  input.lookX = 0;
+  input.lookY = 0;
+  const walked = Math.hypot(walk.x - prevWalkX, walk.z - prevWalkZ);
+  const moving = walked > 0 && !state.reducedMotion;
+  if (moving) bobPhase += (walked * TAU) / (tokens.walkBob.period * tokens.walkSpeed);
+  const bob = moving ? Math.sin(bobPhase) * tokens.walkBob.amplitude : 0;
+  camera.position.set(walk.x, eyeY + bob, walk.z);
+  camera.rotation.set(walk.pitch, walk.yaw, 0);
+  // The meadow follows the walker: past the token share of the placement
+  // radius a staged recentre opens at the walker, and the pump below carries
+  // the rebuild across frames (no half-second freeze on respawn or resume).
+  if (Math.hypot(walk.x - grassCentreX, walk.z - grassCentreZ)
+    > tokens.grass.radius * tokens.grass.recentreShare) {
+    grass.recentre(walk.x, walk.z);
+    grassCentreX = walk.x;
+    grassCentreZ = walk.z;
+  }
+  grass.pumpStaging(STAGE_STEPS_PER_FRAME);
   // The mirror follows the eye. Under reduced motion the scene clock stops
   // advancing above, so the ripple phase FREEZES AT ITS CURRENT PHASE (code
   // review 281 SHOULD 2: assigning 0 snapped the phase to zero mid-session);
@@ -489,7 +568,36 @@ window.__stillwaterDebug = Object.freeze({
     camera: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
     time: elapsed,
     exposure: renderer.toneMappingExposure,
+    // The walk proof (ticket ticket 284): the walker state, the lock and fallback
+    // flags, the pause-event count and the meadow rebuild phase.
+    walk: { x: walk.x, z: walk.z, yaw: walk.yaw, pitch: walk.pitch },
+    locked: controls.locked,
+    dragLook: controls.dragLook,
+    dragging: controls.dragging,
+    pauseEvents: controls.pauseEvents,
+    recentring: grass.recentreProgress(),
   }),
+  // The eye height the idle camera must hold (the walk proof): heightAt at
+  // the walker's spot plus the token eye height.
+  expectedEyeY: () => heightAt(walk.x, walk.z) + eyeHeight,
+  // Drive the look from a proof (degrees): yaw unbounded, pitch clamped to
+  // the walk's +-85 pin. The seam capture and the look-up advisory use it.
+  setLook: (yawDeg, pitchDeg) => {
+    walk.yaw = THREE.MathUtils.degToRad(yawDeg);
+    walk.pitch = THREE.MathUtils.degToRad(
+      THREE.MathUtils.clamp(pitchDeg, -MAX_PITCH_DEG, MAX_PITCH_DEG),
+    );
+  },
+  // The respawn of the orchestrator brief: back to the pinned boot pose. The
+  // recentre policy replants the meadow round it on the next frame — the
+  // respawn goes through recentre, staged.
+  respawn: () => {
+    walk.x = PLAYER_START.x;
+    walk.z = PLAYER_START.z;
+    walk.yaw = BOOT_YAW;
+    walk.pitch = bootPitch();
+    bobPhase = 0;
+  },
   // The two shore points along x = 0 — the level set heightAt(0, z) ==
   // waterLevel of the shared isInLake rule — projected through the live
   // camera to canvas pixel rows. The water band lies between them.
