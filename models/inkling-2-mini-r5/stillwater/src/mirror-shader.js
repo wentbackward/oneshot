@@ -126,6 +126,34 @@ export const SHORE_FEATHER_FAR_BOOST = 3;
 export const SHORE_BLEND_WIDTH_M = 5; // metres each side of the level set the band reaches
 export const SHORE_BLEND_WEIGHT = 0.35; // fade weight at the level set inside the band
 export const MIRROR_SHORE_CALM = 0.2; // share of the ripple distortion left inside the band
+// The grass soften (fix round 2 finding 4, ticket 282): the mirror began
+// reflecting the grass band, and the dark olive blades smeared the water
+// near the far shore as broken blotches. Inside the far shore band the
+// reflection mixes toward the warm shore tint by this share, so the lit
+// far shore reflects as a smooth warm mirror with the grass contribution
+// tinted warm; open water keeps its untouched mirror.
+export const MIRROR_GRASS_SOFTEN = 0.55;
+// The collar soften (fix round 3 E, ticket 282): the grazing mirror sample
+// carries the bright horizon glow into the shallow waterline ring and reads
+// as a pale collar round the whole lake. Inside the shore fade band the
+// sample mixes toward the warm shore tint by this share, keyed to the mask
+// distance, so the waterline reads as warm shallow water on every arc.
+export const SHORE_REFLECT_SOFTEN = 0.85;
+// The inner soil weighting (fix round 6 look 3, ticket 282, eighth listing):
+// the pale concrete rim survived the sample soften because the OUTGOING
+// light still held forty percent of the bright grazing mirror at the level
+// set (the fade weight caps at 0.6), and on the bank side the water plane's
+// alpha feather laid that mirror over the soil at partial alpha. The inner
+// term now tints the outgoing light to the shore tone at full weight over a
+// band centred on the level set that reaches the feather on both sides, so
+// the waterline closes onto soil and no pale rim remains; outside the band
+// the 0.6 ceiling keeps the mirror readable (water-mask pin). A wider
+// water-side reach was captured and REJECTED: it painted a brown shelf over
+// the near lake's mirror (round-6 capture i), trading the hairline for a
+// worse frame; the residue hairline is the grazing mirror edge against the
+// banked dark lake tone (ticket 281), recorded in the round-6 report.
+export const SHORE_INNER_WEIGHT = 0.9;
+export const SHORE_INNER_BAND_M = 2.6;
 // The extra cross-blur texels inside the far band: a wider cross blur
 // averages the comb away; outside it the taps stay at the sharp grazing
 // radius.
@@ -216,6 +244,18 @@ export function patchMirrorFragmentGlsl(glsl) {
 					reflectionSample += texture2D( mirrorSampler, tapUV + vec2( 0.0, tapR ) ).rgb;
 					reflectionSample += texture2D( mirrorSampler, tapUV - vec2( 0.0, tapR ) ).rgb;
 					reflectionSample *= 0.2;
+					// Fix round 2 finding 4: inside the far shore band the
+					// mirrored grass band read as dark olive blotches; the
+					// sample softens toward the warm shore tone so the lit
+					// far shore reflects as a smooth warm mirror.
+					reflectionSample = mix( reflectionSample, uShoreTint, ${fmt(MIRROR_GRASS_SOFTEN)} * farShore );
+					// Fix round 3 E (ticket 282 collar): the shallow waterline
+					// ring mirrored the bright horizon glow at grazing incidence
+					// and read as a pale collar round the whole lake. The far
+					// gate above leaves the near arcs untouched, so the grazing
+					// sample softens toward the shore tint across the whole
+					// shore fade band, keyed to the mask distance.
+					reflectionSample = mix( reflectionSample, uShoreTint, ${fmt(SHORE_REFLECT_SOFTEN)} * smoothstep( ${fmt(-SHORE_MASK.fadeM)}, 0.0, shoreD ) );
 					// Round-6 finding 2: beyond the mirror camera's cone the
 					// sample clamps to the rim texel, and the steep near water
 					// mirrors the upper sky veil into a lavender-blue blotch.
@@ -237,7 +277,7 @@ export function patchMirrorFragmentGlsl(glsl) {
 					float feather = ${fmt(featherM)} * farBoost;
 					float fadeBand = ${fmt(fadeM)} * farBoost;
 					float cover = 1.0 - smoothstep( -feather, feather, shoreD );
-					float fade = max( smoothstep( -fadeBand, 0.0, shoreD ) * uShoreFade, ${fmt(SHORE_BLEND_WEIGHT)} * farShore );
+					float fade = max( smoothstep( -fadeBand, 0.0, shoreD ) * uShoreFade, max( ${fmt(SHORE_BLEND_WEIGHT)} * farShore, ${fmt(SHORE_INNER_WEIGHT)} * ( 1.0 - smoothstep( 0.0, ${fmt(SHORE_INNER_BAND_M)}, abs( shoreD ) ) ) ) );
 					outgoingLight = mix( outgoingLight, uShoreTint, fade );
 					// Round-6 finding 2: the near water's body takes the dark
 					// shore tone, so the near water reads dark and clear instead

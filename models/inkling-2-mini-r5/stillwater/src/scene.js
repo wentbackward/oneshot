@@ -20,6 +20,7 @@ import { DETAIL_SPEC, greyData, mapFragmentGlsl, normalData, normalFragmentGlsl,
 import { createWater, createShoreBand, sunDirectionFor, RIPPLE_TIME_RATE } from './water.js';
 import { createCloudDome } from './clouds.js';
 import { createProductState } from './state.js';
+import { buildGrass, windStrengthFor, viewSpaceSunDirection, PLAYER_START } from './grass.js';
 import { verticalFovFor } from './fov.js';
 import { tokens } from './design/tokens.js';
 
@@ -57,7 +58,7 @@ const scene = new THREE.Scene();
 // adapts between the fov tokens' min/max, at boot and on every resize.
 const bootAspect = viewportAspect();
 const camera = new THREE.PerspectiveCamera(verticalFovFor(bootAspect, fov), bootAspect, 0.1, 20000);
-camera.position.set(0, heightAt(0, -36) + eyeHeight, -36);
+camera.position.set(PLAYER_START.x, heightAt(PLAYER_START.x, PLAYER_START.z) + eyeHeight, PLAYER_START.z);
 camera.lookAt(LOOK_AT.x, LOOK_AT.y, LOOK_AT.z);
 
 // --- sky and environment (SKILL.md §3) ---
@@ -395,6 +396,17 @@ const water = createWater();
 scene.add(water);
 scene.add(createShoreBand());
 
+// --- grass (ticket 282): one instanced batch of blades round the player ---
+// The count is the quality tier's; the batch plants through grassAllowedAt,
+// so no blade grows in water or on cliffs, and none plants inside the water
+// mask's feather. The sway runs in the vertex shader; the frame loop below
+// feeds uTime and the reduced-motion wind strength.
+const grass = buildGrass(tokens.quality[tokens.quality.default].grassCount, {
+  centre: PLAYER_START,
+  sunDirection: sunDir,
+});
+scene.add(grass);
+
 // --- post chain (SKILL.md §11): render, bloom, output, vignette ---
 const target = new THREE.WebGLRenderTarget(innerWidth, innerHeight,
   { type: THREE.HalfFloatType, samples: 4 });
@@ -445,6 +457,23 @@ renderer.setAnimationLoop(() => {
   // otherwise it advances at RIPPLE_TIME_RATE (SKILL.md §8).
   water.material.uniforms.eye.value.copy(camera.position);
   water.material.uniforms.time.value = elapsed * RIPPLE_TIME_RATE;
+  // The grass wind (ticket 282): uTime rides the scene clock and uWind is
+  // 1 - state.reducedMotion, so reduced motion freezes the blades upright.
+  // The rim sun (fix round 2 MUST 1): the fragment injection dots a
+  // view-space normal, so the world sun is re-derived into the uniform
+  // through the camera's inverse rotation every frame.
+  // All three assignments write numbers or vectors into existing uniform
+  // slots: no allocation.
+  const grassShader = grass.material.userData.shader;
+  if (grassShader) {
+    grassShader.uniforms.uTime.value = elapsed;
+    grassShader.uniforms.uWind.value = windStrengthFor(state.reducedMotion);
+    viewSpaceSunDirection(grassShader.uniforms.uSunDir.value, sunDir, camera);
+    // The haze tone tracks the live fog colour (fix round 6 look 2): the
+    // far blades melt into the same haze the hills sit in, through the
+    // palette crossfade.
+    grassShader.uniforms.uHazeColor.value.copy(scene.fog.color);
+  }
   core.quaternion.copy(camera.quaternion);
   halo.quaternion.copy(camera.quaternion);
   key.position.copy(camera.position).addScaledVector(keyDir, KEY_STANDOFF);
@@ -500,5 +529,41 @@ window.__stillwaterDebug = Object.freeze({
       far: toRow(crossings[crossings.length - 1]),
       crossings: Object.freeze(crossings),
     });
+  },
+  // The foreground grass band (ticket 282 motion proof): canvas pixel rows
+  // covering the near-bank blades of the pinned frame, from eight to twenty-
+  // eight metres ahead of the player start at mid-blade height. Canvas rows
+  // grow downward, so `near` is the LARGER row and `far` the smaller — the
+  // order contract of projectShorelineRows above.
+  grassBandRows: () => {
+    const v = new THREE.Vector3();
+    const rows = [];
+    for (let ahead = 8; ahead <= 28; ahead += 4) {
+      const z = PLAYER_START.z + ahead;
+      v.set(0, heightAt(0, z) + 0.45, z).project(camera);
+      const row = ((1 - v.y) / 2) * renderer.domElement.height;
+      rows.push(Math.max(0, Math.min(renderer.domElement.height - 1, row)));
+    }
+    return Object.freeze({
+      near: Math.max(...rows),
+      far: Math.min(...rows),
+      rows: Object.freeze(rows),
+    });
+  },
+  // Forces the reduced-motion flag for the motion proof (the OS query keeps
+  // authority in normal use; the proof drives the freeze through this hook).
+  setReducedMotion: (on) => {
+    state.reducedMotion = Boolean(on);
+  },
+  // The grass budget (ticket 282, skill §14): how many grass batches the
+  // scene holds, and the draw calls of one frame rendered with the composer
+  // bypassed. The extra render is a measurement frame; the loop resumes.
+  grassBudget: () => {
+    let grassMeshes = 0;
+    scene.traverse((object) => {
+      if (object.isInstancedMesh && object.userData.isGrassBatch) grassMeshes++;
+    });
+    renderer.render(scene, camera);
+    return Object.freeze({ grassMeshes, drawCalls: renderer.info.render.calls });
   },
 });

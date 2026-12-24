@@ -83,6 +83,7 @@ import {
   patchMirrorFragmentGlsl,
 } from "../stillwater/src/mirror-shader.js";
 import * as mirrorShaderModule from "../stillwater/src/mirror-shader.js";
+import { SHORE_MASK } from "../stillwater/src/lake.js";
 import { tokens } from "../stillwater/src/design/tokens.js";
 
 const sandbox = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -207,6 +208,7 @@ const { fmt: fmtGlsl, MIRROR_NEAR_FRUSTUM_BLEND: frustBlend,
   SHORE_FAR_GATE_START_M: farStart, SHORE_FAR_GATE_FULL_M: farFull,
   SHORE_FEATHER_FAR_BOOST: farBoost,
   SHORE_BLEND_WIDTH_M: blendWidth, SHORE_BLEND_WEIGHT: blendWeight,
+  SHORE_INNER_WEIGHT: innerWeight, SHORE_INNER_BAND_M: innerBand,
   MIRROR_SHORE_CALM: shoreCalm } = mirrorShaderModule;
 const ef = typeof fmtGlsl === "function" ? fmtGlsl : (v) => String(v);
 check("GLSL floats print as clean literals",
@@ -240,11 +242,48 @@ check("the shore feather widens with distance and a warm band closes the far wat
     && Number.isFinite(shoreCalm) && shoreCalm > 0 && shoreCalm < 1
     && patched.includes(`float farShore = exp( -( shoreD * shoreD ) / ( ${ef(blendWidth ?? 0)} * ${ef(blendWidth ?? 0)} ) ) * smoothstep( ${ef(farStart ?? 0)}, ${ef(farFull ?? 0)}, distance );`)
     && patched.includes(`distortion * mix( 1.0, ${ef(shoreCalm ?? 0)}, farShore )`)
-    && patched.includes(`float fade = max( smoothstep( -fadeBand, 0.0, shoreD ) * uShoreFade, ${ef(blendWeight ?? 0)} * farShore );`)
+    && patched.includes(`max( ${ef(blendWeight ?? 0)} * farShore, ${ef(innerWeight ?? 0)} * ( 1.0 - smoothstep( 0.0, ${ef(innerBand ?? 0)}, abs( shoreD ) ) ) )`)
     && Number.isFinite(mirrorShaderModule.MIRROR_SHORE_TAP_TEXELS)
     && mirrorShaderModule.MIRROR_SHORE_TAP_TEXELS > 0
     && patched.includes(`uTapGraze * tapG + ${ef(mirrorShaderModule.MIRROR_SHORE_TAP_TEXELS ?? 0)} * farShore;`),
   `feather ${farStart}-${farFull} x${farBoost}, band ${blendWidth} m @ ${blendWeight}, calm ${shoreCalm}`);
+// 13. fix round 2 finding 4 (ticket 282): the mirror began reflecting the
+//     grass band and the dark olive blades smeared the water near the far
+//     shore. Inside the far shore band the reflection now softens toward
+//     the warm shore tint, so the lit far shore reflects as a smooth warm
+//     mirror with the grass contribution tinted warm.
+const soften = mirrorShaderModule.MIRROR_GRASS_SOFTEN;
+check("the far shore band softens the mirrored grass toward the warm shore tint",
+  Number.isFinite(soften) && soften > 0 && soften <= 1
+    && patched.includes(`reflectionSample = mix( reflectionSample, uShoreTint, ${ef(soften ?? 0)} * farShore );`),
+  `soften=${soften}`);
+
+// 13b. fix round 3 E (ticket 282 collar): the shallow waterline ring mirrored
+//      the bright horizon glow at grazing incidence and read as a pale collar
+//      round the whole lake. The distance-gated far soften left the near arcs
+//      untouched, so the grazing SAMPLE now softens toward the shore tint
+//      across the whole shore fade band (smoothstep over -fadeM..0 of the
+//      mask distance), not only inside the far gate.
+// 13c. fix round 6 (look 3, eighth listing): the pale rim survived the
+//      sample soften because the OUTGOING light still kept 40 percent of the
+//      bright grazing mirror at the level set (fade weight 0.6). The inner
+//      term now tints the outgoing light to the soil tone at full weight over
+//      a band centred on the level set reaching the feather on both sides, so
+//      the waterline closes onto soil; the 0.6 ceiling outside it keeps the
+//      mirror readable (water-mask pin).
+const shoreInner = mirrorShaderModule.SHORE_INNER_WEIGHT;
+const shoreInnerBand = mirrorShaderModule.SHORE_INNER_BAND_M;
+check("the waterline band tints to soil at full weight (round 6 look 3)",
+  Number.isFinite(shoreInner) && shoreInner >= 0.85 && shoreInner <= 1
+    && Number.isFinite(shoreInnerBand) && shoreInnerBand > 0 && shoreInnerBand <= 3
+    && patched.includes(`max( ${ef(blendWeight ?? 0)} * farShore, ${ef(shoreInner ?? 0)} * ( 1.0 - smoothstep( 0.0, ${ef(shoreInnerBand ?? 0)}, abs( shoreD ) ) ) )`),
+  `inner weight ${shoreInner} over ${shoreInnerBand} m`);
+const reflectSoften = mirrorShaderModule.SHORE_REFLECT_SOFTEN;
+const { fadeM: pinFadeM } = SHORE_MASK;
+check("the whole shore band softens the grazing mirror sample, not only the far gate",
+  Number.isFinite(reflectSoften) && reflectSoften > 0 && reflectSoften <= 1
+    && patched.includes(`reflectionSample = mix( reflectionSample, uShoreTint, ${ef(reflectSoften ?? 0)} * smoothstep( ${ef(-pinFadeM)}, 0.0, shoreD ) );`),
+  `reflectSoften=${reflectSoften}`);
 
 // --- 6. the masked waterline patch lands on the real vendor source --------
 const SINGLE_SAMPLE =

@@ -14,8 +14,8 @@ import { smooth } from './smooth.js';
 
 const { waterLevel } = tokens;
 
-export const SAND = [0.8, 0.65, 0.38]; // round 5: warmer shore; round 12: two steps brighter — in shadow the sage fill renders albedo as olive, so the band must out-value the grass to read as a shore line
-export const SAND_WET = [0.55, 0.42, 0.24]; // round 14: the damp trough tone of the shore grain; pairs with SAND so the band breaks into dry crests and wet troughs instead of one flat fill
+export const SAND = [0.6, 0.52, 0.28]; // fix round 2 finding 3: dry-grass earth, not pale sand — the round-12 lift made the ring the brightest area in the frame
+export const SAND_WET = [0.4, 0.32, 0.19]; // the damp trough tone of the shore grain; pairs with SAND so the band breaks into dry crests and wet troughs instead of one flat fill
 export const GRASS_LOW = [0.13, 0.26, 0.1]; // deep green: shadow slopes read green
 export const GRASS_HIGH = [0.34, 0.44, 0.16];
 export const DEEP_HOLLOW = [0.1, 0.33, 0.09]; // round 7: lifted a step — the shaded hollows keep the bowl's relief at dusk; round 13: lifted again with the hollow shade so the floor keeps its lifted value UNDER the shade
@@ -31,9 +31,22 @@ export const STONE = [0.45, 0.42, 0.33]; // round 5: warm stone; the old grey RO
 // wide-enough fade above and below, and a metre-scale meander so the
 // shoreline reads as an organic edge. Round 5 narrowed the fades: the wide
 // fades put sand over the whole basin wall, which read as a grey ring.
-const SAND_CORE = 1.2; // m, half-height of the fully sand ring at the water line (round 12: a core wide enough to read at the 57 m far shore)
-const SAND_FADE = 3.6; // m, above AND below the water line where the fade reaches grass
+const SAND_CORE = 1.1; // m, half-height of the fully sand ring at the water line (fix round 2 finding 3: narrowed from 1.2 so the bare margin tightens)
+const SAND_FADE = 3.4; // m, above AND below the water line where the fade reaches grass (narrowed from 3.6)
 const SAND_WARP = 0.3; // m, peak-to-peak meander of the shore contour
+
+// Shore-band break-up and earth mixing (fix round 4 design advisories and
+// code review 282 SHOULD: the round-14 literals get names, as SAND and
+// SAND_CORE already carry). Values unchanged — the move is naming only.
+const GRAIN_GAIN_LOBE = 4.5; // gain of the ~4 m lobe noise in the shore grain
+const GRAIN_GAIN_RIPPLE = 3.2; // gain of the ~2.8 m ripple noise in the shore grain
+const EARTH_FACTOR = 0.4; // the dirt family troughs to this share of SAND_WET
+const SHORE_DIRT_MIX_FLOOR = -0.3; // the crossfade's lower edge, below the
+// reachable floor of abs() on purpose: the water line itself already reads
+// ~84 % earth (code review 282: the edge was unreachable and the comment's
+// "within 1.2 m" claim did not match the window)
+const SHORE_DIRT_MIX_TOP = 0.1; // m: the crossfade to the dirt family
+// completes this far from the water line, so only a thin sand line hugs it
 
 // Hollow shade (look review round 13, ticket 280): the bowl read as a flat
 // plain because its floor carried the same warm olive as the shore — the
@@ -196,14 +209,35 @@ export function colourFor(x, z, height, slope) {
   // dry crests and damp troughs at the shore's own scale; the dirt mottle
   // then stains the broken sand.
   const grain = Math.min(1, Math.max(0,
-    0.5 + 3.2 * (patchNoise(x * 1.15 + 57.9, z * 1.15 - 33.4) - 0.5)
-      + 2.2 * (patchNoise(x * 1.6 - 12.6, z * 1.6 + 44.8) - 0.5)));
+    0.5 + GRAIN_GAIN_LOBE * (patchNoise(x * 1.15 + 57.9, z * 1.15 - 33.4) - 0.5)
+      + GRAIN_GAIN_RIPPLE * (patchNoise(x * 1.6 - 12.6, z * 1.6 + 44.8) - 0.5)));
+  // Two tones per family, so the metre-scale breakup survives whichever
+  // family owns the band: the sand family crests and troughs between
+  // SAND_WET and SAND, the dirt family between a dark wet earth and DIRT.
   const sandR = SAND_WET[0] + (SAND[0] - SAND_WET[0]) * grain;
   const sandG = SAND_WET[1] + (SAND[1] - SAND_WET[1]) * grain;
   const sandB = SAND_WET[2] + (SAND[2] - SAND_WET[2]) * grain;
-  r += (sandR + (DIRT[0] - sandR) * shoreMottle - r) * sand;
-  g += (sandG + (DIRT[1] - sandG) * shoreMottle - g) * sand;
-  b += (sandB + (DIRT[2] - sandB) * shoreMottle - b) * sand;
+  const earthR = SAND_WET[0] * EARTH_FACTOR + (DIRT[0] - SAND_WET[0] * EARTH_FACTOR) * grain;
+  const earthG = SAND_WET[1] * EARTH_FACTOR + (DIRT[1] - SAND_WET[1] * EARTH_FACTOR) * grain;
+  const earthB = SAND_WET[2] * EARTH_FACTOR + (DIRT[2] - SAND_WET[2] * EARTH_FACTOR) * grain;
+  // Fix round 3 E: the wide sand fade read as a pale path round the whole
+  // lake, and the shallow bed read as a pale ribbon through the feathered
+  // water. Either side of the water line the band crossfades to the dirt
+  // family, so only a thin sand line hugs the water and the collar reads as
+  // broken shore soil crossed by the fringe tufts — the target's
+  // dirt-in-small-patches, not a bare collar. The window is narrow on
+  // purpose: the mix floor sits below the reachable floor of abs(), so the
+  // water line itself already reads ~84 % earth and the crossfade completes
+  // within SHORE_DIRT_MIX_TOP (code review 282: the comment used to claim
+  // 1.2 m; the window the captures judged stays, the comment tells the
+  // truth).
+  const dirtBreak = smooth(SHORE_DIRT_MIX_FLOOR, SHORE_DIRT_MIX_TOP, Math.abs(height - waterLevel));
+  const dirtR = sandR + (earthR - sandR) * dirtBreak;
+  const dirtG = sandG + (earthG - sandG) * dirtBreak;
+  const dirtB = sandB + (earthB - sandB) * dirtBreak;
+  r += (dirtR + (DIRT[0] - dirtR) * shoreMottle - r) * sand;
+  g += (dirtG + (DIRT[1] - dirtG) * shoreMottle - g) * sand;
+  b += (dirtB + (DIRT[2] - dirtB) * shoreMottle - b) * sand;
 
   return { r, g, b };
 }

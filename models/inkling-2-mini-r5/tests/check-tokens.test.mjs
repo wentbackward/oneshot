@@ -59,6 +59,20 @@ try {
   // 4. The real sandbox tree passes.
   r = run(root);
   if (r.code !== 0) fail(`the real sandbox tree failed the check: ${r.out.trim()}`);
+
+  // 5. Fix round 3 SHOULD I: the checker must not flag the setHSL METHOD
+  //    (a word-boundary before hsl( ), so `setHSL(` no longer matches), but
+  //    a true `hsl(...)` literal still fails.
+  rmSync(path.join(tmp, "stillwater", "src", "design"), { recursive: true, force: true });
+  writeFileSync(path.join(tmp, "stillwater", "src", "method.js"),
+    "const c = new Color();\nc.setHSL(0.2, 0.3, 0.4);\n");
+  r = run(tmp);
+  if (r.code !== 0) fail(`a setHSL method call was flagged as a colour literal: ${r.out.trim()}`);
+  writeFileSync(path.join(tmp, "stillwater", "src", "literal.js"),
+    "const c = 'hsl(120, 50%, 50%)';\n");
+  r = run(tmp);
+  if (r.code === 0) fail("an hsl(...) colour literal did not fail the check");
+  rmSync(path.join(tmp, "stillwater", "src", "literal.js"), { force: true });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
