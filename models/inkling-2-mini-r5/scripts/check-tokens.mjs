@@ -8,7 +8,10 @@
 //   .mjs file under <root>/stillwater/, each path normalised relative to
 //   <root>. A file fails when it contains a hex literal (# followed by 3,
 //   4, 6 or 8 hex digits) or an rgb( / hsl( literal (case-insensitive,
-//   including the a-variants).
+//   including the a-variants). The colour-function alternatives sit behind a
+//   word boundary (fix round 3 SHOULD I), so a method call such as
+//   color.setHSL(...) is not mistaken for an `hsl(` literal — the alias
+//   workaround the false positive taught is retired with it.
 //
 // Exclusions by normalised path: a file ending stillwater/src/design/
 // tokens.js (the one exception — the token file owns the literals) and any
@@ -29,7 +32,7 @@ if (!existsSync(tree)) process.exit(0); // no product tree yet
 
 const EXT = new Set([".html", ".css", ".js", ".mjs"]);
 const TOKEN_FILE = "stillwater/src/design/tokens.js";
-const BAD = /#[0-9a-fA-F]{3,8}|rgba?\(|hsla?\(/i;
+const BAD = /#[0-9a-fA-F]{3,8}|\brgba?\(|\bhsla?\(/i;
 
 function walk(dir) {
   const out = [];

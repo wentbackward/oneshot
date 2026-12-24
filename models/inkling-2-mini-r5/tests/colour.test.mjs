@@ -30,12 +30,21 @@ const check = (name, ok, detail = "") => {
     console.error(`FAIL ${name} ${detail}`);
   }
 };
-const apart = (a, b) =>
-  Math.abs(a.r - b.r) >= 0.1 && Math.abs(a.g - b.g) >= 0.1 && Math.abs(a.b - b.b) >= 0.1;
-
 const basin = colourFor(0, 0, waterLevel + 0.2, 0.05);
 const hilltop = colourFor(60, 60, 7, 0.05);
-check("basin band and hilltop band differ in every channel", apart(basin, hilltop),
+// Supersession (fix round 3, ticket 282 collar finding): the old pin asked
+// every channel to differ by 0.1 between the basin band and the hilltop —
+// thresholds tuned when the basin band was bright pale sand. The collar fix
+// turns the shore band to broken shore earth (red-lead), which sits close to
+// the dry hilltop in value; the pin's intent — the two bands never collapse
+// into one wash — now reads as: opposite hue leads (earth red-leads, dry top
+// green-leads) AND at least one channel apart by 0.1. Both tones keep their
+// family under grain, so the separation is stable, not a coin flip.
+const apart = (a, b) =>
+  ((a.g - a.r) < 0) !== ((b.g - b.r) < 0)
+  && Math.max(Math.abs(a.r - b.r), Math.abs(a.g - b.g), Math.abs(a.b - b.b)) >= 0.1;
+check("basin band and hilltop band differ in hue lead and value",
+  apart(basin, hilltop),
   `basin=${JSON.stringify(basin)} hilltop=${JSON.stringify(hilltop)}`);
 
 // The ticket's steep/flat pair sits at ONE position: colourFor(60, 60, 2, 0.3)

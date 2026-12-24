@@ -4,8 +4,8 @@
 ### Brief
 - [ ] A calm first-person walk through a valley at dusk — #284
 - [x] A serverless, browser-only app using Three.js — #280
-- [ ] Terrain, sky, water and grass made in code and shaders, with no image or model files — #282
-- [ ] Rolling hills, a still lake and long grass that moves in the wind — #282
+- [x] Terrain, sky, water and grass made in code and shaders, with no image or model files — #282
+- [x] Rolling hills, a still lake and long grass that moves in the wind — #282
 - [ ] A sky that moves from dawn to night with a slider — #283
 - [ ] The light, the sky colour and the fog change together, so every time of day looks like one painting — #283
 - [ ] WASD walks, the mouse looks around, and the walker stays on the ground — #284
@@ -16,7 +16,7 @@
 - [ ] Movement: WASD walks, mouse looks around in first person; the walker follows the ground and cannot walk into the lake or off the edge of the world — #284
 - [x] Sky and light: A sky with a sun; the slider sets the time of day (dawn, noon, dusk, night) and the sun position, light colour, sky colour and fog change together; stars show at night — #280
 - [x] Water: The lake reflects the sky and the hills, with soft moving ripples, and reflects more at low angles (Fresnel) — #281
-- [ ] Grass: Many grass blades, drawn as one instanced batch, sway in the wind — #282
+- [x] Grass: Many grass blades, drawn as one instanced batch, sway in the wind — #282
 - [x] Fog: Distance fog blends the far hills into the sky colour at every time of day — #280
 - [ ] Sound: A wind sound made in code, and quiet birds at dawn; both follow the volume setting — #285
 - [ ] Photo mode: One key hides every control and the HUD, and a second key saves the current view as a PNG — #287
@@ -34,6 +34,7 @@
 - [ ] Motion: slow and soft (grass sway, ripples, the walk). With reduced motion on, the grass and the water are still and the time of day changes without animation. — #283
 - [ ] Sound: soft and low; no sound starts before the user's first action. — #285
 - [ ] (new) Water look consensus: the lake ships as-is. The look stage reached its six-round cap without agreement on the frame — pale shore ring, blocky mirrored hills, striped sun glitter, patchy teal sky, uniform copper lake body. Deferred to a later iteration by operator decision 2026-12-23 (trail: #281 comment 8000982881)
+- [ ] (new) Meadow look consensus: the meadow ships as-is at the six-round look cap of #282. Open deltas — coverage continuity from canopy to waterline on the side arcs, per-arc shore collar, low-sun rim response on blades, arched blade flow on phone. The palette-light lever is owned by #283. Carried by operator posture 2026-12-24, following the water-look precedent (trail: #282 comments 8019948271, 8020034060)
 
 ### Reference images
 - [ ] Each capture of the walk is compared with the target for the same view; a target listed in the folder's PLACEHOLDERS file is compared with the photos instead — #290

@@ -16,6 +16,8 @@
 //   - scene ranges (wind, waves, sway, water, walk, bob, fov, transitions);
 //   - quality tiers: low < medium < high for grassCount and reflectionSize,
 //     every value in its allowed band;
+//   - the grass group (ticket #282): placement tolerances, blade shape and
+//     the blade palette, every value in its band;
 //   - the four `times` palettes carry every required key in its range.
 //
 // Run: node tests/tokens.test.mjs
@@ -87,7 +89,7 @@ const REQUIRED_GROUPS = [
   "colours", "type", "typeFamilies", "spacing", "durations", "easing", "radii",
   "border", "shadow", "soundLevels", "birdScaleHz", "birdBand", "windSpeed",
   "waveSize", "swayPeriod", "waterLevel", "walkSpeed", "eyeHeight", "walkBob",
-  "fov", "timeTransition", "quality", "times",
+  "fov", "timeTransition", "quality", "grass", "times",
 ];
 for (const g of REQUIRED_GROUPS) {
   if (!(g in tokens)) fail(`missing group: ${g}`);
@@ -169,6 +171,117 @@ if (isNum(q.low?.reflectionSize) && isNum(q.medium?.reflectionSize) && isNum(q.h
   if (!(q.low.reflectionSize < q.medium.reflectionSize && q.medium.reflectionSize < q.high.reflectionSize)) {
     fail(`quality: reflectionSize not increasing low < medium < high (${q.low.reflectionSize}, ${q.medium.reflectionSize}, ${q.high.reflectionSize})`);
   }
+}
+
+// ---- grass (ticket #282) ---------------------------------------------------
+// The blade batch's design values: placement tolerances, blade shape and the
+// blade palette. The ticket pins the numbers; the tokens name them so no
+// literal hides in the scene modules.
+const gr = tokens.grass ?? {};
+inRange("grass.radius", gr.radius, 40, 120);
+inRange("grass.dryMargin", gr.dryMargin, 0.05, 1); // floor 0.05 since fix round 3 E
+inRange("grass.slopeMax", gr.slopeMax, 0.2, 1.5);
+inRange("grass.recentreShare", gr.recentreShare, 0.1, 0.9);
+inRange("grass.bladeWidth", gr.bladeWidth, 0.02, 0.2);
+inRange("grass.bladeLength", gr.bladeLength, 0.5, 2);
+if (!Number.isInteger(gr.bladeSegments) || gr.bladeSegments < 1 || gr.bladeSegments > 8) {
+  fail(`grass.bladeSegments: ${JSON.stringify(gr.bladeSegments)} is not an integer in 1..8`);
+}
+inRange("grass.bladeBend", gr.bladeBend, 0, 0.5);
+inRange("grass.rootSink", gr.rootSink, 0, 0.2);
+inRange("grass.heightMin", gr.heightMin, 0.2, 1);
+inRange("grass.heightMax", gr.heightMax, 0.3, 2.5);
+if (isNum(gr.heightMin) && isNum(gr.heightMax) && !(gr.heightMin < gr.heightMax)) {
+  fail(`grass: heightMin ${gr.heightMin} must stay under heightMax ${gr.heightMax}`);
+}
+inRange("grass.widthScaleMin", gr.widthScaleMin, 0.9, 2); // fix round 5 look 2: the width floor closes the foreground ground gaps
+inRange("grass.widthScaleMax", gr.widthScaleMax, 0.5, 3);
+if (isNum(gr.widthScaleMin) && isNum(gr.widthScaleMax) && !(gr.widthScaleMin <= gr.widthScaleMax)) {
+  fail(`grass: widthScaleMin ${gr.widthScaleMin} must stay under widthScaleMax ${gr.widthScaleMax}`);
+}
+for (const key of ["rootColor", "tipColor", "rimColor"]) {
+  if (!isHex6(gr[key])) fail(`grass.${key}: ${JSON.stringify(gr[key])} is not a #rrggbb string`);
+}
+inRange("grass.hueMin", gr.hueMin, 0, 1);
+inRange("grass.hueSpan", gr.hueSpan, 0, 0.2);
+inRange("grass.saturation", gr.saturation, 0, 1);
+inRange("grass.lightnessBase", gr.lightnessBase, 0, 1);
+inRange("grass.lightnessSpan", gr.lightnessSpan, 0, 0.28); // fix round 5 look 4: the per-blade contrast cap keeps mid-band clumps readable
+inRange("grass.rimStrength", gr.rimStrength, 0, 2);
+inRange("grass.backlitStrength", gr.backlitStrength, 0, 2);
+inRange("grass.backlitPower", gr.backlitPower, 0.5, 3);
+// Fix round 2 (review 282): the eight look literals that hid in grass.js
+// move here by name — the one-place rule — plus the density-fade tokens
+// the carpet and the hill fade need.
+inRange("grass.normalUp", gr.normalUp, 0, 1);
+inRange("grass.envMapIntensity", gr.envMapIntensity, 0, 2);
+inRange("grass.rimHeightBase", gr.rimHeightBase, 0, 1);
+inRange("grass.rimHeightGain", gr.rimHeightGain, 0, 1);
+inRange("grass.gustPhaseRate", gr.gustPhaseRate, 0, 2);
+inRange("grass.ampBase", gr.ampBase, 0, 0.2);
+inRange("grass.ampGust", gr.ampGust, 0, 0.5);
+inRange("grass.ampZ", gr.ampZ, 0, 0.3);
+inRange("grass.radiusBias", gr.radiusBias, 0.6, 3);
+inRange("grass.clumpFrequency", gr.clumpFrequency, 0.05, 1);
+inRange("grass.clumpFloor", gr.clumpFloor, 0.6, 0.8); // the design review's 0.6 fill floor folds into the one band (fix round 5 nit 8)
+inRange("grass.hillFadeStart", gr.hillFadeStart, 0.5, 8);
+inRange("grass.hillFadeEnd", gr.hillFadeEnd, 4, 25);
+inRange("grass.slopeFadeStart", gr.slopeFadeStart, 0.02, 1);
+inRange("grass.hillSizeShrink", gr.hillSizeShrink, 0, 0.8);
+inRange("grass.shoreFringeShare", gr.shoreFringeShare, 0.05, 0.4);
+inRange("grass.shoreFringeMin", gr.shoreFringeMin, 0, 2);
+inRange("grass.shoreFringeMax", gr.shoreFringeMax, 2, 8);
+inRange("grass.shoreFringeWidth", gr.shoreFringeWidth, 1, 4);
+// Fix round 4 (design advisories): the fringe inward-bias exponent leaves the
+// grass.js literal for the token file, and the fringe height trim gets its
+// name — lone blades must stay inside the carpet's reach over the water.
+inRange("grass.shoreFringeBias", gr.shoreFringeBias, 1, 3);
+inRange("grass.shoreFringeHeight", gr.shoreFringeHeight, 0.2, 1);
+// Fix round 4 (lone blades): blade height couples to the clump tone so the
+// density dips stay low; the coupling share stays under 0.8 so tuft edges
+// never vanish.
+inRange("grass.clumpHeightCoupling", gr.clumpHeightCoupling, 0, 0.8);
+// Fix round 3 (review 282): the wildness, shade and distance-fade tokens.
+// The design review asks the clump acceptance to fill bare earth: the floor
+// never drops under 0.6 again.
+inRange("grass.leanMax", gr.leanMax, 0, 1);
+inRange("grass.curveSpread", gr.curveSpread, 0, 1);
+inRange("grass.rootShade", gr.rootShade, 0, 1);
+inRange("grass.pocketShade", gr.pocketShade, 0, 1);
+inRange("grass.distanceFadeStart", gr.distanceFadeStart, 10, 20); // fix round 5 look 4: the far blend starts early enough to kill the mid-band sparkle
+inRange("grass.distanceFadeEnd", gr.distanceFadeEnd, 40, 400);
+if (isNum(gr.distanceFadeStart) && isNum(gr.distanceFadeEnd) && !(gr.distanceFadeStart < gr.distanceFadeEnd)) {
+  fail(`grass: distanceFadeStart ${gr.distanceFadeStart} must stay under distanceFadeEnd ${gr.distanceFadeEnd}`);
+}
+if (!isHex6(gr.farMatColor)) fail(`grass.farMatColor: ${JSON.stringify(gr.farMatColor)} is not a #rrggbb string`);
+if (isNum(gr.shoreFringeMin) && isNum(gr.shoreFringeMax) && !(gr.shoreFringeMin < gr.shoreFringeMax)) {
+  fail(`grass: shoreFringeMin ${gr.shoreFringeMin} must stay under shoreFringeMax ${gr.shoreFringeMax}`);
+}
+if (isNum(gr.hillFadeStart) && isNum(gr.hillFadeEnd) && !(gr.hillFadeStart < gr.hillFadeEnd)) {
+  fail(`grass: hillFadeStart ${gr.hillFadeStart} must stay under hillFadeEnd ${gr.hillFadeEnd}`);
+}
+// Fix round 6 (review 282): the sway, rim and clump constants moved out of
+// grass.js into the token file with unchanged values, and the round-6 look
+// levers (tip sheen, haze blend) join the bands. The moved numbers are
+// pinned by equality in grass.test.mjs; the bands guard future retunes.
+inRange("grass.phaseX", gr.phaseX, 0, 1);
+inRange("grass.phaseZ", gr.phaseZ, 0, 1);
+inRange("grass.swayZRate", gr.swayZRate, 0, 1.5);
+inRange("grass.rimPower", gr.rimPower, 0.5, 5);
+inRange("grass.clumpNoiseLo", gr.clumpNoiseLo, 0, 0.6);
+inRange("grass.clumpNoiseHi", gr.clumpNoiseHi, 0.4, 1);
+if (isNum(gr.clumpNoiseLo) && isNum(gr.clumpNoiseHi) && !(gr.clumpNoiseLo < gr.clumpNoiseHi)) {
+  fail(`grass: clumpNoiseLo ${gr.clumpNoiseLo} must stay under clumpNoiseHi ${gr.clumpNoiseHi}`);
+}
+inRange("grass.tipSheenStart", gr.tipSheenStart, 0.2, 0.9);
+inRange("grass.hazeStart", gr.hazeStart, 20, 150);
+inRange("grass.hazeEnd", gr.hazeEnd, 80, 400);
+if (isNum(gr.hazeStart) && isNum(gr.hazeEnd) && !(gr.hazeStart < gr.hazeEnd)) {
+  fail(`grass: hazeStart ${gr.hazeStart} must stay under hazeEnd ${gr.hazeEnd}`);
+}
+inRange("grass.hazeMix", gr.hazeMix, 0, 1);
+if (isNum(gr.slopeFadeStart) && isNum(gr.slopeMax) && !(gr.slopeFadeStart < gr.slopeMax)) {
+  fail(`grass: slopeFadeStart ${gr.slopeFadeStart} must stay under slopeMax ${gr.slopeMax}`);
 }
 
 // ---- times of day ----------------------------------------------------------
