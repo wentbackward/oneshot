@@ -104,7 +104,7 @@ pinnedExact("spacing", tokens.spacing ?? {}, { xs: 4, sm: 8, md: 12, base: 16, l
 pinnedExact("durations", tokens.durations ?? {}, { fast: 100, normal: 200, slow: 400 });
 pinnedExact("radii", tokens.radii ?? {}, { panel: 8, control: 4 });
 pinnedExact("soundLevels", tokens.soundLevels ?? {}, { master: 0.8, wind: 0.08, birds: 0.1 });
-pinnedExact("fov", tokens.fov ?? {}, { default: 60, min: 45, max: 85, refAspect: 1.6 });
+pinnedExact("fov", tokens.fov ?? {}, { default: 60, min: 45, max: 85, refAspect: 1.6, portraitMax: 74, portraitPitch: -4 });
 if (tokens.border !== 1) fail(`border: ${JSON.stringify(tokens.border)} !== pinned 1`);
 
 // ---- touch target (design review round 1, ticket #280) --------------------

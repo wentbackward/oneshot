@@ -85,6 +85,13 @@
 // 30. fix round 6 (look 3): the waterline band tints to soil at full weight
 //     (pinned in mirror-shader.test.mjs) and the dry margin tightens so the
 //     first legal root hugs the level set.
+// 31. ticket #284 (banked debt 3, the recentre hitch): recentre is staged —
+//     a partial pump leaves the live meadow untouched, the rebuild spreads
+//     over pumps, and the completed rebuild equals a direct build at the
+//     same centre matrix-wide (the seeded stream, unchanged).
+// 32. ticket #284: a recentre while staging is in flight supersedes it —
+//     the batch lands on the newest centre.
+// 33. ticket #284: pumpStaging(0) and pumping a settled batch are no-ops.
 //
 // Hermetic: three comes from the locked vendor copy through
 // tests/three-loader.mjs (no DOM needed to build meshes); no network, no
@@ -128,6 +135,20 @@ function mulberry32(a) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+// Ticket #284: recentre is staged (the frame-spread rebuild). The tests that
+// predate staging drain the rebuild in one call; the staging tests below
+// pump in small budgets on purpose.
+const pumpAll = (mesh) => {
+  let guard = 0;
+  while (mesh.pumpStaging(Number.MAX_SAFE_INTEGER) && guard++ < 4) {}
+};
+
+const arraysEqual = (a, b) => {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+};
 
 // The placement rule, restated here independently of grass.js: the dry
 // margin above the water line and the SKILL.md §9 forward-difference slope
@@ -231,6 +252,7 @@ check("blades fill the foreground zone near the player start",
 // --- 7. recentre replants the batch around the new centre ------------------
 const NEW_CENTRE = Object.freeze({ x: PLAYER_START.x, z: PLAYER_START.z - 60 });
 mesh.recentre(NEW_CENTRE.x, NEW_CENTRE.z);
+pumpAll(mesh);
 let recentredCount = mesh.count === 1000;
 let allInside = true;
 let allAllowedAgain = true;
@@ -572,14 +594,17 @@ const idem = buildGrass(1000, { centre: PLAYER_START });
 const snapMatrices = () => idem.instanceMatrix.array.slice();
 const initialMatrices = snapMatrices();
 idem.recentre(10, -20);
+pumpAll(idem);
 const recentreOnce = snapMatrices();
 idem.recentre(10, -20);
+pumpAll(idem);
 const recentreTwice = snapMatrices();
 let idemSame = recentreOnce.length === recentreTwice.length;
 for (let i = 0; idemSame && i < recentreOnce.length; i++) {
   if (recentreOnce[i] !== recentreTwice[i]) idemSame = false;
 }
 idem.recentre(PLAYER_START.x, PLAYER_START.z);
+pumpAll(idem);
 const respawnMatrices = snapMatrices();
 let respawnStable = respawnMatrices.length === initialMatrices.length;
 for (let i = 0; respawnStable && i < initialMatrices.length; i++) {
@@ -829,6 +854,74 @@ for (let b = 0; b < 72; b++) {
 }
 check("the first legal root hugs the level set on every shore (round 6 look 3)",
   firstRootMax <= 0.4, `worst first root ${firstRootMax.toFixed(2)} m out`);
+
+// --- 31. ticket #284 (banked debt 3): the recentre rebuild spreads over frames
+// The far-centre recentre blocked one frame for 543 ms at product scale. The
+// rebuild now stages into a second buffer: a partial pump leaves the live
+// meadow on screen untouched, and the completed rebuild equals a direct
+// build at the same centre — the seeded placement stream is unchanged.
+{
+  const COUNT = 4000;
+  const target = Object.freeze({ x: 40, z: -60 });
+  const staged = buildGrass(COUNT, { centre: PLAYER_START });
+  const liveBefore = staged.instanceMatrix.array.slice();
+  staged.recentre(target.x, target.z);
+  const start = staged.recentreProgress();
+  staged.pumpStaging(400);
+  const mid = staged.recentreProgress();
+  const liveMid = staged.instanceMatrix.array;
+  let liveUntouched = liveBefore.length === liveMid.length;
+  for (let i = 0; liveUntouched && i < liveMid.length; i++) {
+    if (liveMid[i] !== liveBefore[i]) liveUntouched = false;
+  }
+  check("a partial pump leaves the live meadow untouched and reports its phase",
+    start.active === true && start.phase === "ring"
+    && mid.active === true && mid.phase === "main" && liveUntouched,
+    `start=${JSON.stringify(start)} mid=${JSON.stringify(mid)} untouched=${liveUntouched}`);
+  check("pumpStaging(0) is a no-op",
+    (staged.pumpStaging(0), staged.recentreProgress().placed === mid.placed));
+  let guard = 0;
+  while (staged.pumpStaging(100000) && guard++ < 4) {}
+  const direct = buildGrass(COUNT, { centre: target });
+  const done = staged.recentreProgress();
+  check("the staged rebuild completes and equals the direct build at the centre",
+    done.active === false && done.placed === direct.count
+    && arraysEqual(staged.instanceMatrix.array, direct.instanceMatrix.array)
+    && arraysEqual(staged.instanceColor.array, direct.instanceColor.array)
+    && arraysEqual(staged.geometry.getAttribute("aCurve").array,
+      direct.geometry.getAttribute("aCurve").array),
+    `done=${JSON.stringify(done)} direct=${direct.count}`);
+}
+
+// --- 32. ticket #284: a recentre in flight supersedes ------------------------
+// The walker restarts the rebuild when it moves again mid-stage; the batch
+// must land on the newest centre, not the abandoned one.
+{
+  const COUNT = 2000;
+  const first = Object.freeze({ x: 40, z: -60 });
+  const second = Object.freeze({ x: -40, z: -20 });
+  const restart = buildGrass(COUNT, { centre: PLAYER_START });
+  restart.recentre(first.x, first.z);
+  restart.pumpStaging(100);
+  restart.recentre(second.x, second.z);
+  pumpAll(restart);
+  const direct = buildGrass(COUNT, { centre: second });
+  check("a recentre while staging supersedes the in-flight rebuild",
+    arraysEqual(restart.instanceMatrix.array, direct.instanceMatrix.array),
+    "the batch did not land on the newest centre");
+}
+
+// --- 33. ticket #284: pumping a settled batch is a no-op ---------------------
+{
+  const settled = buildGrass(500, { centre: PLAYER_START });
+  const before = settled.instanceMatrix.array.slice();
+  const progress = settled.recentreProgress();
+  const again = settled.pumpStaging(1000);
+  check("pumping a settled batch changes nothing and reports inactive",
+    progress.active === false && again === false
+    && arraysEqual(settled.instanceMatrix.array, before),
+    JSON.stringify(progress));
+}
 
 if (failed) console.error(`${failed} check(s) failed`);
 else console.log("grass.test.mjs: all checks passed");

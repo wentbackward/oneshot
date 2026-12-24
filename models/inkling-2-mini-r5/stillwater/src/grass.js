@@ -71,6 +71,12 @@
 // injection dots a view-space normal, so the frame loop re-derives the sun
 // uniform from the camera each frame through viewSpaceSunDirection.
 //
+// Ticket ticket 284 (banked debt 3, the recentre hitch): the replant is staged. The
+// walk loop pumps the rebuild through mesh.pumpStaging(steps) against a
+// double-buffered set of instance attributes, so a respawn or a resume never
+// freezes a frame for the half-second rebuild (fix round 3 G's deferral, now
+// with its first caller).
+//
 // Reduced motion freezes the batch upright: the frame loop feeds uWind =
 // 1 - state.reducedMotion (state.js), and the sway terms multiply by it.
 
@@ -245,32 +251,27 @@ function siteAt(x, z, out, cachedH) {
 // per bucket decide whether the bucket can hold a fringe blade at all.
 const FRINGE_PROBES = Object.freeze([0.12, 0.35, 0.7, 1]);
 
-// The buckets of the shore ring that can hold a fringe blade around (cx, cz)
-// (fix round 5 look 3): one probe per offset from the level set, settled by
-// the same siteAt rule the placement reads. A bucket the dry margin, the
-// slope ceiling or the batch disc rules out never enters the list, so the
-// sweep cannot stall on ground where no blade may root (a recentre 60 m out
-// sees the ring mostly outside its disc).
-function fringePlantableBuckets(cx, cz) {
+// The buckets of the shore ring that can hold a fringe blade around (cx, cz):
+// one probe per offset from the level set, settled by the same siteAt rule the
+// placement reads. A bucket the dry margin, the slope ceiling or the batch
+// disc rules out never enters the list, so the sweep cannot stall on ground
+// where no blade may root (a recentre 60 m out sees the ring mostly outside
+// its disc). Ticket ticket 284 stages this sweep: the ring phase of the staging
+// machine probes one bucket per step, so a recentre never blocks a frame on
+// the whole sweep (banked debt 3: the 543 ms hitch at product scale).
+function probeFringeBucket(cx, cz, b, out) {
   const ring = shoreRingRadii();
-  const list = [];
-  const probe = { h: 0, allowed: false, density: 0, clumpT: 0 };
-  for (let b = 0; b < RING_BUCKETS; b++) {
-    const theta = (b / RING_BUCKETS) * TAU;
-    for (const u of FRINGE_PROBES) {
-      const rr = ring[b] + g.shoreFringeMin
-        + Math.pow(u, g.shoreFringeBias) * (g.shoreFringeMax - g.shoreFringeMin);
-      const x = Math.cos(theta) * rr;
-      const z = Math.sin(theta) * rr;
-      if (Math.hypot(x - cx, z - cz) > g.radius) continue;
-      siteAt(x, z, probe);
-      if (probe.allowed) {
-        list.push(b);
-        break;
-      }
-    }
+  const theta = (b / RING_BUCKETS) * TAU;
+  for (const u of FRINGE_PROBES) {
+    const rr = ring[b] + g.shoreFringeMin
+      + Math.pow(u, g.shoreFringeBias) * (g.shoreFringeMax - g.shoreFringeMin);
+    const x = Math.cos(theta) * rr;
+    const z = Math.sin(theta) * rr;
+    if (Math.hypot(x - cx, z - cz) > g.radius) continue;
+    siteAt(x, z, out);
+    if (out.allowed) return true;
   }
-  return list;
+  return false;
 }
 
 // The placement scratch: one reusable site record, no allocation per trial.
@@ -422,12 +423,23 @@ function makeGrassMaterial(sunDirection) {
 // range shrunk up the hill, an HSL jitter from the token palette, a per-
 // instance tip curve and a baked pocket shade. The mesh receives shadows but
 // casts none, and is never frustum culled (instances spread wider than the
-// blade's own bounds). `mesh.recentre(px, pz)` replants the whole batch round
-// a new centre — the walk ticket calls it when the player moves past radius *
-// recentreShare. `options.retryBudget` narrows the per-blade trial budget
-// (tests drive the exhaustion path through it; the product keeps the token
-// default). When the budgets exhaust, the shortfall is reported loudly — a
-// silent truncation would hide a token regression (fix round 3 SHOULD H).
+// blade's own bounds).
+//
+// Ticket ticket 284 (banked debt 3, the recentre hitch): the replant is STAGED.
+// `mesh.recentre(px, pz)` opens a rebuild round the new centre; the rebuild
+// runs in the frame loop through `mesh.pumpStaging(steps)`, which advances a
+// bounded number of placement steps per call (the ring sweep, the main
+// trials, the fringe sweep). The steps write a SECOND buffer (the pending
+// instance attributes); the live attributes keep the old meadow on screen
+// until the rebuild commits in one copy, so a respawn or a resume never
+// freezes a frame and never shows a half-planted meadow. `mesh.count` and the
+// commit make the swap atomic. `mesh.recentreProgress()` reports the phase
+// for the debug hook. The initial build drains the machine synchronously —
+// boot pays once, the walk pays per frame.
+// `options.retryBudget` narrows the per-blade trial budget (tests drive the
+// exhaustion path through it; the product keeps the token default). When the
+// budgets exhaust, the shortfall is reported loudly — a silent truncation
+// would hide a token regression (fix round 3 SHOULD H).
 export function buildGrass(count, options = {}) {
   const centre = options.centre ?? PLAYER_START;
   const sunDirection = options.sunDirection ?? new THREE.Vector3(0, 1, 0);
@@ -439,6 +451,11 @@ export function buildGrass(count, options = {}) {
   mesh.castShadow = false;
   mesh.frustumCulled = false;
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  // The colour attribute exists from build: the staged commit copies into it,
+  // and a build that plants nothing still owns its slots.
+  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
+  mesh.geometry.setAttribute("aCurve", new THREE.InstancedBufferAttribute(new Float32Array(count), 1));
+  mesh.geometry.setAttribute("aShade", new THREE.InstancedBufferAttribute(new Float32Array(count), 1));
 
   const m4 = new THREE.Matrix4();
   const q = new THREE.Quaternion();
@@ -448,106 +465,208 @@ export function buildGrass(count, options = {}) {
   const axis = new THREE.Vector3();
   const col = new THREE.Color();
   const Y = new THREE.Vector3(0, 1, 0);
-  const curves = new Float32Array(count);
-  const shades = new Float32Array(count);
   const site = { h: 0, allowed: false, density: 0, clumpT: 0 };
+  const probe = { h: 0, allowed: false, density: 0, clumpT: 0 };
 
-  const place = (cx, cz) => {
-    // The seeded production rng (fix round 4 item 1), re-derived from the
-    // seed AND this centre on every call (fix round 5 SHOULD 1): repeat
-    // recentre at one centre yields the same meadow. options.rng stays the
-    // test seam, one continuous stream across calls.
-    const rng = options.rng ?? makeMeadowRng(meadowSeedFor(cx, cz));
-    let placed = 0;
-    const plant = (x, z, evaluated, fringe = false) => {
-      const y = evaluated.h;
-      const climb = smooth(g.hillFadeStart, g.hillFadeEnd, y - waterLevel);
-      const size = 1 - g.hillSizeShrink * climb;
-      // Fix round 3 C: a random yaw, then a lean off vertical on a random
-      // horizontal axis, so the mat reads wild instead of combed.
-      const tiltDir = rng() * TAU;
-      q.setFromAxisAngle(Y, rng() * TAU);
-      tiltQ.setFromAxisAngle(
-        axis.set(Math.cos(tiltDir), 0, Math.sin(tiltDir)),
-        g.leanMax * rng(),
-      );
-      q.premultiply(tiltQ);
-      s.set(
-        (g.widthScaleMin + rng() * (g.widthScaleMax - g.widthScaleMin))
-          * (fringe ? g.shoreFringeWidth : 1) * size,
-        (g.heightMin + rng() * (g.heightMax - g.heightMin)) * size
-          * (1 - g.clumpHeightCoupling * (1 - evaluated.clumpT))
-          * (fringe ? g.shoreFringeHeight : 1),
-        1,
-      );
-      mesh.setMatrixAt(placed, m4.compose(p.set(x, y - g.rootSink, z), q, s));
-      curves[placed] = (rng() * 2 - 1) * g.curveSpread;
-      // The pocket shade: tuft edges sit in their neighbours' shadow, so the
-      // sparse end of the clump window carries less albedo (fix round 3 D).
-      shades[placed] = 1 - g.pocketShade * (1 - evaluated.clumpT);
-      col.setHSL(
-        g.hueMin + rng() * g.hueSpan,
-        g.saturation,
-        g.lightnessBase + rng() * g.lightnessSpan,
-      );
-      mesh.setColorAt(placed, col);
-      placed++;
-      return true;
-    };
+  // The pending (second) buffer the staged steps write; commit copies it into
+  // the live attributes in one pass (fix round 3 G: double-buffer the
+  // instance attributes, pump the staging in the frame loop).
+  const pend = {
+    matrices: new Float32Array(count * 16),
+    colors: new Float32Array(count * 3),
+    curves: new Float32Array(count),
+    shades: new Float32Array(count),
+  };
 
-    const ring = shoreRingRadii();
-    const fringeCount = Math.round(count * g.shoreFringeShare);
-    const mainCount = count - fringeCount;
-    const budget = options.retryBudget ?? RETRY_BUDGET;
-    for (let tries = 0; placed < mainCount && tries < mainCount * budget; tries++) {
+  // The staging machine. One phase per step kind: "ring" probes the shore
+  // buckets, "main" draws placement trials, "fringe" sweeps the plantable
+  // buckets, "settled" is the idle state after a commit.
+  const staging = {
+    active: false,
+    phase: "settled",
+    cx: 0,
+    cz: 0,
+    rng: null,
+    bucketCursor: 0,
+    plantable: [],
+    placed: 0,
+    tries: 0,
+    fringePlaced: 0,
+    fringeTries: 0,
+    fringeStartBucket: 0,
+    mainCount: 0,
+    fringeCount: 0,
+    budget: RETRY_BUDGET,
+  };
+
+  // One planted blade into the pending buffer at the staging index.
+  const plantInto = (x, z, evaluated, fringe) => {
+    const rng = staging.rng;
+    const y = evaluated.h;
+    const climb = smooth(g.hillFadeStart, g.hillFadeEnd, y - waterLevel);
+    const size = 1 - g.hillSizeShrink * climb;
+    // Fix round 3 C: a random yaw, then a lean off vertical on a random
+    // horizontal axis, so the mat reads wild instead of combed.
+    const tiltDir = rng() * TAU;
+    q.setFromAxisAngle(Y, rng() * TAU);
+    tiltQ.setFromAxisAngle(
+      axis.set(Math.cos(tiltDir), 0, Math.sin(tiltDir)),
+      g.leanMax * rng(),
+    );
+    q.premultiply(tiltQ);
+    s.set(
+      (g.widthScaleMin + rng() * (g.widthScaleMax - g.widthScaleMin))
+        * (fringe ? g.shoreFringeWidth : 1) * size,
+      (g.heightMin + rng() * (g.heightMax - g.heightMin)) * size
+        * (1 - g.clumpHeightCoupling * (1 - evaluated.clumpT))
+        * (fringe ? g.shoreFringeHeight : 1),
+      1,
+    );
+    m4.compose(p.set(x, y - g.rootSink, z), q, s);
+    m4.toArray(pend.matrices, staging.placed * 16);
+    pend.curves[staging.placed] = (rng() * 2 - 1) * g.curveSpread;
+    // The pocket shade: tuft edges sit in their neighbours' shadow, so the
+    // sparse end of the clump window carries less albedo (fix round 3 D).
+    pend.shades[staging.placed] = 1 - g.pocketShade * (1 - evaluated.clumpT);
+    col.setHSL(
+      g.hueMin + rng() * g.hueSpan,
+      g.saturation,
+      g.lightnessBase + rng() * g.lightnessSpan,
+    );
+    pend.colors[staging.placed * 3] = col.r;
+    pend.colors[staging.placed * 3 + 1] = col.g;
+    pend.colors[staging.placed * 3 + 2] = col.b;
+    staging.placed++;
+  };
+
+  // The commit: one copy into the live attributes, one needsUpdate per slot,
+  // and the count swap — the atomic frame the staged rebuild lands on.
+  const commit = () => {
+    mesh.instanceMatrix.array.set(pend.matrices);
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.instanceColor.array.set(pend.colors);
+    mesh.instanceColor.needsUpdate = true;
+    const curves = mesh.geometry.getAttribute("aCurve");
+    curves.array.set(pend.curves);
+    curves.needsUpdate = true;
+    const shades = mesh.geometry.getAttribute("aShade");
+    shades.array.set(pend.shades);
+    shades.needsUpdate = true;
+    mesh.count = staging.placed;
+    if (staging.placed < count) {
+      console.warn(`[grass] retry budget exhausted: planted ${staging.placed} of ${count} blades`);
+    }
+  };
+
+  const finish = () => {
+    commit();
+    staging.active = false;
+    staging.phase = "settled";
+  };
+
+  // One placement step: one bucket probe, one main trial or one fringe trial.
+  const advanceStep = () => {
+    if (staging.phase === "ring") {
+      const b = staging.bucketCursor++;
+      if (probeFringeBucket(staging.cx, staging.cz, b, probe)) staging.plantable.push(b);
+      if (staging.bucketCursor >= RING_BUCKETS) {
+        staging.phase = "main";
+        staging.fringeStartBucket = staging.plantable.length
+          ? (staging.rng() * staging.plantable.length) | 0
+          : 0;
+      }
+      return;
+    }
+    if (staging.phase === "main") {
+      if (staging.placed >= staging.mainCount
+        || staging.tries >= staging.mainCount * staging.budget) {
+        staging.phase = "fringe";
+        return;
+      }
+      // The cheap gate: ONE height sample sheds the wet and the far-uphill
+      // samples before the full evaluation (fix round 3 SHOULD G).
+      const rng = staging.rng;
       const r = g.radius * Math.pow(rng(), g.radiusBias);
       const a = rng() * TAU;
-      const x = cx + r * Math.cos(a);
-      const z = cz + r * Math.sin(a);
-      // The cheap gate: ONE height sample sheds the wet and the far-uphill
-      // samples before the full evaluation (fix round 3 SHOULD G: a bad-
-      // centre recentre costs what a good one costs).
+      const x = staging.cx + r * Math.cos(a);
+      const z = staging.cz + r * Math.sin(a);
+      staging.tries++;
       const h0 = heightAt(x, z);
-      if (h0 < waterLevel + g.dryMargin || h0 - waterLevel >= g.hillFadeEnd) continue;
+      if (h0 < waterLevel + g.dryMargin || h0 - waterLevel >= g.hillFadeEnd) return;
       siteAt(x, z, site, h0);
-      if (!site.allowed || rng() > site.density) continue;
-      plant(x, z, site);
+      if (!site.allowed || rng() > site.density) return;
+      plantInto(x, z, site, false);
+      return;
     }
-    // The fringe sweeps the ring evenly (fix round 5 look 3): a uniform draw
-    // left one of 72 directions bare at the water edge, so the sweep walks a
-    // precomputed list of buckets that CAN hold a fringe blade at this
-    // centre — the dry margin and the batch disc rule the rest out once, per
-    // centre — and advances one planted blade per bucket. Every plantable
-    // direction carries its share; the theta jitter inside the 1-degree
-    // bucket hides the sweep; radius, height, lean and hue stay random.
-    const plantable = fringePlantableBuckets(cx, cz);
-    const fringeStartBucket = (rng() * plantable.length) | 0;
-    let fringePlaced = 0;
-    for (let tries = 0; plantable.length > 0 && placed < count
-      && tries < fringeCount * budget; tries++) {
-      const b = plantable[(fringeStartBucket + fringePlaced) % plantable.length];
+    if (staging.phase === "fringe") {
+      if (staging.placed >= count || staging.plantable.length === 0
+        || staging.fringeTries >= staging.fringeCount * staging.budget) {
+        finish();
+        return;
+      }
+      // The fringe sweeps the ring evenly (fix round 5 look 3): one planted
+      // blade per plantable bucket from the randomised start; the theta
+      // jitter inside the 1-degree bucket hides the sweep.
+      const rng = staging.rng;
+      const ring = shoreRingRadii();
+      const b = staging.plantable[(staging.fringeStartBucket + staging.fringePlaced) % staging.plantable.length];
+      staging.fringeTries++;
       const theta = ((b + rng()) / RING_BUCKETS) * TAU;
       const rr = ring[b] + g.shoreFringeMin
         + Math.pow(rng(), g.shoreFringeBias) * (g.shoreFringeMax - g.shoreFringeMin);
       const x = Math.cos(theta) * rr;
       const z = Math.sin(theta) * rr;
-      if (Math.hypot(x - cx, z - cz) > g.radius) continue;
+      if (Math.hypot(x - staging.cx, z - staging.cz) > g.radius) return;
       siteAt(x, z, site);
-      if (!site.allowed) continue;
-      plant(x, z, site, true);
-      fringePlaced++;
+      if (!site.allowed) return;
+      plantInto(x, z, site, true);
+      staging.fringePlaced++;
+      return;
     }
-    if (placed < count) {
-      console.warn(`[grass] retry budget exhausted: planted ${placed} of ${count} blades`);
-    }
-    mesh.count = placed;
-    mesh.geometry.setAttribute("aCurve", new THREE.InstancedBufferAttribute(curves, 1));
-    mesh.geometry.setAttribute("aShade", new THREE.InstancedBufferAttribute(shades, 1));
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   };
 
-  place(centre.x, centre.z);
-  mesh.recentre = (px, pz) => place(px, pz);
+  // Opens a rebuild round (cx, cz). A recentre while one is in flight
+  // supersedes it: the pending buffer is simply restarted.
+  const beginRecentre = (cx, cz) => {
+    staging.active = true;
+    staging.phase = "ring";
+    staging.cx = cx;
+    staging.cz = cz;
+    // The seeded production rng (fix round 4 item 1), re-derived from the
+    // seed AND this centre on every call (fix round 5 SHOULD 1): repeat
+    // recentre at one centre yields the same meadow. options.rng stays the
+    // test seam, one continuous stream across calls.
+    staging.rng = options.rng ?? makeMeadowRng(meadowSeedFor(cx, cz));
+    staging.bucketCursor = 0;
+    staging.plantable.length = 0;
+    staging.placed = 0;
+    staging.tries = 0;
+    staging.fringePlaced = 0;
+    staging.fringeTries = 0;
+    staging.fringeStartBucket = 0;
+    staging.fringeCount = Math.round(count * g.shoreFringeShare);
+    staging.mainCount = count - staging.fringeCount;
+    staging.budget = options.retryBudget ?? RETRY_BUDGET;
+  };
+
+  // The frame-loop pump: advance at most `steps` placement steps. Returns
+  // true while a rebuild is still in flight, false when settled.
+  mesh.pumpStaging = (steps) => {
+    if (!staging.active) return false;
+    const n = Number.isFinite(steps) && steps > 0 ? Math.floor(steps) : 0;
+    for (let i = 0; i < n && staging.active; i++) advanceStep();
+    return staging.active;
+  };
+
+  mesh.recentreProgress = () => Object.freeze({
+    active: staging.active,
+    phase: staging.phase,
+    placed: staging.placed,
+    total: count,
+  });
+
+  beginRecentre(centre.x, centre.z);
+  while (staging.active) advanceStep();
+  mesh.recentre = (px, pz) => beginRecentre(px, pz);
   return mesh;
 }

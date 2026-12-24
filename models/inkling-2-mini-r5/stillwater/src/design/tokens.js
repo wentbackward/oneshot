@@ -69,7 +69,16 @@ const waveSize = 0.3; // m, gentle ripples
 const waterLevel = -2; // m, the lake surface below the shore path
 const walkSpeed = 2.2; // m/s, a stroll
 const eyeHeight = 1.7; // m, per the target-dawn prompt
-const fov = deepFreeze({ default: 60, min: 45, max: 85, refAspect: 1.6 }); // degrees
+const fov = deepFreeze({ default: 60, min: 45, max: 85, refAspect: 1.6,
+  // Ticket #284 (banked debt 1, the phone portrait framing): on portrait
+  // aspects the vertical FOV caps here instead of at fov.max, so the tall
+  // frame holds sky gradient, hills, water and meadow with intent. The cap
+  // stays below the aspect where the horizontal view still carries the sun's
+  // azimuth (tests/fov.test.mjs). portraitPitch tilts the portrait boot look
+  // down by this many degrees, lifting the horizon and seating the lower
+  // third on readable blades; 0 would leave the near bank at the frame edge.
+  portraitMax: 74,
+  portraitPitch: -4 });
 // refAspect is the framed desktop capture (1280x800): the horizontal coverage
 // it sees is held at every aspect, the vertical FOV adapts between min/max
 // (design review round 2: the pinned vertical FOV cropped the sun on phones).

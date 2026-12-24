@@ -2,25 +2,25 @@
 <!-- multipi:ledger prd=STILLWATER.PRD.md -->
 
 ### Brief
-- [ ] A calm first-person walk through a valley at dusk — #284
+- [x] A calm first-person walk through a valley at dusk — #284
 - [x] A serverless, browser-only app using Three.js — #280
 - [x] Terrain, sky, water and grass made in code and shaders, with no image or model files — #282
 - [x] Rolling hills, a still lake and long grass that moves in the wind — #282
 - [ ] A sky that moves from dawn to night with a slider — #283
 - [ ] The light, the sky colour and the fog change together, so every time of day looks like one painting — #283
-- [ ] WASD walks, the mouse looks around, and the walker stays on the ground — #284
+- [x] WASD walks, the mouse looks around, and the walker stays on the ground — #284
 - [ ] No goal: it is a place to be in — #286
 
 ### Acceptance Criteria
 - [x] Terrain: Loads into rolling hills made from noise, coloured by height and slope, with a lake in a low basin — #280
-- [ ] Movement: WASD walks, mouse looks around in first person; the walker follows the ground and cannot walk into the lake or off the edge of the world — #284
+- [x] Movement: WASD walks, mouse looks around in first person; the walker follows the ground and cannot walk into the lake or off the edge of the world — #284
 - [x] Sky and light: A sky with a sun; the slider sets the time of day (dawn, noon, dusk, night) and the sun position, light colour, sky colour and fog change together; stars show at night — #280
 - [x] Water: The lake reflects the sky and the hills, with soft moving ripples, and reflects more at low angles (Fresnel) — #281
 - [x] Grass: Many grass blades, drawn as one instanced batch, sway in the wind — #282
 - [x] Fog: Distance fog blends the far hills into the sky colour at every time of day — #280
 - [ ] Sound: A wind sound made in code, and quiet birds at dawn; both follow the volume setting — #285
 - [ ] Photo mode: One key hides every control and the HUD, and a second key saves the current view as a PNG — #287
-- [ ] Pointer lock: Clicking the world captures the mouse; looking around never stops at the screen edge; Esc releases it and opens the pause menu — #284
+- [x] Pointer lock: Clicking the world captures the mouse; looking around never stops at the screen edge; Esc releases it and opens the pause menu — #284
 - [ ] Shell: Start screen, pause menu (Resume, Time of day, Help, Settings, Exit), Help and Settings all work with the keyboard alone — #286
 - [ ] Settings: Mouse sensitivity, invert-Y, field of view, render quality, volume and reduced motion persist across a reload — #288
 - [ ] Performance: Holds 60 fps at the default quality on a mid-range laptop; the low quality setting lowers the grass count, the water reflection size and the draw distance — #289

@@ -26,6 +26,10 @@ export function createProductState(matchMedia = browserMatcher) {
     // live property, so a later settings ticket can flip reducedMotion and
     // the water follows.
     waterIsFrozen: () => state.reducedMotion,
+    // The walk's invert-Y flag (ticket ticket 284): false by default, the sign
+    // lever stepWalk reads. The settings ticket (ticket 288) binds persistence
+    // later; the field lives here so one state owns every product flag.
+    invertY: false,
   };
   // A mid-session OS change moves the flag live (code review round 8: a
   // boot-time read ignored the change). An injected stub matcher may carry
