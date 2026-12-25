@@ -2,6 +2,6 @@
 # Advisory: which source commit this installed copy came from. scripts/doctor.sh reads it
 # for a NOTE (docs/SPEC.md §11); nothing in the loop consumes it. Safe to delete: the
 # next install rewrites it.
-oid=4c0e350537fc29b1c2cade60abb6e5dfb7b7ae0f
-installed=2026-12-22T07:16:06Z
-installer=0.1.0
+oid=429bc150a8bbedb7b75221a832a845a16ee3d1ea
+installed=2026-12-25T18:05:21Z
+installer=0.3.1

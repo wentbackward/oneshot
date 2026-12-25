@@ -37,7 +37,10 @@ The plugin (scripts, extension, agents, skills, templates) lives in the multipi 
 `<plugin>/scripts/install.sh <target-repo>`
 
 It copies: `scripts/` (versioned in the target), `.pi/extensions/multipi-devloop/`,
-`.pi/agents/`, `.pi/skills/devloop*/`. Re-runnable; it syncs from the plugin. Commit the copied
+`.pi/agents/`, `.pi/skills/devloop*/`. Re-runnable; it syncs from the plugin. On a fresh install
+it also seeds `LOOP-RULES.md` at the target root from the plugin's `templates/LOOP-RULES.md`
+(rule #1 = absorb-or-block); an existing rules file is never overwritten — project policy, like
+`.devloop.json`. Commit the copied
 `scripts/` (they are part of the project now); `.pi/` follows the repo's existing policy for it.
 The run ends by writing `.pi/MULTIPI-STAMP` in the target — the source commit oid, the UTC
 install time and the installer version. It is the provenance record `doctor.sh` reads; see
@@ -78,8 +81,33 @@ installed repo" below).
   the procedure.
 - `docs/DECISIONS.md`: create from the plugin's template when absent; seed it with the setup
   decisions that matter later (chosen fast check and why, slots, ports, memory cap).
+- `LOOP-RULES.md`: the installer seeds it on the first install (rule #1 = absorb-or-block). It
+  carries the PROCESS policy: the orchestrator reads it at session start and BEFORE any stop, and
+  every escalation cites a rule ID or wears the ruleless tag. The operator commits entries
+  directly; agents propose entries through a ticket comment or a PR. Product decisions and debt
+  stay in `docs/DECISIONS.md` and the tickets.
 
-## 6. Verify
+## 6. Permissions (optional)
+
+The dev loop can arm a permission model for the repo. Arming is opt-in. The installer ships the
+seed at `.pi/templates/permissions.json`; it never writes the target's `permissions.json`.
+
+The model is an advisor, not a wall. The agent is a trusted partner inside the sandbox; nothing
+mechanically blocks a command. Curated allow/deny/ask rules guard the dangerous moves; everything
+else passes under the default posture. An `ask` verdict pauses the call — the agent asks the
+operator in chat, and their "yes" permits that one instance. A `deny` verdict stops the agent;
+a chat "yes" does not lift it. The audit trail is the chat history.
+
+To arm the repo, run `scripts/policy.sh seed`. It writes `permissions.json` at the repo root.
+It prints every rule class with its one-line reason, then validates the policy and reports the
+verdict, posture and rule counts. Replacing an existing file needs `--force`. The doctor's
+"policy not configured" note points at the same command.
+
+The full model — the rule classes, the chat-ask protocol, the preflight playbook and the release
+recipes — lives in the permissions skill: `.pi/skills/permissions/SKILL.md`. Ask it to render the
+operator cheat-sheet.
+
+## 7. Verify
 
 1. `<target>/scripts/doctor.sh` — must print `doctor: ready` with zero MISSING.
    Its **provider tool-name grammar** line (offline, no live API call) checks the

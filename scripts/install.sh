@@ -5,6 +5,10 @@
 #   .pi/agents/               (role prompts; project layer, overrides the bundled copy)
 #   .pi/skills/devloop*/      (orchestrator skills)
 #   templates/style.md        (the plain-language style block every brief carries, #207)
+#   .pi/templates/permissions.json  (the guided-arming seed — shipped, never armed:
+#                              policy.sh seed is the opt-in path, #456)
+#   LOOP-RULES.md             (the process-rules file, seeded on FIRST install only —
+#                              an existing file is never overwritten; #452)
 #   .pi/MULTIPI-STAMP         (the provenance stamp: source oid, UTC time, installer
 #                              version — the record that makes a stale install
 #                              discoverable, ticket #428; a re-run overwrites it)
@@ -25,24 +29,17 @@ git -C "$target" rev-parse --git-common-dir >/dev/null 2>&1 || { echo "install: 
 #    the plugin into itself)
 if [ "$(realpath "$plugin_root/scripts")" != "$(realpath "$target/scripts" 2>/dev/null || echo "$target/scripts")" ]; then
 	mkdir -p "$target/scripts"
-	# The wildcard is the trusted-program set: every scripts/*.sh copied below earns
-	# the §5 identity (PPID walk) from this copy — including the sanctioned carrier
-	# scripts/push-rebased.sh (ticket #199), the only feature-branch force-push path;
-	# its own base-ref/lease guards keep the widening scoped (permission-policy spec
-	# §5 amendment 2026-12-14).
+	# The loop's deterministic hands: every scripts/*.sh is versioned inside the target,
+	# including the sanctioned carrier scripts/push-rebased.sh (ticket #199), the
+	# lease-pinned feature-branch force-push path — its own base-ref/lease guards keep
+	# the widening scoped.
 	cp -f "$plugin_root"/scripts/*.sh "$target/scripts/"
 	mkdir -p "$target/scripts/lib"
 	cp -f "$plugin_root/scripts/lib/"*.sh "$target/scripts/lib/"
 	chmod +x "$target"/scripts/*.sh "$target/scripts/lib/"*.sh
-	# The operator's ask-mint CLI (spec §6). Deliberately NOT a .sh name: it is the
-	# operator's tool, never a loop script, and the seeded Bash(*multipi-approve*)
-	# deny keeps the policy'd session from minting its own approvals.
-	cp -f "$plugin_root"/scripts/multipi-approve "$target/scripts/"
-	chmod +x "$target/scripts/multipi-approve"
 	# The operator's single entry point (ticket #109): a pure dispatcher over the five
 	# console scripts. Deliberately NOT a .sh name — it is the operator's tool, never a
-	# loop program, and the §5 identity check keys on the .sh suffix like it does for
-	# multipi-approve.
+	# loop program.
 	cp -f "$plugin_root"/scripts/multipi "$target/scripts/"
 	chmod +x "$target/scripts/multipi"
 	# The standard post-merge verify brief (ticket #108): verify-brief.sh resolves the
@@ -51,13 +48,12 @@ if [ "$(realpath "$plugin_root/scripts")" != "$(realpath "$target/scripts" 2>/de
 	# style.md, #382) — the source repo's templates/verify-brief.md stays the single
 	# source.
 	cp -f "$plugin_root/templates/verify-brief.md" "$target/scripts/verify-brief.template.md"
-	# policy shims (ticket #41): the Layer-2 git/gh wrappers + shared helper. Kept OUT of the
-	# scripts/*.sh trusted set on purpose: they are not loop programs, and the §5 identity
-	# check keys on both the checkout's scripts dir and the .sh suffix.
+	# The classifier lib (#468): the structural grammar scripts/policy-shims/lib/classify.sh,
+	# sourced by scripts/policy.sh explain for its structural-prediction section. The
+	# enforcement shims (the git/gh wrappers + the policyshim.sh helper) are REMOVED — the
+	# classifier is an advisor, nothing gates. Only the lib ships.
 	mkdir -p "$target/scripts/policy-shims/lib"
-	cp -f "$plugin_root/scripts/policy-shims/git" "$plugin_root/scripts/policy-shims/gh" "$target/scripts/policy-shims/"
-	cp -f "$plugin_root/scripts/policy-shims/lib/"*.sh "$target/scripts/policy-shims/lib/"
-	chmod +x "$target/scripts/policy-shims/git" "$target/scripts/policy-shims/gh"
+	cp -f "$plugin_root/scripts/policy-shims/lib/classify.sh" "$target/scripts/policy-shims/lib/"
 fi
 
 # 2. extension (self-contained copy, incl. agents for the bundled-dir fallback)
@@ -103,6 +99,9 @@ done
 # 5. templates for the setup skill to reference
 mkdir -p "$target/.pi/templates"
 cp -f "$plugin_root/templates/devloop.json" "$target/.pi/templates/devloop.json"
+# The guided-arming seed (#456): shipped beside devloop.json, NEVER armed — the installer
+# never writes the target's permissions.json. `scripts/policy.sh seed` is the opt-in path.
+cp -f "$plugin_root/templates/permissions.json" "$target/.pi/templates/permissions.json"
 # The plain-language style block (ticket #207): the brief builder resolves
 # <repo>/templates/style.md at every dispatch. It ships into the target's OWN templates/
 # dir; the same-file guard keeps a dogfood self-install (source == target) from failing
@@ -110,6 +109,16 @@ cp -f "$plugin_root/templates/devloop.json" "$target/.pi/templates/devloop.json"
 if [ "$(realpath "$plugin_root/templates/style.md")" != "$(realpath "$target/templates/style.md" 2>/dev/null || true)" ]; then
 	mkdir -p "$target/templates"
 	cp -f "$plugin_root/templates/style.md" "$target/templates/style.md"
+fi
+
+# LOOP-RULES.md (ticket #452): the process-rules file at the target root, beside
+# .devloop.json. Seeded on FIRST install only — the installer never overwrites an
+# existing rules file: the rules are project policy, like .devloop.json. The seed
+# carries rule #1 (absorb-or-block); the operator and the loop append entries to the
+# target's own copy afterwards.
+if [ ! -e "$target/LOOP-RULES.md" ]; then
+	cp "$plugin_root/templates/LOOP-RULES.md" "$target/LOOP-RULES.md"
+	echo "install: seeded $target/LOOP-RULES.md (process rules; rule #1 = absorb-or-block)"
 fi
 
 # 6. The provenance stamp (ticket #428): the record that makes a stale installed loop
