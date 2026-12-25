@@ -18,8 +18,11 @@
 //    stillwater:pause per episode; the episode closes on a resume
 //    transition — a re-lock is not enough on its own, so a movement
 //    keydown, a canvas mousedown or the shell's stillwater:resume (the
-//    ticket 286 menu's Resume button) all close it. A lock-less session pauses
-//    on every Esc across a resume, as STANDARDS §4.3 requires.
+//    ticket 286 menu's Resume button) all close it. Closing an open
+//    episode emits stillwater:resume once (review ticket 285 MF1), so the
+//    sound bed lifts with the episode; ticket 286's Resume button rides the
+//    same event. A lock-less session pauses on every Esc across a resume,
+//    as STANDARDS §4.3 requires.
 //  SF1 — blur and tab-hide release the held keys, so the walker never
 //    self-walks when the window returns.
 // Plus the fix-round nit: a click that ends a dragged look which moved
@@ -73,7 +76,15 @@ export function createWalkControls({ canvas, document, window }) {
     pauseCount += 1;
     window.dispatchEvent(new window.Event(PAUSE_EVENT));
   };
-  const closePauseEpisode = () => { pauseEpisodeOpen = false; };
+  const closePauseEpisode = () => {
+    if (!pauseEpisodeOpen) return;
+    pauseEpisodeOpen = false;
+    // The resume seam (review ticket 285 MF1): closing an open episode is
+    // the product's own resume transition, announced once. Idempotent — a
+    // closed episode emits nothing — and ticket 286's Resume button rides the
+    // same event.
+    window.dispatchEvent(new window.Event(RESUME_EVENT));
+  };
 
   // One denial per request: the promise rejection and the pointerlockerror
   // event can both report the same failure; the first reporter counts.

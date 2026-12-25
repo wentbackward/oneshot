@@ -63,6 +63,43 @@ const soundLevels = deepFreeze({ master: 0.8, wind: 0.08, birds: 0.1 });
 const birdScaleHz = deepFreeze([392.0, 440.0, 493.88, 587.33, 659.26]);
 const birdBand = deepFreeze([0, 1]);
 
+// ---- Sound synthesis (ticket #285) ---------------------------------------------
+// The wind bed and the dawn birds, made in code (design/sound.md). Every
+// number the synthesiser reads is named here; audio.js holds no literals.
+// The wind: a looping noise buffer through a low-pass the gust LFO breathes
+// on; the gain lives in the token breathing band. The birds: chirps on the
+// pentatonic scale above, at random intervals, only inside birdBand.
+const audio = deepFreeze({
+  // The volume state's boot value; the settings ticket (#288) binds the
+  // slider to audio.setVolume later.
+  defaultVolume: 1,
+  noiseSeconds: 2, // the looping white-noise buffer, s
+  windLowpassHz: 400, // the wind's low-pass cutoff, Hz
+  gustRateHz: 0.08, // the gust LFO rate — a ~12 s swell of filter and gain
+  gustDepthHz: 160, // the gust swing about the cutoff, Hz
+  breathMin: 0.7, // the breathing factor's floor (the ticket's 0.7–1.0 band)
+  breathMax: 1, // the breathing factor's ceiling
+  chirpIntervalMin: 2, // s between chirps, the quiet bound
+  chirpIntervalMax: 7, // s between chirps, the busy bound
+  chirpBlipsMin: 2, // blips per chirp, low bound (the ticket pins 2–3)
+  chirpBlipsMax: 3, // blips per chirp, high bound
+  chirpAttackMsMin: 5, // envelope attack, ms — sound.md's 5–20 ms hit band
+  chirpAttackMsMax: 20,
+  chirpDecayMsMin: 100, // envelope decay, ms — under the ticket's 300 ms cap
+  chirpDecayMsMax: 280,
+  blipGapMs: 60, // the silence between two blips of one chirp, ms
+  chirpWave: "sine", // the blip timbre — soft, the air-and-water family
+  // The offline render proof (browser-only; sound.md's browser rule). The
+  // wind rides a proof trim ramped 0.0001 -> level -> 0.0001 over the two
+  // ramp edges; the chirp sits clear of both edges.
+  offline: deepFreeze({
+    sampleRate: 48000, // Hz of the proof render
+    seconds: 1.5, // the render length, s
+    rampSeconds: 0.1, // the ~100 ms ramp edges, s
+    chirpAtSeconds: 0.4, // where the proof places its one chirp, s
+  }),
+});
+
 // ---- Scene ------------------------------------------------------------------
 const windSpeed = 2.5; // m/s, a soft breeze
 const waveSize = 0.3; // m, gentle ripples
@@ -717,6 +754,7 @@ export const tokens = deepFreeze({
   soundLevels,
   birdScaleHz,
   birdBand,
+  audio,
   windSpeed,
   waveSize,
   swayPeriod,

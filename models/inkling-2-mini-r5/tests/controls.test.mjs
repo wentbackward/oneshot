@@ -27,7 +27,9 @@
 // 10. within one locked episode the Esc keydown, the lock release and the
 //     blur collapse into a single pause event; re-capture pauses again (MF2);
 // 11. blur releases every held key: the walker cannot self-walk on return (SF1);
-// 12. hiding the tab releases the held keys, and keys register again after (SF1).
+// 12. hiding the tab releases the held keys, and keys register again after (SF1);
+// 13. an internal resume transition emits the resume seam once per episode;
+//     a closed episode emits nothing (review #285 MF1).
 //
 // Run: node tests/controls.test.mjs
 // ================================================================
@@ -323,6 +325,22 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
   key(env, "keydown", "KeyW");
   check("keys still register after the tab returns",
     controls.input.forward === true, `forward=${controls.input.forward}`);
+}
+
+// --- 13. the resume seam: one emit per episode close (review #285 MF1) -------------
+{
+  const env = makeEnv("absent");
+  createWalkControls(env);
+  let resumeSeen = 0;
+  env.window.addEventListener(RESUME_EVENT, () => { resumeSeen += 1; });
+  key(env, "keydown", "KeyW");
+  check("a resume transition with no open episode emits no resume event",
+    resumeSeen === 0, `seen=${resumeSeen}`);
+  esc(env);
+  key(env, "keydown", "KeyW");
+  key(env, "keydown", "KeyS");
+  check("closing an open episode emits exactly one resume, however many gestures follow",
+    resumeSeen === 1, `seen=${resumeSeen}`);
 }
 
 if (failed) console.error(`${failed} check(s) failed`);
