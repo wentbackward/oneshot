@@ -12,9 +12,17 @@
 // Covers the design review round 1 (ticket #280): the exit link must be an
 // opaque ink chip — background var(--ink), padding from the spacing tokens,
 // radius from the radii tokens — with a tap target of at least 44 px
-// (the token tapTarget) and the 24 px screen offset kept. The review
-// measured the bare link at ~3.7:1 and ~1.8:1 on the live scene; the
-// caption-on-ink pair passes 4.5:1, so the chip guarantees the contrast.
+// (the token tapTarget). The review measured the bare link at ~3.7:1 and
+// ~1.8:1 on the live scene; the caption-on-ink pair passes 4.5:1, so the
+// chip guarantees the contrast.
+//
+// Covers ticket #286 (the shell): the start panel is up on load and carries
+// the pinned copy; the pause menu is hidden in the markup and carries
+// Resume, Restart, the time slider (moved here from the old bottom HUD
+// strip) and its own exit link; the start screen's exit link is the valley
+// ticket's original element MOVED into the panel (not copied); the hint and
+// the touch pause button exist hidden until the walk; every shell value is
+// a custom property written from the token file at boot.
 //
 // Hermetic: file reads and one local module import. No network.
 // Run: node tests/page.test.mjs
@@ -65,10 +73,12 @@ check("the exit tap target is at least 44 px tall",
   /min-height:\s*var\(--tap-target\)/.test(exitRule) && tokens.tapTarget >= 44,
   `— the .exit rule needs min-height: var(--tap-target) and the token must carry >= 44 (got ${JSON.stringify(tokens.tapTarget)})`);
 
-check("the exit link keeps the 24 px screen offset",
-  /left:\s*var\(--space-lg\)/.test(exitRule) && /bottom:\s*var\(--space-lg\)/.test(exitRule)
-    && tokens.spacing.lg === 24,
-  "— left and bottom stay var(--space-lg), and the spacing token must be 24 px");
+// Ticket #286: the chip moved INTO the start panel and the pause menu; the
+// fixed screen offset of the valley ticket retires with the move (the
+// carried rule keeps the tap target, not the position).
+check("the exit chip sits in the panel flow, not pinned to the screen",
+  !/position:\s*fixed/.test(exitRule) && !/left:\s*var/.test(exitRule) && !/bottom:\s*var/.test(exitRule),
+  "— the .exit rule must not carry position/left/bottom any more: the chip lives in the panel");
 
 // WCAG relative-luminance contrast, the same formula check-design.mjs uses.
 const channel = (v) => {
@@ -95,34 +105,70 @@ const unwritten = usedVars.filter((v) => !writtenVars.has(v));
 check("every custom property the page uses is written at boot", unwritten.length === 0,
   `— unwritten: ${unwritten.join(", ") || "(none)"}`);
 
-// ---- the time-of-day HUD strip (ticket #283) -------------------------------
-// The control the sky ticket pins: a labelled range input, keyboard
-// operable natively. The geometry (min/max/step) lives in tokens.timeControl
-// and is written onto the element at boot by scene.js; tokens.test pins it.
-check("the time slider carries a labelled range input",
+// ---- the start panel and the pause menu (ticket #286) -----------------------
+// The shell the PRD's Shell/Exit/Kind rows pin. The start panel is up on
+// load; the pause menu, the hint and the touch pause button ship hidden in
+// the markup and the shell reveals them (tests/shell.test.mjs drives the
+// state machine; this file pins the markup and the chrome).
+check("the start panel is up on load and carries the pinned copy",
+  /<div id="stillwater-start"(?![^>]*\bhidden)/.test(html)
+  && html.includes(">Stillwater</h1>")
+  && html.includes("Walk the valley")
+  && (html.match(/<p class="controls">([^<]*)<\/p>/)?.[1] ?? "")
+    === "WASD move · mouse look · time slider and [ ] keys · Esc menu · F full screen",
+  "— #stillwater-start must carry no hidden attribute, the title, the subtitle and a controls summary naming only keys that exist");
+check("the Walk button carries the pinned id",
+  /<button id="stillwater-walk"[^>]*type="button"[^>]*>/.test(html),
+  "— the start screen's primary action must be <button id=\"stillwater-walk\">");
+check("the pause menu is hidden in the markup and carries Resume, Restart and its own exit link",
+  /<div id="stillwater-pause"[^>]*\bhidden[^>]*>/.test(html)
+  && html.includes('<button id="stillwater-resume"')
+  && html.includes('<button id="stillwater-restart"')
+  && /<a id="stillwater-exit-pause"[^>]*href="\.\.\/\.\.\/\.\.\/index\.html"/.test(html),
+  "— the pause menu ships hidden; Resume, Restart and <a id=\"stillwater-exit-pause\"> must be in it");
+check("the start exit link is the moved original chip; the picker carries exactly two anchors",
+  /<a id="stillwater-exit-start" class="exit" href="\.\.\/\.\.\/\.\.\/index\.html">/.test(html)
+  && (html.match(/<a\b[^>]*href="\.\.\/\.\.\/\.\.\/index\.html"/g) ?? []).length === 2,
+  "— the valley ticket's <a class=\"exit\"> must be MOVED (id stillwater-exit-start), not copied; the pause menu adds the second picker anchor, and no third may exist");
+check("the hint and the touch pause button exist, hidden until the walk",
+  /<p id="stillwater-hint"[^>]*\bhidden[^>]*>/.test(html)
+  && /<button id="stillwater-pause-button"[^>]*\bhidden[^>]*>/.test(html),
+  "— #stillwater-hint and #stillwater-pause-button must ship hidden");
+check("no win state, score or goal UI in the markup",
+  !/\b(score|goal|win)\b/i.test(html.replace(/<[^>]+>/g, " ")),
+  "— the product is a showcase: no score, goal or win text anywhere");
+
+// ---- the shell chrome (ticket #286) ------------------------------------------
+// The dim layer between the scene and the panel (design/ui.md), the panel
+// card, the menu buttons, the hint fade and the focus ring — every value a
+// custom property written from the token file at boot.
+check("the overlay dim layer mixes the ink token, never a literal",
+  /\.overlay\s*\{[^}]*position:\s*fixed[^}]*inset:\s*0[^}]*color-mix\(in srgb,\s*var\(--ink\)\s*var\(--shell-dim\),\s*transparent\)/.test(styleBlock),
+  "— the .overlay rule must dim with color-mix(in srgb, var(--ink) var(--shell-dim), transparent)");
+check("the panel rounds from the panel radius token and shadows from the token",
+  /\.panel\s*\{[^}]*border-radius:\s*var\(--radius-panel\)[^}]*box-shadow:\s*var\(--shadow\)/.test(styleBlock),
+  "— the .panel rule must read var(--radius-panel) and var(--shadow)");
+check("the menu buttons carry the tapTarget token",
+  /\.menu-button\s*\{[^}]*min-height:\s*var\(--tap-target\)/.test(styleBlock),
+  "— the .menu-button rule must set min-height: var(--tap-target) (the carried 44 px rule)");
+check("the hint fades with the slow duration token's opacity transition",
+  /\.hint\s*\{[^}]*transition:\s*opacity\s*var\(--dur-slow\)/.test(styleBlock)
+  && /\.hint\.fading\s*\{\s*opacity:\s*0;?\s*\}/.test(styleBlock),
+  "— the .hint rule needs transition: opacity var(--dur-slow) and a .fading rule at opacity 0");
+check("the focus ring reads the accent token at the token width",
+  /:focus-visible\s*\{\s*outline:\s*var\(--shell-focus-ring\)\s*solid\s*var\(--accent\)/.test(styleBlock),
+  "— the :focus-visible rule must paint the accent ring at var(--shell-focus-ring)");
+// The time-of-day slider moved from the old bottom HUD strip into the pause
+// menu (ticket #286); the label, the track token and the nowrap label stay.
+check("the time slider keeps its labelled range input in the menu row",
   /<label[^>]*for="time-of-day"[^>]*>\s*Time of day\s*<\/label>/.test(html)
-  && /<input[^>]*id="time-of-day"[^>]*type="range"/.test(html),
-  "— the HUD strip needs <label for=\"time-of-day\">Time of day</label> and an input#time-of-day[type=range]");
-check("the HUD strip is pinned to the bottom over the canvas",
-  /\.hud\s*\{[^}]*position:\s*fixed[^}]*bottom:\s*var\(--space-lg\)/.test(styleBlock),
-  "— the .hud rule must pin bottom: var(--space-lg) with position: fixed");
-// Fix round 283 (design 1, 2, 6 + code MUST 4): on phones the exit chip and
-// the HUD strip collided in the same 24 px bottom band; the narrow-viewport
-// rule lifts the HUD above the chip's tap band, the label never wraps, and
-// the tap row carries the tapTarget token.
-check("the HUD label never wraps",
-  /\.hud\s+label\s*\{[^}]*white-space:\s*nowrap/.test(styleBlock),
-  "— the .hud label rule must set white-space: nowrap");
-check("the HUD tap row carries the tapTarget token",
-  /\.hud\s*\{[^}]*min-height:\s*var\(--tap-target\)/.test(styleBlock),
-  "— the .hud rule must set min-height: var(--tap-target)");
-check("narrow viewports lift the HUD clear of the exit chip's tap band",
-  /@media\s*\(max-width:\s*[\d.]+rem\)\s*\{\s*\.hud\s*\{\s*bottom:\s*calc\(\s*var\(--space-lg\)\s*\+\s*var\(--tap-target\)/.test(styleBlock),
-  "— a max-width media rule must raise .hud bottom above the tap band");
-check("the slider track width reads the named token custom property",
-  /\.hud\s+input\[type="range"\]\s*\{[^}]*width:\s*var\(--time-track-width\)/.test(styleBlock)
-  && !/width:\s*calc\(/.test(styleBlock),
-  "— the track width must be var(--time-track-width), with no calc literal left");
+  && /<input[^>]*id="time-of-day"[^>]*type="range"/.test(html)
+  && /\.time-row\s+label\s*\{[^}]*white-space:\s*nowrap/.test(styleBlock)
+  && /\.time-row\s+input\[type="range"\]\s*\{[^}]*width:\s*var\(--time-track-width\)/.test(styleBlock),
+  "— the menu row needs <label for=\"time-of-day\">Time of day</label>, input#time-of-day[type=range], the nowrap label and the track-width token");
+check("narrow viewports lift the hint clear of the pause button's tap band",
+  /@media\s*\(max-width:\s*[\d.]+rem\)\s*\{\s*\.hint\s*\{\s*bottom:\s*calc\(\s*var\(--space-lg\)\s*\+\s*var\(--tap-target\)/.test(styleBlock),
+  "— a max-width media rule must raise .hint bottom above the tap band (the fix round 283 pattern)");
 
 if (failed) console.error(`${failed} check(s) failed`);
 else console.log("page.test.mjs: all checks passed");

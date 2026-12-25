@@ -21,73 +21,202 @@
     font-size: var(--type-body);
   }
   canvas { display: block; }
-  .exit {
-    /* The design review of ticket 280 measured the bare link at ~3.7:1
-       and ~1.8:1 on the live scene. The opaque ink chip fixes the
-       contrast (caption on ink passes 4.5:1) and carries the tap target;
-       the 24 px screen offset stays. */
+
+  /* Keyboard focus (STANDARDS §4.3): the accent ring at the token width. */
+  :focus-visible {
+    outline: var(--shell-focus-ring) solid var(--accent);
+    outline-offset: var(--space-xs);
+  }
+
+  /* The shell chrome (ticket 286). The dim layer sits between the running
+     scene and the panel (design/ui.md: "a menu over a running scene needs a
+     dim layer between them"); the panel card carries the text. Every value
+     is a custom property written from the token file at boot — no literal
+     lives in this sheet. */
+  .overlay {
     position: fixed;
-    left: var(--space-lg);
-    bottom: var(--space-lg);
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-lg);
+    box-sizing: border-box;
+    background: color-mix(in srgb, var(--ink) var(--shell-dim), transparent);
+  }
+  /* The panels, the hint and the pause button paint with display rules of
+     their own; the hidden attribute takes precedence over all of them. */
+  [hidden] { display: none !important; }
+
+  .panel {
+    width: 100%;
+    max-width: var(--shell-panel-width);
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-base);
+    padding: var(--space-2xl) var(--space-xl);
+    background: var(--ink);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow);
+    text-align: center;
+  }
+  .title {
+    margin: 0;
+    font-family: var(--font-title);
+    font-size: var(--type-display);
+  }
+  .subtitle {
+    margin: 0;
+    font-size: var(--type-subtitle);
+    color: var(--caption);
+  }
+  .controls {
+    margin: 0;
+    font-size: var(--type-caption);
+    color: var(--caption);
+  }
+
+  /* The menu buttons (Walk, Resume, Restart): the tap target is the
+     carried 44 px floor on the token scale; the calm mood keeps hover to a
+     colour change, and the focus ring carries the keyboard feedback. The
+     Walk button is the one strong element of its screen: accent ground,
+     ink text (the pinned contrast pair). */
+  .menu-button {
+    min-height: var(--tap-target);
+    padding: var(--space-sm) var(--space-xl);
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--paper);
+    font: inherit;
+    cursor: pointer;
+    transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+  }
+  .menu-button:hover, .menu-button:focus-visible { color: var(--accent); }
+  .menu-button.primary {
+    background: var(--accent);
+    color: var(--ink);
+  }
+
+  /* The exit chip (ticket 280) and the touch pause button (ticket 286).
+     The chip moved from the fixed screen corner into the panels; the tap
+     target and the ink-ground contrast stay, the screen offset retires.
+     The pause button reuses the chip and takes the corner the chip wore. */
+  .exit {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     min-height: var(--tap-target);
     padding: var(--space-sm) var(--space-md);
     background: var(--ink);
+    border: 0;
     border-radius: var(--radius-control);
     color: var(--caption);
+    font: inherit;
     text-decoration: none;
+    cursor: pointer;
     transition: color var(--dur-normal) var(--ease);
   }
-  .exit:hover, .exit:focus-visible {
-    color: var(--accent);
+  .exit:hover, .exit:focus-visible { color: var(--accent); }
+  .pause-button {
+    position: fixed;
+    right: var(--space-lg);
+    bottom: var(--space-lg);
   }
-  @media (prefers-reduced-motion: reduce) {
-    .exit { transition: none; }
-  }
-  /* The time-of-day HUD strip (ticket 283): slim, pinned to the bottom of
-     the viewport over the canvas, chrome from the same custom properties as
-     the exit chip — no literal value anywhere in this sheet. Fix round 283
-     (design 1, 2, 6 + code MUST 4): on phones the strip collided with the
-     exit chip in the same bottom band; the narrow-viewport rule below lifts
-     the HUD above the chip's tap band, the label never wraps, and the tap
-     row carries the tapTarget token. The track width reads the named token
-     custom property, never a literal. */
-  .hud {
+
+  /* The in-world hint (ticket 286): a quiet chip over the scene, whole
+     for the token hold, then faded with the slow UI duration and hidden. */
+  .hint {
     position: fixed;
     left: 50%;
     bottom: var(--space-lg);
     transform: translateX(-50%);
-    display: flex;
-    align-items: center;
-    gap: var(--space-sm);
+    margin: 0;
     padding: var(--space-sm) var(--space-md);
     background: var(--ink);
     border-radius: var(--radius-control);
     color: var(--caption);
     font-size: var(--type-caption);
+    pointer-events: none;
+    transition: opacity var(--dur-slow) var(--ease);
+  }
+  .hint.fading { opacity: 0; }
+
+  /* The time-of-day row inside the pause menu: the slider and its label
+     moved here from the old bottom HUD strip (ticket 286); the track
+     width, the nowrap label and the tap row stay on their tokens.
+     Fix round 286 (design finding 1): the row stretches to the panel
+     content width and the track takes the shrink — min-width: 0 lifts
+     the flex automatic minimum — so the row keeps the panel's padding
+     rhythm at every width, and the 8 px label gap stays. (design finding
+     2): the input carries the tap-target height itself, so the touch box
+     meets the 44 px floor of design/ui.md while the native painting keeps
+     its slender track and thumb; margin: 0 retires the UA margin so the
+     label-to-track gap measures as the token. */
+  .time-row {
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+    gap: var(--space-sm);
     min-height: var(--tap-target);
-    box-sizing: border-box;
   }
-  .hud label {
-    white-space: nowrap;
-  }
-  .hud input[type="range"] {
+  .time-row label { white-space: nowrap; }
+  .time-row input[type="range"] {
     width: var(--time-track-width);
+    min-width: 0;
+    flex-shrink: 1;
+    min-height: var(--tap-target);
+    margin: 0;
     accent-color: var(--accent);
   }
+
+  /* Fix round 283 pattern (design 1, 2, 6 + code MUST 4): on phones the
+     hint and the pause button share the bottom band; the narrow-viewport
+     rule lifts the hint above the button's tap band. */
   @media (max-width: 45rem) {
-    .hud {
+    .hint {
       bottom: calc(var(--space-lg) + var(--tap-target) + var(--space-sm));
     }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .exit, .menu-button, .hint { transition: none; }
   }
 </style>
 </head>
 <body>
-<a class="exit" href="../../../index.html">Back to the picker</a>
-<div class="hud">
-  <label for="time-of-day">Time of day</label>
-  <input id="time-of-day" type="range" />
+<!-- The in-world hint (ticket 286): shown for a moment after Walk, then
+     faded out. Hidden until the shell reveals it. -->
+<p id="stillwater-hint" class="hint" hidden>WASD to walk · mouse to look · Esc for menu</p>
+<!-- The touch-screen pause button (STANDARDS §4.1.2, ticket 286): visible
+     only during the walk; the exit chip it reuses carries the tap target. -->
+<button id="stillwater-pause-button" class="exit pause-button" type="button" hidden>Pause</button>
+<!-- The start panel (ticket 286): up on load, over the running canvas —
+     the valley at dusk stays visible and moving softly behind it. -->
+<div id="stillwater-start" class="overlay" role="group" aria-label="Start screen">
+  <div class="panel">
+    <h1 class="title">Stillwater</h1>
+    <p class="subtitle">Walk the valley</p>
+    <p class="controls">WASD move · mouse look · time slider and [ ] keys · Esc menu · F full screen</p>
+    <button id="stillwater-walk" class="menu-button primary" type="button">Walk</button>
+    <!-- The valley ticket's exit link, MOVED into the panel, not copied:
+         this one element is the start screen's exit (ticket 286). -->
+    <a id="stillwater-exit-start" class="exit" href="../../../index.html">Back to the picker</a>
+  </div>
+</div>
+<!-- The pause menu (ticket 286): opens over the walk on Esc, the pause
+     event or the touch button; hidden otherwise. The Help and Settings
+     entries join it in ticket 288 — until then it holds no dead item. -->
+<div id="stillwater-pause" class="overlay" hidden role="group" aria-label="Pause menu">
+  <div class="panel">
+    <button id="stillwater-resume" class="menu-button primary" type="button">Resume</button>
+    <button id="stillwater-restart" class="menu-button" type="button">Restart</button>
+    <div class="time-row">
+      <label for="time-of-day">Time of day</label>
+      <input id="time-of-day" type="range" />
+    </div>
+    <a id="stillwater-exit-pause" class="exit" href="../../../index.html">Back to the picker</a>
+  </div>
 </div>
 <script type="module">
   // Boot: every style value above is a custom property written here from
@@ -101,15 +230,29 @@
   css.setProperty('--accent', colours.accent);
   css.setProperty('--type-body', type.body + 'px');
   css.setProperty('--type-caption', type.caption + 'px');
+  css.setProperty('--type-display', type.display + 'px');
+  css.setProperty('--type-subtitle', type.subtitle + 'px');
   css.setProperty('--font-reading', typeFamilies.reading);
+  css.setProperty('--font-title', typeFamilies.title);
+  css.setProperty('--space-xs', spacing.xs + 'px');
   css.setProperty('--space-sm', spacing.sm + 'px');
   css.setProperty('--space-md', spacing.md + 'px');
+  css.setProperty('--space-base', spacing.base + 'px');
   css.setProperty('--space-lg', spacing.lg + 'px');
+  css.setProperty('--space-xl', spacing.xl + 'px');
+  css.setProperty('--space-2xl', spacing['2xl'] + 'px');
   css.setProperty('--radius-control', radii.control + 'px');
+  css.setProperty('--radius-panel', radii.panel + 'px');
+  css.setProperty('--shadow', tokens.shadow);
   css.setProperty('--tap-target', tapTarget + 'px');
+  css.setProperty('--dur-fast', durations.fast + 'ms');
   css.setProperty('--dur-normal', durations.normal + 'ms');
+  css.setProperty('--dur-slow', durations.slow + 'ms');
   css.setProperty('--ease', easing);
   css.setProperty('--time-track-width', tokens.timeControl.trackWidth + 'px');
+  css.setProperty('--shell-dim', Math.round(tokens.shell.dim * 100) + '%');
+  css.setProperty('--shell-panel-width', tokens.shell.panelWidth + 'px');
+  css.setProperty('--shell-focus-ring', tokens.shell.focusRing + 'px');
 </script>
 <script type="module" src="./src/scene.js"></script>
 </body>
