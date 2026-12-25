@@ -73,7 +73,6 @@ import {
   MIRROR_SHINY_MULTIPLIER,
   MIRROR_SPECULAR_MULTIPLIER,
   MIRROR_TILT_MULTIPLIER,
-  MIRROR_FRESNEL_FLOOR,
   RIPPLE_SIZE_PER_WAVE_METRE,
   DISTORTION_PER_WAVE_METRE,
   RIPPLE_NOISE,
@@ -136,11 +135,11 @@ check("the patched shader narrows the normal tilt the sheen spreads over",
   !patched.includes("vec3( 1.5, 1.0, 1.5 )")
     && patched.includes(`noise.xzy * vec3( ${fmt(tilt)}, 1.0, ${fmt(tilt)} )`),
   `expected tilt ${fmt(tilt)}`);
-check("the patched shader raises the Fresnel floor so mid-angle water mirrors",
+check("the patched shader reads the Fresnel floor from the per-stop uniform",
   !patched.includes("float rf0 = 0.02;")
-    && patched.includes(`float rf0 = ${fmt(MIRROR_FRESNEL_FLOOR)};`)
-    && MIRROR_FRESNEL_FLOOR > 0.02 && MIRROR_FRESNEL_FLOOR < 0.5,
-  `floor ${MIRROR_FRESNEL_FLOOR}`);
+    && patched.includes("float rf0 = uFresnelFloor;")
+    && patched.includes("uniform float uFresnelFloor;"),
+  "the floor is the per-stop waterFresnelFloor token now (fix round 283: the noon lake mirrors)");
 check("the patch leaves the rest of the shader intact",
   patched.includes("#include <tonemapping_fragment>")
     && patched.includes("#include <fog_fragment>")
@@ -284,6 +283,19 @@ check("the whole shore band softens the grazing mirror sample, not only the far 
   Number.isFinite(reflectSoften) && reflectSoften > 0 && reflectSoften <= 1
     && patched.includes(`reflectionSample = mix( reflectionSample, uShoreTint, ${ef(reflectSoften ?? 0)} * smoothstep( ${ef(-pinFadeM)}, 0.0, shoreD ) );`),
   `reflectSoften=${reflectSoften}`);
+
+// 14. fix round 283 (look 2, 5 and 12): the per-palette sky-mirror share.
+//     The dawn and noon lakes read as body colour only (brown mud, dark
+//     charcoal) because the add-on's Fresnel floor mirrors little at mid
+//     angles. The patch multiplies the reflectance by a uMirrorShare uniform
+//     (clamped at 1 so the mix cannot overshoot); the scene writes the
+//     sampled stop's token into it every frame.
+const mirrorShareLine = "reflectance = min( reflectance * uMirrorShare, 1.0 );";
+check("the patch carries the per-palette mirror share uniform and clamps the mix",
+  patched.includes("uniform float uMirrorShare;")
+    && patched.includes(mirrorShareLine)
+    && patched.indexOf(mirrorShareLine) > patched.indexOf("reflectance *= ( 1.0 - outFar"),
+  "the share must sit after the near-water cut and clamp at 1");
 
 // --- 6. the masked waterline patch lands on the real vendor source --------
 const SINGLE_SAMPLE =

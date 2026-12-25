@@ -33,6 +33,15 @@ const dusk = times.dusk;
 // The ripple clock advances at this rate of scene time (SKILL.md §8: t * 0.4).
 export const RIPPLE_TIME_RATE = 0.4;
 
+// The mirror distortion scale for a ripple chop share (fix round 283,
+// item 10): the waveSize token through the named multiplier, lifted by the
+// sampled stop's waterChop. The night stop lifts it so the existing ripple
+// normals break the moon path into shimmering shards; the reviewed stops
+// keep the still-water scale at 1.
+export function distortionScaleFor(chop) {
+  return waveSize * DISTORTION_PER_WAVE_METRE * chop;
+}
+
 // The water's ripple normals: a DataTexture built in code, never an image.
 // The height field and its tangent-space normals come from detail.js, the
 // one home of the tileable noise and the normal builder (SKILL.md §6).
@@ -93,7 +102,7 @@ export function createWater() {
     sunDirection: sunDirectionFor(dusk),
     sunColor: new THREE.Color(dusk.sunColor),
     waterColor: new THREE.Color(dusk.waterColor),
-    distortionScale: waveSize * DISTORTION_PER_WAVE_METRE,
+    distortionScale: distortionScaleFor(dusk.waterChop),
     fog: true,
   });
   water.rotation.x = -Math.PI / 2;
@@ -107,6 +116,15 @@ export function createWater() {
   uniforms.shoreMaskSampler = { value: createShoreMaskTexture() };
   uniforms.uShoreTint = { value: new THREE.Color(dusk.waterShoreTint) };
   uniforms.uShoreFade = { value: dusk.waterShoreFade };
+  // The per-palette sky-mirror share (fix round 283 items 2 and 5): the
+  // patch multiplies the add-on's Fresnel reflectance by it, clamped at 1.
+  uniforms.uMirrorShare = { value: dusk.waterMirrorShare };
+  // The per-palette Fresnel floor (fix round 283 cluster 2): the noon lake
+  // mirrors the blue sky from mid angles; the dusk keeps its reviewed 0.18.
+  uniforms.uFresnelFloor = { value: dusk.waterFresnelFloor };
+  // The per-palette water-body fill (fix round 283 cluster 2): the add-on's
+  // body has no ambient term, so the fill lifts it toward the token blue.
+  uniforms.uBodyFill = { value: dusk.waterBodyFill };
   // Look review 281 round 6 finding 2: the dark near-shore tone the gate
   // fades the mirror sample to beyond the reflection frustum.
   uniforms.uNearColor = { value: new THREE.Color(dusk.waterNearColor) };

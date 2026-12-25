@@ -1,94 +1,153 @@
-// stillwater/src/clouds.js — the sparse cloud layer near the horizon.
+// stillwater/src/clouds.js — the sparse cloud layer near the horizon and
+// the dawn mist band over the water.
 //
-// Provenance (docs/DECISIONS.md): cloudCoverage and cloudDensity have lived
-// in times.dusk since ticket 280 round 5, but no cloud layer ever read in
-// the frame. The vendored Sky's cloud branch projects the whole sky onto a
-// fraction of one noise cell (cloudScale 0.0002 over direction.xz /
-// direction.y), so its field is nearly constant and never carves bodies; and
-// the horizon glow shell composites over the band where any cloud sits. This
-// dome is the renderer that honours the same two tokens: sparse soft bodies
-// from a gradient-noise fbm, tinted rose-gold, hugging the horizon and gone
-// by the ceiling token. It drifts on the scene clock, so reduced motion
-// freezes it like the ripples.
+// Provenance (docs/DECISIONS.md): the first dome took the azimuth
+// linearly and tore a wrap seam (ticket 284). The second dome walked the
+// azimuth around a circle in noise space, but its fbm THRESHOLD MASK carved
+// hard-edged supports: the design review measured rectangular patches and
+// vertical slivers in the dusk mid sky, and the orchestrator's probe
+// measured zero near-white sky pixels at noon — the threshold cut sat in
+// the flat part of the field, so bodies opened as binary skyline shapes.
 //
-// Look review 281 round 2 finding e measured the first dome as two faint
-// streaks: its plane projection (dir.xz / dir.y) diverges toward the
-// horizon, so the whole visible sky folded into a fraction of one noise
-// cell and the few bodies that formed stretched into smears. The projection
-// is now angular (azimuth x elevation), one body per cell at every altitude,
-// and each body carries a lit core so the layer reads as soft dusk-lit
-// shapes with volume instead of flat stains.
+// The third form retires the noise field entirely. The layer is a table of
+// ANALYTIC SOFT BODIES: each body is a seeded (azimuth, altitude, size,
+// amplitude) entry drawn as a wide radial smoothstep, wider than tall like
+// a cumulus bank. No lattice can cut a hard edge from a radial falloff, so
+// the rectangle class dies by construction; the azimuth distance wraps, so
+// the wrap seam dies too; and the coverage token opens a fraction of the
+// table, so a stop either carries bodies (noon's white cumulus, dusk's
+// rose-gold banks) or stays clear (night's near-clear sky). The bodies
+// drift along the ring on the scene clock, so reduced motion freezes them
+// like the ripples.
 //
-// Ticket ticket 284 (banked debt 2, the azimuth wrap seam): the angular projection
-// fed the azimuth to the noise LINEARLY (atan(dir.x, dir.z) * scale), and
-// atan jumps a full turn at +-pi — a seam slicing the cloud layer that no
-// pinned camera could see and every pointer-lock turn would. The azimuth now
-// walks a CIRCLE in noise space: the noise is three-dimensional and its
-// horizontal coordinates are (cos az, sin az) * ring, so the field is
-// periodic in azimuth and the wrap cannot show. The ring radius keeps the
-// old body density (the circumference carries the span the linear azimuth
-// used), the elevation keeps its own scale, and the drift keeps its pair of
-// rates: an angular rate along the ring and a rise rate up the elevation.
+// The low bodies still melt into the horizon haze band (the ticket 283
+// banked debt (e) behaviour, kept): below the melt top the colour walks to
+// the live haze tone and the alpha thins, so mist reads as one soft band
+// tied to the sky.
 //
 // The dome sits between the glow shell (9400 m) and the sky shell (10000
 // m), BackSide, no depth write: the terrain occludes it through the depth
-// test, and the sun core paints over it by renderOrder. The look values read
-// the tokens; the construction tolerances (field scale, drift rate, octave
-// count, density gain) are named here once, like SHORE_BAND in lake.js.
+// test, and the sun core paints over it by renderOrder. The look values
+// read the tokens; the construction tolerances (body count, drift rate,
+// falloff band, seed) are named here once, like SHORE_BAND in lake.js.
 
 import * as THREE from "three";
 import { tokens } from "./design/tokens.js";
 
 const dusk = tokens.times.dusk;
 
-const CLOUD_RADIUS_M = 9600; // between the glow shell and the sky shell
-// Angular field scales: the ring radius carries the azimuth (the circle's
-// circumference spans what the old linear azimuth spanned, so the body
-// density round the horizon is unchanged) and the elevation scale carries
-// the altitude band. Exported as CLOUD_FIELD, with cloudRingPoint below
-// carrying the same mapping for tests/clouds.test.mjs: the suite pins the
-// projection's periodicity and wrap continuity through the public function,
-// never through the shader's source text.
+// The dome sits at 9400 m: a SPHERE of constant radius, in front of the
+// sky gradient dome (9800 m) at every altitude. The old cylinder wall sat
+// at 9600/cos(alt) metres, so past ~12 degrees of altitude it fell BEHIND
+// the sky dome and the two surfaces crossed — the crossing line plus the
+// 24-bit depth precision at ten kilometres carved the comb-shaped notches
+// the design review measured as "rectangular patches" (bisected on the
+// live page: an opaque constant sheet showed the same comb, and hiding the
+// sky dome closed it). A sphere never crosses: the whole layer stays in
+// front, and the sun billboards (9000 m) still paint over it.
+const CLOUD_RADIUS_M = 9400;
+
+// The construction tolerances, named once. `bodies` is the size of the
+// seeded body table; `coverage` opens a fraction of it (see
+// cloudVisibility); the falloff band is the smoothstep pair that makes
+// every cut soft; the seed pins the table so captures and tests agree.
 export const CLOUD_FIELD = Object.freeze({
-  ring: 1.8,
-  elScale: 3.5,
-  elvOffset: -0.15,
-  driftPerSecond: 0.004, // uv units per second of scene time
-  octaves: 4,
+  bodies: 16,
+  driftPerSecond: 0.004, // rad of ring travel per second of scene time
+  risePerSecond: 0, // the bodies drift along the ring only (still water mood)
+  softInner: 0.45, // radial share where the body is full
+  softOuter: 1.0, // radial share where the body is gone
+  seed: 283,
 });
-// The angular drift rate: the linear drift rate over the ring radius, so a
-// body slides along the ring at the old sideways speed.
-const CLOUD_RING_DRIFT_RATE = CLOUD_FIELD.driftPerSecond / CLOUD_FIELD.ring;
-// The rise rate: the elevation-scaled units per second, the old uv.y drift.
-const CLOUD_RISE_PER_SECOND = CLOUD_FIELD.driftPerSecond;
-// The ring projection as a public function: the JS twin of the shader's
-// mapping, built from the same named constants above. The tests check the
-// projection through this interface — periodic across the +-pi wrap and
-// continuous through it — so a reformat cannot break the pin and a semantic
-// tear cannot hide behind it.
-export function cloudRingPoint(azimuthRad, altitude, timeSec) {
-  const drifted = azimuthRad + timeSec * CLOUD_RING_DRIFT_RATE;
-  return [
-    Math.cos(drifted) * CLOUD_FIELD.ring,
-    altitude * CLOUD_FIELD.elScale + CLOUD_FIELD.elvOffset + timeSec * CLOUD_RISE_PER_SECOND,
-    Math.sin(drifted) * CLOUD_FIELD.ring,
-  ];
+export const DENSITY_GAIN = 3.4;
+
+// The seeded table: mulberry32, the meadow's and the star field's precedent
+// (a determinism knob). altT rides the row floor to three quarters of the
+// ceiling; size is the body's angular radius in radians (wider than tall on
+// draw); amp is its share of full density; hash is the visibility draw the
+// coverage token thresholds.
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
-// Coverage is an AREA fraction, not a threshold: the fbm field carries a
-// standard deviation near 0.11, so a raw 1 - coverage threshold would sit
-// past three sigma and carve no bodies at all. This multiplier maps the
-// token onto a threshold that reads sparse at 0.16 and overcast near 1.
-// Look review 281 round 2 finding e: at 2.8 the visible azimuth held one
-// body cluster; 3.6 lowers the threshold until the row carries several
-// soft bodies across the frame (mask debug, passes 6-7).
-const COVERAGE_TO_THRESHOLD = 3.6;
-// The density token sets how solid the bodies read; this named gain carries
-// it onto the alpha (fix-round nit: the gain was an anonymous literal).
-const DENSITY_GAIN = 3.4;
-// How far the body core walks from the rose-gold tint toward the pale
-// warm light a dusk cloud carries on its dense side (finding e).
-const CLOUD_CORE_MIX = 0.7;
-const CLOUD_OCTAVES = CLOUD_FIELD.octaves;
+export const CLOUD_BODIES = Object.freeze(
+  Array.from({ length: CLOUD_FIELD.bodies }, (_, i) => {
+    const rng = mulberry32(CLOUD_FIELD.seed + i * 7919);
+    return Object.freeze({
+      az0: (rng() * 2 - 1) * Math.PI,
+      altT: rng(),
+      size: 0.1 + rng() * 0.1,
+      amp: 0.65 + rng() * 0.35,
+      hash: rng(),
+    });
+  }),
+);
+
+const TAU = Math.PI * 2;
+const smoothstep = (e0, e1, x) => {
+  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+};
+// The wrapped azimuth distance: the same mod the shader's atan space lives
+// in, so the field is periodic across the +-pi wrap (the old linear azimuth
+// tore a seam there; ticket 284 banked debt 2).
+const wrapPi = (a) => {
+  let x = (a + Math.PI) % TAU;
+  if (x < 0) x += TAU;
+  return x - Math.PI;
+};
+
+// The visibility weight: coverage opens a fraction of the table. Below the
+// threshold minus the band a body is fully open, above the band fully shut;
+// monotone in coverage, so lifting the token never closes a body.
+export function cloudVisibility(hash, coverage) {
+  const thr = coverage * 1.8;
+  return 1 - smoothstep(thr - 0.15, thr + 0.15, hash);
+}
+
+// Ticket 283 banked debt (e): the low bodies melt into the horizon haze
+// band. cloudHazeMelt is the public weight — 1 at the row floor (full melt
+// into the haze tone), 0 by the melt top (full body).
+const CLOUD_MELT_TOP = 0.16; // sin-altitude where the melt completes
+const CLOUD_MELT_MIX = 0.9; // haze-tone share at full melt
+const CLOUD_ROW_FLOOR = 0.13; // sin-altitude the body row starts above the ridge
+export function cloudHazeMelt(altSin) {
+  const t = Math.min(1, Math.max(0, altSin / CLOUD_MELT_TOP));
+  return 1 - t * t * (3 - 2 * t);
+}
+
+// The body altitude: the row floor to three quarters of the ceiling, so the
+// bodies sit between the ridge line and the bare upper sky at every stop.
+function cloudBodyAltitude(body, ceilingSin) {
+  const span = Math.max(0.05, ceilingSin * 0.75 - CLOUD_ROW_FLOOR);
+  return CLOUD_ROW_FLOOR + body.altT * span;
+}
+
+// The alpha twin of the shader's body sum: the JS the hermetic suite pins
+// and the fragment shader repeats with the same named constants. Returns
+// the accumulated alpha (clamped 0..1) for one sky direction.
+export function cloudAlphaAt(azRad, altSin, timeSec, params) {
+  const { coverage, density, ceilingSin } = params;
+  let acc = 0;
+  for (const b of CLOUD_BODIES) {
+    const vis = cloudVisibility(b.hash, coverage);
+    if (vis <= 0) continue;
+    const altc = cloudBodyAltitude(b, ceilingSin);
+    const azc = b.az0 + timeSec * CLOUD_FIELD.driftPerSecond;
+    const dx = wrapPi(azRad - azc) / (b.size * 1.9); // wider than tall
+    const dy = (altSin - altc) / (b.size * 0.8);
+    const r = Math.hypot(dx, dy);
+    const fall = 1 - smoothstep(CLOUD_FIELD.softInner, CLOUD_FIELD.softOuter, r);
+    if (fall <= 0) continue;
+    const melt = cloudHazeMelt(altc);
+    acc += vis * b.amp * fall * density * DENSITY_GAIN * (1 - melt * 0.6);
+  }
+  return Math.min(1, acc);
+}
 
 export function createCloudDome() {
   const material = new THREE.ShaderMaterial({
@@ -97,7 +156,15 @@ export function createCloudDome() {
       uCoverage: { value: dusk.cloudCoverage },
       uDensity: { value: dusk.cloudDensity },
       uCeiling: { value: Math.sin(THREE.MathUtils.degToRad(dusk.cloudCeilingDegrees)) },
+      uHazeColor: { value: new THREE.Color(dusk.fogColor) },
+      // The daylight gate (fix round 283 item 1): the warm core light is a
+      // day term; at night the bodies stay the moonlit grey-blue tint.
+      uDaylight: { value: 1 },
       uTime: { value: 0 },
+      // The seeded body table rides as uniform arrays (GLSL ES 1.00 has no
+      // array constructors): az0, altitude share, angular radius, amplitude.
+      kBodies: { value: CLOUD_BODIES.map((b) => new THREE.Vector4(b.az0, b.altT, b.size, b.amp)) },
+      kHash: { value: CLOUD_BODIES.map((b) => b.hash) },
     },
     vertexShader: `varying vec3 vPos;
       void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
@@ -106,93 +173,114 @@ export function createCloudDome() {
       uniform float uCoverage;
       uniform float uDensity;
       uniform float uCeiling;
+      uniform vec3 uHazeColor;
+      uniform float uDaylight;
       uniform float uTime;
       varying vec3 vPos;
 
-      // Gradient noise on a lattice, then fbm: the same family as the
-      // vendored sky's clouds, at a field scale that carves bodies. The
-      // lattice is three-dimensional: the ring projection below feeds it
-      // (cos az, elevation, sin az), so the azimuth wraps seamlessly.
-      vec3 gradient3(vec3 i) {
-        vec3 p = fract(i.xyx * vec3(0.1031, 0.1030, 0.0973));
-        p += dot(p, p.zyx + 33.33);
-        return fract((p.xxy + p.yxx) * p.zyx) * 2.0 - 1.0;
-      }
-      float noise3(vec3 p) {
-        vec3 i = floor(p);
-        vec3 f = fract(p);
-        vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-        return mix(
-          mix(
-            mix(dot(gradient3(i), f),
-                dot(gradient3(i + vec3(1.0, 0.0, 0.0)), f - vec3(1.0, 0.0, 0.0)), u.x),
-            mix(dot(gradient3(i + vec3(0.0, 1.0, 0.0)), f - vec3(0.0, 1.0, 0.0)),
-                dot(gradient3(i + vec3(1.0, 1.0, 0.0)), f - vec3(1.0, 1.0, 0.0)), u.x),
-            u.y),
-          mix(
-            mix(dot(gradient3(i + vec3(0.0, 0.0, 1.0)), f - vec3(0.0, 0.0, 1.0)),
-                dot(gradient3(i + vec3(1.0, 0.0, 1.0)), f - vec3(1.0, 0.0, 1.0)), u.x),
-            mix(dot(gradient3(i + vec3(0.0, 1.0, 1.0)), f - vec3(0.0, 1.0, 1.0)),
-                dot(gradient3(i + vec3(1.0, 1.0, 1.0)), f - vec3(1.0, 1.0, 1.0)), u.x),
-            u.y),
-          u.z) * 1.6;
-      }
-      float fbm3(vec3 p) {
-        float result = 0.0;
-        float amplitude = 1.0;
-        float norm = 0.0;
-        for (int i = 0; i < ${CLOUD_OCTAVES}; i++) {
-          result += amplitude * noise3(p);
-          norm += amplitude;
-          amplitude *= 0.5;
-          p = p * 2.03 + 17.1;
-        }
-        return result / norm;
+      // The seeded body table, baked from the same named construction the
+      // JS twin (clouds.js CLOUD_BODIES) reads: az0, altitude share,
+      // angular radius, amplitude.
+      uniform vec4 kBodies[${CLOUD_FIELD.bodies}];
+      uniform float kHash[${CLOUD_FIELD.bodies}];
+
+      const float TAU = 6.283185307179586;
+      float sstep(float e0, float e1, float x) {
+        float t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+        return t * t * (3.0 - 2.0 * t);
       }
 
       void main() {
         vec3 dir = normalize(vPos);
+        float az = atan(dir.x, dir.z);
         float alt = dir.y;
-        // Ring projection: the azimuth walks a circle in noise space, so the
-        // field is periodic across the +-pi wrap (the old linear azimuth tore
-        // a seam there); the elevation rides the circle's own y axis, so a
-        // body keeps its shape from the ridge line to the ceiling. The drift
-        // rotates the sample along the ring and lifts it up the elevation.
-        float az = atan(dir.x, dir.z) + uTime * ${CLOUD_RING_DRIFT_RATE.toFixed(6)};
-        vec3 p = vec3(
-          cos(az) * ${CLOUD_FIELD.ring.toFixed(2)},
-          alt * ${CLOUD_FIELD.elScale.toFixed(2)} + ${CLOUD_FIELD.elvOffset.toFixed(2)}
-            + uTime * ${CLOUD_RISE_PER_SECOND.toFixed(4)},
-          sin(az) * ${CLOUD_FIELD.ring.toFixed(2)});
-        float field = clamp(fbm3(p) * 0.5 + 0.5, 0.0, 1.0);
-        // Coverage carves the sparseness: only the tail of the field rises
-        // above the threshold; density sets how solid the bodies read.
-        float threshold = 1.0 - uCoverage * ${COVERAGE_TO_THRESHOLD.toFixed(2)};
-        float mask = smoothstep(threshold, threshold + 0.25, field);
-        // Dusk-lit bodies: the dense core carries a paler, warmer light than
-        // the rose-gold rim (look review 281 round 2 finding e: rose on the
-        // gold band read as a faint streak), so each body reads as a soft
-        // dusk-lit shape with volume and an edge the eye can follow.
-        float core = smoothstep(threshold + 0.10, threshold + 0.40, field);
-        vec3 coreLight = mix(uTint, vec3(1.0, 0.94, 0.88), core * ${CLOUD_CORE_MIX.toFixed(2)});
-        // Near the horizon only: rise clear of the ridge line, fade by the
-        // ceiling token so the upper sky stays bare as the target's.
-        float window = smoothstep(0.0, 0.03, alt)
-          * (1.0 - smoothstep(uCeiling * 0.8, uCeiling, alt));
-        float alpha = mask * window * uDensity * ${DENSITY_GAIN.toFixed(2)};
-        vec3 lit = coreLight * (0.75 + 0.45 * core);
-        gl_FragColor = vec4(lit, clamp(alpha, 0.0, 1.0));
+        float thr = uCoverage * 1.8;
+        float acc = 0.0;
+        vec3 colAcc = vec3(0.0);
+        for (int i = 0; i < ${CLOUD_FIELD.bodies}; i++) {
+          vec4 b = kBodies[i];
+          float vis = 1.0 - sstep(thr - 0.15, thr + 0.15, kHash[i]);
+          if (vis <= 0.0) continue;
+          float span = max(0.05, uCeiling * 0.75 - ${CLOUD_ROW_FLOOR.toFixed(2)});
+          float altc = ${CLOUD_ROW_FLOOR.toFixed(2)} + b.y * span;
+          float azc = b.x + uTime * ${CLOUD_FIELD.driftPerSecond.toFixed(6)};
+          float da = az - azc;
+          da = mod(da + 3.141592653589793, TAU) - 3.141592653589793;
+          vec2 d = vec2(da / (b.z * 1.9), (alt - altc) / (b.z * 0.8));
+          float r = length(d);
+          float fall = 1.0 - sstep(${CLOUD_FIELD.softInner.toFixed(2)}, ${CLOUD_FIELD.softOuter.toFixed(2)}, r);
+          if (fall <= 0.0) continue;
+          float melt = 1.0 - sstep(0.0, ${CLOUD_MELT_TOP.toFixed(2)}, altc);
+          float core = 1.0 - sstep(0.0, 0.55, r);
+          float a = vis * b.w * fall * uDensity * ${DENSITY_GAIN.toFixed(2)} * (1.0 - melt * 0.6);
+          vec3 coreLight = mix(uTint, vec3(1.0, 0.94, 0.88), core * 0.45 * uDaylight);
+          vec3 lit = mix(coreLight * (0.75 + 0.45 * core), uHazeColor,
+            melt * ${CLOUD_MELT_MIX.toFixed(2)});
+          colAcc += lit * a;
+          acc += a;
+        }
+        gl_FragColor = vec4(colAcc / max(acc, 0.0001), clamp(acc, 0.0, 1.0));
       }`,
     blending: THREE.NormalBlending,
     transparent: true,
     depthWrite: false,
     side: THREE.BackSide,
   });
-  const height = 2 * CLOUD_RADIUS_M; // rim at +-45 degrees of altitude
   const mesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(CLOUD_RADIUS_M, CLOUD_RADIUS_M, height, 64, 1, true),
+    new THREE.SphereGeometry(CLOUD_RADIUS_M, 64, 32),
     material,
   );
   mesh.renderOrder = 1; // over the horizon glow shell and the teal veil, under the sun
+  return mesh;
+}
+
+// --- the dawn mist band (fix round 283, cluster 3, look 2) --------------------
+// A low shell over the water: the thin mist the target's dawn lays on the
+// glass-flat lake. The shell stands at the lake's far radius, so its far
+// wall crosses the water and the hill bases in front of them (depth test
+// keeps the near bank and the terrain honest) while the near wall stays
+// behind the camera. The strength token is per palette: the dawn carries
+// the band, the other stops stay nearly clear.
+export const MIST_BAND = Object.freeze({
+  radiusM: 60, // over the water itself, in front of the mid hills
+  heightM: 12, // root under the line, top ~+6 m: the band climbs the hill bases
+  baseM: -4, // metres below the shell centre: the band root sits under the water line
+});
+export function createMistBand() {
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      uMist: { value: dusk.mistStrength },
+      uMistColor: { value: new THREE.Color(dusk.fogColor) },
+    },
+    vertexShader: `varying vec3 vPos;
+      void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */`
+      uniform float uMist;
+      uniform vec3 uMistColor;
+      varying vec3 vPos;
+      void main() {
+        // The band peaks at the water line and fades up and down: a low
+        // mist, not a wall. The slow azimuth sine breaks the ring into
+        // drifts so the band never reads as one perfect collar.
+        float v = clamp(abs(vPos.y) / ${(MIST_BAND.heightM / 2).toFixed(1)}, 0.0, 1.0);
+        float vert = 1.0 - smoothstep(0.2, 1.0, v);
+        float az = atan(vPos.x, vPos.z);
+        float drift = 0.8 + 0.2 * sin(az * 3.0 + 1.7);
+        gl_FragColor = vec4(uMistColor, uMist * vert * drift);
+      }`,
+    blending: THREE.NormalBlending,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.BackSide,
+  });
+  const mesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(MIST_BAND.radiusM, MIST_BAND.radiusM, MIST_BAND.heightM, 64, 1, true),
+    material,
+  );
+  mesh.position.y = tokens.waterLevel + MIST_BAND.baseM + MIST_BAND.heightM / 2;
+  // Over the water: the lake's alpha-1 body sorts nearer than the shell's
+  // centre and would paint over the band, so the band rides above every
+  // transparent layer except the sun glow (renderOrder beats depth sort).
+  mesh.renderOrder = 2;
   return mesh;
 }

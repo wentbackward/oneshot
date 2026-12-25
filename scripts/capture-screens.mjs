@@ -18,6 +18,10 @@
 // Step kinds: {"click": "<selector>"}, {"press": "<key>"}, {"wait": <ms>},
 // {"eval": "<js>"}. Each screen starts from a fresh page load. With no plan,
 // one screen "start" is captured.
+// A screen may carry an optional "sizes" list naming the sizes to capture
+// for it ("desktop", "phone"); a screen with no "sizes" is captured at every
+// size. Plans use it to trim the picture count under a stage-prepare budget
+// (ticket #283): dusk and night keep both viewports, dawn and noon desktop only.
 //
 // Output: <out>/<product>/<screen>-<size>.png and <out>/<product>/errors.txt
 // (page errors; an empty file means none).
@@ -123,6 +127,12 @@ function loadPlan(name) {
       const kinds = Object.keys(step ?? {});
       if (kinds.length !== 1 || !STEP_KINDS.includes(kinds[0])) usage(`${name}/${s.name}: a step has one key of ${STEP_KINDS.join(", ")}`);
     }
+    if (s.sizes !== undefined) {
+      if (!Array.isArray(s.sizes) || s.sizes.length === 0) usage(`${name}/${s.name}: "sizes" must be a non-empty list of size names`);
+      for (const z of s.sizes) {
+        if (typeof z !== "string" || !SIZES.some((sz) => sz.name === z)) usage(`${name}/${s.name}: a "sizes" entry must be one of ${SIZES.map((sz) => sz.name).join(", ")}; got "${z}"`);
+      }
+    }
   }
   return plan.screens;
 }
@@ -130,7 +140,10 @@ for (const p of wanted) p.screens = loadPlan(p.name);
 
 if (opt.dryRun) {
   for (const p of wanted) {
-    for (const s of p.screens) for (const z of SIZES) console.log(`${p.name}/${s.name}-${z.name}.png  (${p.entry}, ${s.steps.length} step(s))`);
+    for (const s of p.screens) for (const z of SIZES) {
+      if (s.sizes && !s.sizes.includes(z.name)) continue;
+      console.log(`${p.name}/${s.name}-${z.name}.png  (${p.entry}, ${s.steps.length} step(s))`);
+    }
   }
   process.exit(0);
 }
@@ -181,6 +194,7 @@ try {
     session = `capture-${process.pid}-${p.name.replace(/[^A-Za-z0-9]/g, "-")}`;
     for (const size of SIZES) {
       for (const screen of p.screens) {
+        if (screen.sizes && !screen.sizes.includes(size.name)) continue;
         const label = `${p.name}/${screen.name}-${size.name}`;
         try {
           await browser("open", "about:blank");

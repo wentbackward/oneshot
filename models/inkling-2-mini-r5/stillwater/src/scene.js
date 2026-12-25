@@ -17,13 +17,17 @@ import { heightAt } from './height.js';
 import { isInLake } from './lake.js';
 import { colourFor } from './colour.js';
 import { DETAIL_SPEC, greyData, mapFragmentGlsl, normalData, normalFragmentGlsl, tileableNoise } from './detail.js';
-import { createWater, createShoreBand, sunDirectionFor, RIPPLE_TIME_RATE } from './water.js';
-import { createCloudDome } from './clouds.js';
+import { createWater, createShoreBand, sunDirectionFor, RIPPLE_TIME_RATE, distortionScaleFor } from './water.js';
+import { createCloudDome, createMistBand } from './clouds.js';
+import { createStars } from './stars.js';
 import { createProductState } from './state.js';
 import { buildGrass, windStrengthFor, viewSpaceSunDirection, PLAYER_START } from './grass.js';
 import { createWalkState, stepWalk, MAX_PITCH_DEG } from './walk.js';
 import { createWalkControls } from './controls.js';
 import { verticalFovFor } from './fov.js';
+import { DAY_STOPS, daylightGate, easeTowards, keyPairFor, lowSunGate, rebakeDue, sampleTimes, wrapTime } from './time.js';
+import { GLSL_HASH, SKY_DOME, SUN_SIDE_GAIN, skyGradientFragmentGlsl } from './sky-gradient.js';
+import { terrainRimPatchFragment } from './terrain-shade.js';
 import { tokens } from './design/tokens.js';
 
 const { times, eyeHeight, fov, waterLevel } = tokens;
@@ -129,6 +133,11 @@ scene.add(sky);
 // band and clips back to cream no matter how low its radiance drops (bisected
 // in captures). The far ridge occludes the lower part through the depth test.
 // ShaderMaterial, not Basic/Lambert (ticket rule).
+// The core edge's inner smoothstep share: the disc's rim stays crisp (fix
+// round 283 look 3 — a soft rim read as a blob); 0.88 leaves a two-percent
+// feather so the edge antialiases without smearing. Declared above the
+// material: the fragment template reads it at construction.
+const CORE_EDGE_INNER = 0.88;
 const coreMat = new THREE.ShaderMaterial({
   uniforms: {
     uHot: { value: new THREE.Color(dusk.sunCoreHotColor) },
@@ -138,7 +147,7 @@ const coreMat = new THREE.ShaderMaterial({
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform vec3 uHot; uniform float uIntensity; uniform float uCoreFrac; varying vec2 vUv;
     void main(){ float d = length(vUv - 0.5) * 2.0;
-      float a = 1.0 - smoothstep(uCoreFrac * 0.75, uCoreFrac, d);
+      float a = 1.0 - smoothstep(uCoreFrac * ${CORE_EDGE_INNER}, uCoreFrac, d);
       gl_FragColor = vec4(uHot * uIntensity, a); }`,
   blending: THREE.NormalBlending,
   transparent: true,
@@ -162,7 +171,12 @@ const haloMat = new THREE.ShaderMaterial({
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform vec3 uColor; uniform float uHalo; varying vec2 vUv;
     void main(){ float d = length(vUv - 0.5) * 2.0;
-      float halo = uHalo * exp(-d * 2.2) * (1.0 - smoothstep(0.6, 1.0, d));
+      // Fix round 283 (look 3): the halo peaks at the disc centre, so its
+      // additive wash sat over the core and clipped the seated disc back to
+      // cream. The peak now rides just OUTSIDE the core edge — a ring, not a
+      // centre wash — so the disc keeps a crisp warm rim with a tight glow
+      // around it, as the target's sun does.
+      float halo = uHalo * exp(-pow((d - 0.55) * 2.8, 2.0)) * (1.0 - smoothstep(0.6, 1.0, d));
       gl_FragColor = vec4(uColor * halo, 1.0); }`,
   blending: THREE.AdditiveBlending,
   transparent: true,
@@ -174,82 +188,133 @@ halo.position.copy(discDir).multiplyScalar(CORE_DIST);
 halo.scale.set(coreSize, coreSize, 1);
 scene.add(halo);
 
-// Horizon glow shell (look review round 5): the target's wide gold-to-teal
-// sky is not something the physical Preetham sky art-directs — raising Mie
-// domed the whole horizon white. This full-around alpha-composited band supplies
-// the warm horizon: strongest at the horizon line, fading out by
-// horizonGlowDegrees of altitude. Inside the sky shell, outside the terrain.
-const glowMat = new THREE.ShaderMaterial({
+// The ridge glow (ticket 283 banked debt): a wide additive warm wash around
+// the disc, the subtle glow the target shows spilling onto the nearby ridge.
+// The ridge occludes its lower part through the depth test, as the target's
+// sun does; the disc body stays out of the bloom pass (dusk-light.test).
+const sunGlowMat = new THREE.ShaderMaterial({
   uniforms: {
-    uColor: { value: new THREE.Color(dusk.horizonGlowColor) },
-    uStart: { value: Math.sin(THREE.MathUtils.degToRad(dusk.horizonGlowStartDegrees)) },
-    uTop: { value: Math.sin(THREE.MathUtils.degToRad(dusk.horizonGlowDegrees)) },
-    uIntensity: { value: dusk.horizonGlowIntensity },
+    uColor: { value: new THREE.Color(dusk.sunCoreColor) },
+    uIntensity: { value: dusk.sunGlowIntensity },
   },
-  vertexShader: 'varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform vec3 uColor; uniform float uStart; uniform float uTop; uniform float uIntensity; varying vec3 vPos;
-    void main(){ float alt = clamp(vPos.y / length(vPos), 0.0, 1.0);
-      // Plateau then sharp fade (look review 281 round 1): full gold from the
-      // horizon up to the start token, gone by the top token. The squared
-      // curve collapsed to 0.2 by 15 degrees, above the sky's own pale wash,
-      // and a fade that starts at the horizon tints the zenith mauve.
-      float band = 1.0 - smoothstep(uStart, uTop, alt);
-      gl_FragColor = vec4(uColor, band * uIntensity); }`,
-  blending: THREE.NormalBlending,
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform vec3 uColor; uniform float uIntensity; varying vec2 vUv;
+    void main(){ float d = length(vUv - 0.5) * 2.0;
+      float g = uIntensity * exp(-d * 2.4) * (1.0 - smoothstep(0.5, 1.0, d));
+      gl_FragColor = vec4(uColor * g, 1.0); }`,
+  blending: THREE.AdditiveBlending,
   transparent: true,
   depthWrite: false,
-  side: THREE.BackSide,
 });
-// Round 8: the shell's top rim must sit ABOVE the band's fade altitude, or
-// the rim draws an arc seam across the upper sky (the fade rose to 30 degrees
-// and the old 6000 m rim ended at 17.7 degrees, inside the fade).
-const GLOW_RADIUS = 9400; // m, inside the sky shell at 10000
-const GLOW_MARGIN_DEG = 4; // headroom above the fade so the rim fades to zero
-const horizonGlow = new THREE.Mesh(
-  new THREE.CylinderGeometry(
-    GLOW_RADIUS, GLOW_RADIUS,
-    2 * GLOW_RADIUS * Math.tan(THREE.MathUtils.degToRad(dusk.horizonGlowDegrees + GLOW_MARGIN_DEG)),
-    64, 1, true),
-  glowMat,
-);
-horizonGlow.renderOrder = 0; // painted first in the transparent pass
-scene.add(horizonGlow);
+const sunGlowMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), sunGlowMat);
+sunGlowMesh.renderOrder = 1; // over the clouds, under the halo and the disc
+sunGlowMesh.position.copy(discDir).multiplyScalar(CORE_DIST);
+const sunGlowSize = 2 * CORE_DIST * Math.tan(THREE.MathUtils.degToRad(dusk.sunGlowDegrees / 2));
+sunGlowMesh.scale.set(sunGlowSize, sunGlowSize, 1);
+scene.add(sunGlowMesh);
 
-// Zenith teal veil (look review 281 round 2 finding f): the target's sky
-// ramps gold to teal above the horizon band; the physical sky alone ramps
-// gold to plain blue. A full-around alpha veil ramps in from
-// zenithTealStartDegrees and is full by zenithTealDegrees; below the start
-// it is transparent, so the gold band keeps its own fade. A sphere, not a
-// cylinder: a cylinder rim would draw an arc seam at full alpha.
-const tealMat = new THREE.ShaderMaterial({
+// The bloom seed (ticket 283 fix round, banked debt (b), the dull disc): a
+// tight additive core whose radiance CLEARS the bloom threshold (2.5 /
+// exposure), so the UnrealBloomPass kernel wraps the seated disc in the soft
+// radial bloom the references show. The disc BODY stays under the threshold
+// (tests/dusk-light.test.mjs pins it); the seed is a separate mesh, and the
+// night stop's intensity token is zero so the moon never blooms.
+const seedMat = new THREE.ShaderMaterial({
   uniforms: {
-    uColor: { value: new THREE.Color(dusk.zenithTealColor) },
-    uStart: { value: Math.sin(THREE.MathUtils.degToRad(dusk.zenithTealStartDegrees)) },
-    uTop: { value: Math.sin(THREE.MathUtils.degToRad(dusk.zenithTealDegrees)) },
-    uIntensity: { value: dusk.zenithTealIntensity },
+    uColor: { value: new THREE.Color(dusk.sunCoreColor) },
+    uIntensity: { value: dusk.sunSeedIntensity },
   },
-  vertexShader: 'varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform vec3 uColor; uniform float uStart; uniform float uTop; uniform float uIntensity; varying vec3 vPos;
-    void main(){ float alt = clamp(vPos.y / length(vPos), 0.0, 1.0);
-      gl_FragColor = vec4(uColor, smoothstep(uStart, uTop, alt) * uIntensity); }`,
-  blending: THREE.NormalBlending,
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform vec3 uColor; uniform float uIntensity; varying vec2 vUv;
+    void main(){ float d = length(vUv - 0.5) * 2.0;
+      // The taper to zero at the quad edge is load-bearing: an untapered
+      // additive square dumps a sheet over the sky and feeds the bloom
+      // pass's mip chain blocky rectangles (bisected in the fix-round
+      // capture). exp alone leaves 6% of the peak in the corners.
+      float g = uIntensity * exp(-d * 2.2) * (1.0 - smoothstep(0.75, 1.0, d));
+      gl_FragColor = vec4(uColor * g, 1.0); }`,
+  blending: THREE.AdditiveBlending,
   transparent: true,
   depthWrite: false,
+});
+// The seed spans this share of the halo diameter: wide enough for the bloom
+// kernel to grab, tight enough that the disc body keeps its orange read. Fix
+// round 283 (look 3): 1.2 read as a diffuse white blob at the frame scale and
+// 0.8 still washed the core rim; 0.45 keeps the bloom halo tight around the
+// seated disc while the seed clears the threshold for the kernel.
+const SEED_DEG_FACTOR = 0.45;
+const seed = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), seedMat);
+seed.renderOrder = 4; // over the disc body: the hot centre of the glow
+seed.position.copy(discDir).multiplyScalar(CORE_DIST);
+const seedSize = 2 * CORE_DIST * Math.tan(THREE.MathUtils.degToRad((dusk.sunHaloDegrees * SEED_DEG_FACTOR) / 2));
+seed.scale.set(seedSize, seedSize, 1);
+scene.add(seed);
+
+// The one sky gradient (ticket 283 fix round, banked debts (a) and (d)): a
+// single OPAQUE dome painting one three-stop vertical gradient — horizon
+// through mid to zenith — plus the warm horizon haze and the sun-side warmth
+// of stillwater/src/sky-gradient.js. The old stack (physical sky + horizon
+// glow shell + zenith teal veil) banded: stacked alpha ramps step, the gold
+// plateau met a hard teal line, and wherever the hill silhouette dipped the
+// pale stack read as a notch at the horizon edge. An opaque backdrop
+// retires the whole seam class — no shell rim, seam or plateau edge can draw
+// a line across the sky any more. The cloud sphere sits in front of this
+// dome at every altitude (clouds.js: the constant-radius fix for the comb
+// crossing the old cylinder drew); the sky shell stays alive for the
+// environment bake.
+const skyDomeMat = new THREE.ShaderMaterial({
+  uniforms: {
+    uHorizon: { value: new THREE.Color(dusk.skyHorizonColor) },
+    uMid: { value: new THREE.Color(dusk.skyMidColor) },
+    uZenith: { value: new THREE.Color(dusk.skyZenithColor) },
+    uH1: { value: Math.sin(THREE.MathUtils.degToRad(dusk.skyMidDegrees)) },
+    uZ0: { value: Math.sin(THREE.MathUtils.degToRad(dusk.skyZenithStartDegrees)) },
+    uZ1: { value: Math.sin(THREE.MathUtils.degToRad(dusk.skyZenithDegrees)) },
+    uSunDir: { value: sunDir.clone() },
+    uSunTint: { value: new THREE.Color(dusk.sunCoreColor) },
+    uSunSideGain: { value: SUN_SIDE_GAIN },
+  },
+  vertexShader: 'varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: skyGradientFragmentGlsl(),
+  transparent: SKY_DOME.transparent,
+  depthWrite: SKY_DOME.depthWrite,
   side: THREE.BackSide,
 });
-const TEAL_RADIUS_M = 9500; // between the glow shell (9400) and the clouds (9600)
-const zenithTeal = new THREE.Mesh(new THREE.SphereGeometry(TEAL_RADIUS_M, 48, 24), tealMat);
-zenithTeal.renderOrder = 0; // with the glow shell; the depth sort paints the farther first
-scene.add(zenithTeal);
+const SKY_DOME_RADIUS_M = 9800; // behind the cloud sphere (9400), in front of the sky shell (10000)
+const skyDome = new THREE.Mesh(new THREE.SphereGeometry(SKY_DOME_RADIUS_M, 48, 24), skyDomeMat);
+scene.add(skyDome);
+
+// The output dither amplitude (the shells and the dome carry their own): one
+// 8-bit step, a numeric technique, not a look.
+const FINAL_DITHER = 0.00392;
+
+// The bloom threshold numerator (SKILL.md §11): the threshold is this number
+// over the SAMPLED exposure, on every frame the time changes. Named once here
+// (fix round 283 design 7: the literal sat unnamed at two sites); the two
+// readers below — the pass construction and the per-frame write — read the
+// name.
+const BLOOM_THRESHOLD_NUMERATOR = 2.5;
 
 // The cloud layer (look review 281 round 1): sparse rose-gold bodies near
 // the horizon, honours the cloudCoverage / cloudDensity tokens; the dome
 // module owns the shader and its tolerances.
 const clouds = createCloudDome();
 scene.add(clouds);
+// The dawn mist band (fix round 283 cluster 3, look 2): the low shell over
+// the water the target's dawn lays on the glass lake; the strength token is
+// per palette and the frame loop writes the sampled stop's value.
+const mist = createMistBand();
+scene.add(mist);
 
-// Environment light: a copy of the sky without the sun disc, baked once.
-// Round 5: the bake intensity is a dusk token — a fill, never a second sun.
+// The star dome (ticket 283, SKILL.md §10): 4000 seeded points, centred
+// on the camera by the frame loop; the opacity reads the sampled star ramp.
+const stars = createStars();
+scene.add(stars);
+
+// Environment light: a copy of the sky without the sun disc, baked once and
+// re-baked at most once a second while the time changes (ticket 283,
+// SKILL.md §3). The generator stays alive for the re-bakes; each new target
+// disposes the previous one.
 const pmrem = new THREE.PMREMGenerator(renderer);
 const envScene = new THREE.Scene();
 const envSky = new Sky();
@@ -257,11 +322,11 @@ envSky.scale.setScalar(10000);
 envSky.material.uniforms = THREE.UniformsUtils.clone(sky.material.uniforms);
 envSky.material.uniforms.showSunDisc.value = 0;
 envScene.add(envSky);
-scene.environment = pmrem.fromScene(envScene).texture;
+let envTarget = pmrem.fromScene(envScene);
+scene.environment = envTarget.texture;
 // The ticket bakes the environment as a fill, not a second sun; round 5
-// moved the value into the dusk tokens.
+// moved the value into the dusk tokens, and time.js samples it per hour.
 scene.environmentIntensity = dusk.envIntensity;
-pmrem.dispose();
 
 // --- fog (SKILL.md §4): the sky colour at the horizon for dusk ---
 scene.fog = new THREE.FogExp2(new THREE.Color(dusk.fogColor), 1 / dusk.fogDistance);
@@ -302,7 +367,6 @@ const hemi = new THREE.HemisphereLight(
   dusk.hemiIntensity,
 );
 scene.add(hemi);
-const keyDir = sunDir.clone();
 
 // --- terrain (SKILL.md §6-7): one height field, vertex colours, detail maps ---
 // The detail-map bytes and their tuning live in the pure detail.js module;
@@ -396,10 +460,40 @@ const mat = new THREE.MeshStandardMaterial({
 // fadeFar; the vertex colours of colour.js survive to the fog. Mixing the
 // whole albedo to white (the round-8 injection) washed the middle ground
 // pale and left the far ridges single-tone cutouts.
+// The sun-side rim on the hills (ticket 283 banked debt): a view-grazing
+// emission weighted by how much the normal faces the key light, so the
+// sun-facing ridges catch a rim and the hill base stops merging with the
+// meadow ring into one tonal mass; plus the ridge haze that stacks the far
+// slopes back into the fog. The source lives in stillwater/src/terrain-
+// shade.js (pure): the declarations and the block compose there, and
+// tests/terrain-rim.test.mjs pins the composer's output — an undeclared
+// uniform fails the whole program and three skips the mesh in silence, which
+// is how the hills vanished from every capture until the declaration shipped.
 mat.onBeforeCompile = (shader) => {
-  shader.fragmentShader = shader.fragmentShader
-    .replace('#include <map_fragment>', mapFragmentGlsl(DETAIL_SPEC))
-    .replace('#include <normal_fragment_maps>', normalFragmentGlsl());
+  shader.fragmentShader = terrainRimPatchFragment(
+    shader.fragmentShader.replace('#include <map_fragment>', mapFragmentGlsl(DETAIL_SPEC)),
+    normalFragmentGlsl(),
+  );
+  shader.uniforms.uRimColor = { value: new THREE.Color(1, 1, 1) };
+  shader.uniforms.uRimStrength = { value: tokens.terrainRim.strength };
+  shader.uniforms.uRimPower = { value: tokens.terrainRim.power };
+  shader.uniforms.uRimSunDir = { value: new THREE.Vector3(0, 1, 0) };
+  shader.uniforms.uSunSideGain = { value: tokens.terrainRim.sunSideGain };
+  // The ridge haze knobs are tokens; the tint is the live fog colour, copied
+  // in the frame loop below (the palette's warm sky hue at the hour).
+  shader.uniforms.uRidgeTint = { value: new THREE.Color(1, 1, 1) };
+  shader.uniforms.uRidgeStart = { value: tokens.terrainHaze.start };
+  shader.uniforms.uRidgeEnd = { value: tokens.terrainHaze.end };
+  // The ridge haze mix is per-palette now (fix round 283 item 6): the frame
+  // loop writes the sampled stop's ridgeHazeMix every frame; the dusk token
+  // seeds the uniform until the first write.
+  shader.uniforms.uRidgeMix = { value: dusk.ridgeHazeMix };
+  // The ground shade tint (fix round 283 item 8): the per-stop groundTint,
+  // written per frame from the sampled stop; white at the day stops.
+  shader.uniforms.uGroundTint = { value: new THREE.Color(dusk.groundTint) };
+  // The tint's reach (fix round 283 clusters 3/5): the per-stop groundTintReach.
+  shader.uniforms.uTintReach = { value: dusk.groundTintReach };
+  mat.userData.shader = shader;
 };
 mat.map.repeat.set(DETAIL_SPEC.repeat, DETAIL_SPEC.repeat);
 mat.normalMap.repeat.set(DETAIL_SPEC.repeat, DETAIL_SPEC.repeat);
@@ -443,16 +537,22 @@ composer.addPass(new RenderPass(scene, camera));
 // Design review round 1: the strength and radius are dusk tokens too — the
 // post chain carries no anonymous literals.
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight),
-  dusk.bloomStrength, dusk.bloomRadius, dusk.bloomThreshold / dusk.exposure);
+  dusk.bloomStrength, dusk.bloomRadius, BLOOM_THRESHOLD_NUMERATOR / dusk.exposure);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
-composer.addPass(new ShaderPass({
+const vignettePass = new ShaderPass({
   uniforms: { tDiffuse: { value: null }, uStrength: { value: dusk.vignetteStrength }, uSize: { value: dusk.vignetteSize } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float uStrength, uSize; varying vec2 vUv;
+    ${GLSL_HASH}
     void main(){ vec4 c = texture2D(tDiffuse, vUv); float d = distance(vUv, vec2(0.5));
-      c.rgb *= mix(1.0, smoothstep(uSize, uSize - 0.45, d), uStrength); gl_FragColor = c; }`,
-}));
+      c.rgb *= mix(1.0, smoothstep(uSize, uSize - 0.45, d), uStrength);
+      // Ticket 283 banked debt: one 8-bit step of screen-space dither on the
+      // output, so the sky's smooth gradients never stripe again.
+      c.rgb += (hash12(gl_FragCoord.xy) - 0.5) * ${FINAL_DITHER.toFixed(5)};
+      gl_FragColor = c; }`,
+});
+composer.addPass(vignettePass);
 
 addEventListener('resize', () => {
   camera.aspect = viewportAspect();
@@ -501,11 +601,211 @@ let bobPhase = 0;
 let grassCentreX = PLAYER_START.x;
 let grassCentreZ = PLAYER_START.z;
 
+// --- the time engine (ticket 283) -----------------------------------------
+// Current and target both start at the dusk stop: the pinned first frame
+// stays unchanged, and Restart (the shell ticket) restores the same value.
+// The normaliser is the engine's one wrapTime (fix round 283 item 12: the
+// scene's private copy is retired).
+let currentTime = DAY_STOPS.indexOf("dusk");
+let targetTime = currentTime;
+let appliedTime = Number.NaN;
+let pendingRebake = false;
+let lastRebake = performance.now() / 1000;
+// The environment bakes since boot: the boot bake plus every re-bake.
+let pmremRebakes = 1;
+// The blended key-light pair the water and the terrain rim read: sRGB float
+// channels, written by applyTimeSample through keyPairFor (time.js — the one
+// statement the hermetic cross-fade bounds pin shares). The night stop's
+// sunColor and sunIntensity carry the moonlight (SKILL.md §12); the swap
+// cross-fades through the band from sampled sun elevation 0 down to -1 in
+// BOTH directions, colour, intensity and direction each blending inside it.
+const lastKey = { intensity: dusk.sunIntensity, color: [1, 1, 1] };
+let lastSample = sampleTimes(currentTime);
+// Scratch vectors: the loop and the applier allocate nothing (SKILL.md §13).
+const sunVec = new THREE.Vector3();
+const moonVec = new THREE.Vector3();
+const keyVec = new THREE.Vector3();
+const discVec = new THREE.Vector3();
+const setSunVec = (out, elevation, azimuth) =>
+  out.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elevation), THREE.MathUtils.degToRad(azimuth));
+
+// Writes the sampled parameter set onto sky, fog, lights, water, discs,
+// shells, clouds, stars and post. Called on every frame the time changes
+// and by setTime, so the sampled values and the rendered frame can never
+// disagree.
+function applyTimeSample(s) {
+  lastSample = s;
+  su.turbidity.value = s.skyTurbidity;
+  su.rayleigh.value = s.skyRayleigh;
+  su.mieCoefficient.value = s.skyMie;
+  su.mieDirectionalG.value = s.skyG;
+  setSunVec(sunVec, s.sunElevation, s.sunAzimuth);
+  su.sunPosition.value.copy(sunVec);
+  renderer.toneMappingExposure = s.exposure;
+  // SKILL.md §11: the bloom threshold tracks the sampled exposure.
+  bloom.threshold = BLOOM_THRESHOLD_NUMERATOR / s.exposure;
+  scene.fog.color.setRGB(s.fogColor.r, s.fogColor.g, s.fogColor.b, THREE.SRGBColorSpace);
+  scene.fog.density = 1 / s.fogDistance;
+  const moonMix = Math.min(1, Math.max(0, -s.sunElevation));
+  setSunVec(moonVec, s.moonElevation, s.moonAzimuth);
+  keyVec.copy(sunVec).lerp(moonVec, moonMix).normalize();
+  const kp = keyPairFor(s);
+  lastKey.intensity = kp.intensity;
+  lastKey.color[0] = kp.rgb[0];
+  lastKey.color[1] = kp.rgb[1];
+  lastKey.color[2] = kp.rgb[2];
+  const [kr, kg, kb] = kp.rgb;
+  key.color.setRGB(kr, kg, kb, THREE.SRGBColorSpace);
+  key.intensity = lastKey.intensity;
+  hemi.color.setRGB(s.hemiSkyColor.r, s.hemiSkyColor.g, s.hemiSkyColor.b, THREE.SRGBColorSpace);
+  hemi.groundColor.setRGB(s.hemiGroundColor.r, s.hemiGroundColor.g, s.hemiGroundColor.b, THREE.SRGBColorSpace);
+  hemi.intensity = s.hemiIntensity;
+  scene.environmentIntensity = s.envIntensity;
+  // The water follows the same blended pair: at night the moon path reads.
+  water.material.uniforms.sunDirection.value.copy(keyVec);
+  water.material.uniforms.sunColor.value.setRGB(kr, kg, kb, THREE.SRGBColorSpace);
+  water.material.uniforms.waterColor.value.setRGB(s.waterColor.r, s.waterColor.g, s.waterColor.b, THREE.SRGBColorSpace);
+  // The mirror share and the ripple chop follow the hour too (fix round 283
+  // items 2, 5 and 10): the dawn and noon lakes carry more sky mirror, and
+  // the night chop breaks the moon path into shards.
+  water.material.uniforms.uMirrorShare.value = s.waterMirrorShare;
+  water.material.uniforms.uFresnelFloor.value = s.waterFresnelFloor;
+  water.material.uniforms.uBodyFill.value = s.waterBodyFill;
+  water.material.uniforms.distortionScale.value = distortionScaleFor(s.waterChop);
+  // The shore collar and the near tone follow the hour too: they used to stay
+  // on the dusk row for every time, which left a copper ring round the lake
+  // at night (banked debt 6, resolved here).
+  water.material.uniforms.uShoreTint.value.setRGB(s.waterShoreTint.r, s.waterShoreTint.g, s.waterShoreTint.b, THREE.SRGBColorSpace);
+  water.material.uniforms.uShoreFade.value = s.waterShoreFade;
+  water.material.uniforms.uNearColor.value.setRGB(s.waterNearColor.r, s.waterNearColor.g, s.waterNearColor.b, THREE.SRGBColorSpace);
+  // The disc billboards follow the disc elevation; their sizes read the
+  // sampled halo and glow degrees.
+  setSunVec(discVec, s.sunDiscElevation, s.sunAzimuth);
+  core.position.copy(discVec).multiplyScalar(CORE_DIST);
+  halo.position.copy(discVec).multiplyScalar(CORE_DIST);
+  sunGlowMesh.position.copy(discVec).multiplyScalar(CORE_DIST);
+  seed.position.copy(discVec).multiplyScalar(CORE_DIST);
+  const haloSize = 2 * CORE_DIST * Math.tan(THREE.MathUtils.degToRad(s.sunHaloDegrees / 2));
+  core.scale.set(haloSize, haloSize, 1);
+  halo.scale.set(haloSize, haloSize, 1);
+  const glowSize = 2 * CORE_DIST * Math.tan(THREE.MathUtils.degToRad(s.sunGlowDegrees / 2));
+  sunGlowMesh.scale.set(glowSize, glowSize, 1);
+  const seedSpan = 2 * CORE_DIST * Math.tan(THREE.MathUtils.degToRad((s.sunHaloDegrees * SEED_DEG_FACTOR) / 2));
+  seed.scale.set(seedSpan, seedSpan, 1);
+  seedMat.uniforms.uColor.value.setRGB(s.sunCoreColor.r, s.sunCoreColor.g, s.sunCoreColor.b, THREE.SRGBColorSpace);
+  seedMat.uniforms.uIntensity.value = s.sunSeedIntensity;
+  coreMat.uniforms.uHot.value.setRGB(s.sunCoreHotColor.r, s.sunCoreHotColor.g, s.sunCoreHotColor.b, THREE.SRGBColorSpace);
+  coreMat.uniforms.uIntensity.value = s.sunCoreIntensity;
+  coreMat.uniforms.uCoreFrac.value = s.sunCoreDegrees / s.sunHaloDegrees;
+  haloMat.uniforms.uColor.value.setRGB(s.sunCoreColor.r, s.sunCoreColor.g, s.sunCoreColor.b, THREE.SRGBColorSpace);
+  haloMat.uniforms.uHalo.value = s.sunHaloIntensity;
+  sunGlowMat.uniforms.uColor.value.setRGB(s.sunCoreColor.r, s.sunCoreColor.g, s.sunCoreColor.b, THREE.SRGBColorSpace);
+  sunGlowMat.uniforms.uIntensity.value = s.sunGlowIntensity;
+  // The one gradient dome carries the palette's sky bands (fix round 283):
+  // horizon -> mid -> zenith with the two ramp altitudes, plus the live sun
+  // direction and tint for the sun-side warmth.
+  skyDomeMat.uniforms.uHorizon.value.setRGB(s.skyHorizonColor.r, s.skyHorizonColor.g, s.skyHorizonColor.b, THREE.SRGBColorSpace);
+  skyDomeMat.uniforms.uMid.value.setRGB(s.skyMidColor.r, s.skyMidColor.g, s.skyMidColor.b, THREE.SRGBColorSpace);
+  skyDomeMat.uniforms.uZenith.value.setRGB(s.skyZenithColor.r, s.skyZenithColor.g, s.skyZenithColor.b, THREE.SRGBColorSpace);
+  skyDomeMat.uniforms.uH1.value = Math.sin(THREE.MathUtils.degToRad(s.skyMidDegrees));
+  skyDomeMat.uniforms.uZ0.value = Math.sin(THREE.MathUtils.degToRad(s.skyZenithStartDegrees));
+  skyDomeMat.uniforms.uZ1.value = Math.sin(THREE.MathUtils.degToRad(s.skyZenithDegrees));
+  skyDomeMat.uniforms.uSunDir.value.copy(sunVec);
+  skyDomeMat.uniforms.uSunTint.value.setRGB(s.sunCoreColor.r, s.sunCoreColor.g, s.sunCoreColor.b, THREE.SRGBColorSpace);
+  // The dome's sun-side warmth is a day term (fix round 283 item 1): gated by
+  // the sampled sun elevation, it dies with the sun instead of lifting the
+  // night sky beside a moon that reads dark.
+  skyDomeMat.uniforms.uSunSideGain.value = SUN_SIDE_GAIN * daylightGate(s.sunElevation);
+  // The cloud layer honours its tokens at every hour.
+  clouds.material.uniforms.uTint.value.setRGB(s.cloudColor.r, s.cloudColor.g, s.cloudColor.b, THREE.SRGBColorSpace);
+  clouds.material.uniforms.uCoverage.value = s.cloudCoverage;
+  clouds.material.uniforms.uDensity.value = s.cloudDensity;
+  clouds.material.uniforms.uCeiling.value = Math.sin(THREE.MathUtils.degToRad(s.cloudCeilingDegrees));
+  // The low bodies melt into the haze band: the melt tone is the live fog
+  // colour, the same warm haze the hills sit in (fix round 283 debt (e)).
+  clouds.material.uniforms.uHazeColor.value.setRGB(s.fogColor.r, s.fogColor.g, s.fogColor.b, THREE.SRGBColorSpace);
+  // The cloud layer's warm core light is a day term too (fix round 283
+  // item 1): at night the bodies stay the moonlit grey-blue the palette
+  // carries, never the warm dusk core.
+  clouds.material.uniforms.uDaylight.value = daylightGate(s.sunElevation);
+  // The mist band follows the palette's mist token and the live fog colour
+  // (the pink dawn tone the target's mist carries).
+  mist.material.uniforms.uMist.value = s.mistStrength;
+  mist.material.uniforms.uMistColor.value.setRGB(s.fogColor.r, s.fogColor.g, s.fogColor.b, THREE.SRGBColorSpace);
+  // The post chain follows the palette.
+  bloom.strength = s.bloomStrength;
+  bloom.radius = s.bloomRadius;
+  vignettePass.material.uniforms.uStrength.value = s.vignetteStrength;
+  vignettePass.material.uniforms.uSize.value = s.vignetteSize;
+  // The stars read the sampled ramp; nothing is drawn at full daylight.
+  stars.material.uniforms.uOpacity.value = s.starOpacity;
+  stars.visible = s.starOpacity > 0.004;
+}
+
+// The environment re-bake (SKILL.md §3): sync the copy with the live sky,
+// then bake; the caller throttles to once a second while the time changes.
+function rebakeEnvironment() {
+  const eu = envSky.material.uniforms;
+  eu.turbidity.value = su.turbidity.value;
+  eu.rayleigh.value = su.rayleigh.value;
+  eu.mieCoefficient.value = su.mieCoefficient.value;
+  eu.mieDirectionalG.value = su.mieDirectionalG.value;
+  eu.sunPosition.value.copy(su.sunPosition.value);
+  const next = pmrem.fromScene(envScene);
+  envTarget.dispose();
+  envTarget = next;
+  scene.environment = next.texture;
+  pmremRebakes += 1;
+}
+
+// The time slider (ticket 283): the HUD strip in the page carries the
+// label; the engine owns the target. The geometry reads the token file.
+const slider = document.getElementById("time-of-day");
+if (slider) {
+  slider.min = String(tokens.timeControl.min);
+  slider.max = String(tokens.timeControl.max);
+  slider.step = String(tokens.timeControl.step);
+  slider.value = String(currentTime);
+  slider.addEventListener("input", () => {
+    targetTime = wrapTime(Number(slider.value));
+  });
+}
+// Global keys: [ and ] step the target by the keyStep token, wrapped into
+// [0, 4); the easing follows the same short arc from there.
+addEventListener("keydown", (event) => {
+  if (event.key !== "[" && event.key !== "]") return;
+  const dir = event.key === "[" ? -1 : 1;
+  targetTime = wrapTime(targetTime + dir * tokens.timeControl.keyStep);
+  if (slider) slider.value = String(targetTime);
+});
+
+// The boot sample: the dusk palette applied once before the first frame.
+applyTimeSample(sampleTimes(currentTime));
+appliedTime = currentTime;
+
 renderer.setAnimationLoop(() => {
   timer.update();
   const dt = Math.min(timer.getDelta(), 0.1);
   if (!state.reducedMotion) elapsed += dt;
-  su.time.value = elapsed;
+  // The time of day eases toward the target along the circle's short arc;
+  // under reduced motion easeTowards snaps in one step (the PRD's "the time
+  // of day changes without animation").
+  const wall = performance.now() / 1000;
+  currentTime = easeTowards(currentTime, targetTime, dt, tokens.timeTransition, state.reducedMotion);
+  if (currentTime !== appliedTime) {
+    applyTimeSample(sampleTimes(currentTime));
+    appliedTime = currentTime;
+    pendingRebake = true;
+  }
+  if (pendingRebake && rebakeDue(lastRebake, wall)) {
+    rebakeEnvironment();
+    lastRebake = wall;
+    pendingRebake = false;
+  }
+  // The Sky's cloud-time stands still under reduced motion (ticket 283):
+  // drifting clouds would move the reflection inside the water band and
+  // break the still diff.
+  if (!state.reducedMotion) su.time.value = elapsed;
   clouds.material.uniforms.uTime.value = elapsed;
   // --- walk (ticket ticket 284): look, move, ground, bob, meadow follow ----------
   walk.invertY = state.invertY;
@@ -547,15 +847,86 @@ renderer.setAnimationLoop(() => {
   if (grassShader) {
     grassShader.uniforms.uTime.value = elapsed;
     grassShader.uniforms.uWind.value = windStrengthFor(state.reducedMotion);
-    viewSpaceSunDirection(grassShader.uniforms.uSunDir.value, sunDir, camera);
+    viewSpaceSunDirection(grassShader.uniforms.uSunDir.value, keyVec, camera);
     // The haze tone tracks the live fog colour (fix round 6 look 2): the
     // far blades melt into the same haze the hills sit in, through the
     // palette crossfade.
     grassShader.uniforms.uHazeColor.value.copy(scene.fog.color);
+    // The palette-light lever (ticket 283): the sampled hour tints the blade
+    // albedo, so the meadow follows the sky instead of staying one bronze.
+    grassShader.uniforms.uMeadow.value.setRGB(
+      lastSample.meadowLightColor.r,
+      lastSample.meadowLightColor.g,
+      lastSample.meadowLightColor.b,
+      THREE.SRGBColorSpace,
+    );
+    // The tip-green share (fix round 283 look 5 / design 4): the blade tip
+    // blends toward the palette meadow light at the green stops, stays gold
+    // at dusk (share 0).
+    grassShader.uniforms.uTipGreen.value = lastSample.meadowTipGreen;
+    // The meadow's rim is the live key's colour (the blended sun-or-moon
+    // pair), so dusk rims gold, dawn rims warm and night rims cool moonlight
+    // — the rim-lit silhouettes the night target carries.
+    grassShader.uniforms.uRimColor.value.setRGB(
+      lastKey.color[0], lastKey.color[1], lastKey.color[2], THREE.SRGBColorSpace,
+    );
+    // The meadow's warm rim is a DAY-AND-LOW-SUN term with a night whisper:
+    // under a horizon-crossed sun the day lobes die (the bronze carpet died
+    // with them), the high noon sun closes the lobes (the mint cards died
+    // with them), and the night keeps a moon-lit edge at the nightRimShare
+    // token (fix round 283 look 6).
+    grassShader.uniforms.uRimStrength.value =
+      tokens.grass.rimStrength
+      * (daylightGate(lastSample.sunElevation) * lowSunGate(lastSample.sunElevation)
+        + tokens.grass.nightRimShare * (1 - daylightGate(lastSample.sunElevation)));
+  }
+  // The terrain rim reads the same blended key, in view space.
+  const terrainShader = mat.userData.shader;
+  if (terrainShader) {
+    terrainShader.uniforms.uRimColor.value.setRGB(lastKey.color[0], lastKey.color[1], lastKey.color[2], THREE.SRGBColorSpace);
+    viewSpaceSunDirection(terrainShader.uniforms.uRimSunDir.value, keyVec, camera);
+    // The crest rim is an emissive DAY-AND-LOW-SUN term (fix round 283,
+    // items 7 and 8): the night gate killed the slope wash and the grass rim
+    // but left this one, and with the moon in front every facet turned away
+    // from the camera scored rimSun high while rimFacing sat at 0 — the full
+    // moon colour at strength, the pale grey-blue field between the night
+    // blades. Under a high noon sun the same facets added a flat emissive
+    // wash — the pale mint cards the hill shapes lost their colour to. The
+    // daylight gate kills it with the sun and the low-sun gate past forty
+    // degrees; at dawn and dusk it rides the crests as banked.
+    terrainShader.uniforms.uRimStrength.value =
+      tokens.terrainRim.strength
+      * daylightGate(lastSample.sunElevation)
+      * lowSunGate(lastSample.sunElevation);
+    // The ridge haze tints toward the live fog colour (the palette's warm
+    // sky hue at the hour), the same tone the grass melts into.
+    terrainShader.uniforms.uRidgeTint.value.copy(scene.fog.color);
+    // The ridge haze mix and the ground shade tint are per-palette tokens
+    // (fix round 283 items 6 and 8): written from the sampled stop every
+    // frame the time changes.
+    terrainShader.uniforms.uRidgeMix.value = lastSample.ridgeHazeMix;
+    terrainShader.uniforms.uGroundTint.value.setRGB(
+      lastSample.groundTint.r,
+      lastSample.groundTint.g,
+      lastSample.groundTint.b,
+      THREE.SRGBColorSpace,
+    );
+    terrainShader.uniforms.uTintReach.value = lastSample.groundTintReach;
+    // The slope wash is a day term on two axes (fix round 283 item 1):
+    // the daylight gate kills it under a horizon-crossed sun — the night
+    // meadow must stay below the night sky, not carry a bright band — and
+    // the climb fade keeps a high sun from bleaching every up-facing slope.
+    terrainShader.uniforms.uSunSideGain.value =
+      tokens.terrainRim.sunSideGain
+      * daylightGate(lastSample.sunElevation)
+      * (1 - THREE.MathUtils.clamp(lastSample.sunElevation, 0, 60) / 60);
   }
   core.quaternion.copy(camera.quaternion);
   halo.quaternion.copy(camera.quaternion);
-  key.position.copy(camera.position).addScaledVector(keyDir, KEY_STANDOFF);
+  sunGlowMesh.quaternion.copy(camera.quaternion);
+  seed.quaternion.copy(camera.quaternion);
+  stars.position.copy(camera.position);
+  key.position.copy(camera.position).addScaledVector(keyVec, KEY_STANDOFF);
   key.target.position.copy(camera.position);
   composer.render();
 });
@@ -564,11 +935,21 @@ renderer.setAnimationLoop(() => {
 // motion proof: the shoreline rows of the pinned frame (code review 281
 // MUST 2 — the hook the recorded water-band evidence was measured with).
 window.__stillwaterDebug = Object.freeze({
+  // The extended read the tests and captures drive (ticket 283): the
+  // sampled sky/fog/light/star parameters, the starOpacity included, plus
+  // the blended key pair the water and the rim follow.
   getState: () => ({
     camera: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
-    time: elapsed,
+    time: currentTime,
+    target: targetTime,
     exposure: renderer.toneMappingExposure,
-    // The walk proof (ticket ticket 284): the walker state, the lock and fallback
+    pmremRebakes,
+    starOpacity: lastSample.starOpacity,
+    sunIntensity: lastSample.sunIntensity,
+    fogColor: [lastSample.fogColor.r, lastSample.fogColor.g, lastSample.fogColor.b],
+    key: { intensity: lastKey.intensity, color: [lastKey.color[0], lastKey.color[1], lastKey.color[2]] },
+    sample: lastSample,
+    // The walk proof (ticket 284): the walker state, the lock and fallback
     // flags, the pause-event count and the meadow rebuild phase.
     walk: { x: walk.x, z: walk.z, yaw: walk.yaw, pitch: walk.pitch },
     locked: controls.locked,
@@ -577,9 +958,35 @@ window.__stillwaterDebug = Object.freeze({
     pauseEvents: controls.pauseEvents,
     recentring: grass.recentreProgress(),
   }),
+  // The test and capture hook: snaps BOTH the current time and the target
+  // to t with no easing, so the agent-browser reads need no easing wait.
+  setTime: (t) => {
+    const x = wrapTime(t);
+    targetTime = x;
+    currentTime = x;
+    applyTimeSample(sampleTimes(x));
+    appliedTime = x;
+    pendingRebake = true;
+    if (slider) slider.value = String(x);
+  },
   // The eye height the idle camera must hold (the walk proof): heightAt at
   // the walker's spot plus the token eye height.
   expectedEyeY: () => heightAt(walk.x, walk.z) + eyeHeight,
+  // The terrain shader's live injection uniforms (fix round 283 look debug):
+  // whether the rim/haze/ground-shade program compiled and what the frame
+  // loop last wrote into the per-palette knobs. The silent-failure class the
+  // terrain-rim suite guards, read off the running page.
+  terrainInjection: () => {
+    const shader = mat.userData.shader;
+    if (!shader) return { compiled: false };
+    const tint = shader.uniforms.uGroundTint.value;
+    return {
+      compiled: true,
+      ridgeMix: shader.uniforms.uRidgeMix.value,
+      groundTint: [tint.r, tint.g, tint.b],
+      sunSideGain: shader.uniforms.uSunSideGain.value,
+    };
+  },
   // Drive the look from a proof (degrees): yaw unbounded, pitch clamped to
   // the walk's +-85 pin. The seam capture and the look-up advisory use it.
   setLook: (yawDeg, pitchDeg) => {
