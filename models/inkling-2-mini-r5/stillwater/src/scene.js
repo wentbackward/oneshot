@@ -23,7 +23,8 @@ import { createStars } from './stars.js';
 import { createProductState } from './state.js';
 import { buildGrass, windStrengthFor, viewSpaceSunDirection, PLAYER_START } from './grass.js';
 import { createWalkState, stepWalk, MAX_PITCH_DEG } from './walk.js';
-import { createWalkControls } from './controls.js';
+import { createWalkControls, PAUSE_EVENT, RESUME_EVENT } from './controls.js';
+import { createAudio, renderOfflineProof } from './audio.js';
 import { verticalFovFor } from './fov.js';
 import { DAY_STOPS, daylightGate, easeTowards, keyPairFor, lowSunGate, rebakeDue, sampleTimes, wrapTime } from './time.js';
 import { GLSL_HASH, SKY_DOME, SUN_SIDE_GAIN, skyGradientFragmentGlsl } from './sky-gradient.js';
@@ -582,6 +583,15 @@ const controls = createWalkControls({ canvas: renderer.domElement, document, win
 // walk step consumes them and the loop zeroes them after.
 const input = controls.input;
 
+// --- sound bed (ticket 285): wind and dawn birds, made in code --------------
+// One lazily-built AudioContext: audio.js binds the first pointerdown or
+// keydown itself, so no sound starts before the user's first action. The
+// pause episode (Esc, lock loss, blur) and the shell's resume seam carry
+// the suspend/resume; the frame loop below feeds the bird scheduler.
+const audio = createAudio({ window, document });
+window.addEventListener(PAUSE_EVENT, () => audio.pause());
+window.addEventListener(RESUME_EVENT, () => audio.resume());
+
 // --- frame loop (SKILL.md §13): THREE.Timer, dt clamped, no allocation ---
 const timer = new THREE.Timer();
 // Reduced motion lives in the shared state module (code review 281 MUST 1):
@@ -802,6 +812,10 @@ renderer.setAnimationLoop(() => {
     lastRebake = wall;
     pendingRebake = false;
   }
+  // The sound bed (ticket 285): the bird scheduler reads the simulated
+  // seconds and the sampled time of day; the wind bed runs on the
+  // context clock under its LFOs, not on the frame loop.
+  audio.update(dt, currentTime);
   // The Sky's cloud-time stands still under reduced motion (ticket 283):
   // drifting clouds would move the reflection inside the water band and
   // break the still diff.
@@ -957,6 +971,11 @@ window.__stillwaterDebug = Object.freeze({
     dragging: controls.dragging,
     pauseEvents: controls.pauseEvents,
     recentring: grass.recentreProgress(),
+    // The sound bed (ticket 285): the playback state string, the wind
+    // gain's base level and the chirps scheduled so far.
+    audio: audio.mode,
+    audioWind: audio.windLevel(),
+    birdChirps: audio.chirpCount,
   }),
   // The test and capture hook: snaps BOTH the current time and the target
   // to t with no easing, so the agent-browser reads need no easing wait.
@@ -969,6 +988,13 @@ window.__stillwaterDebug = Object.freeze({
     pendingRebake = true;
     if (slider) slider.value = String(x);
   },
+  // The bird-scheduler fast-forward (ticket 285 proof): feed simulated
+  // seconds into the scheduler at the current sampled time, so the proof
+  // needs no wall-clock wait. update handles a large dt in one call.
+  audioAdvance: (seconds) => audio.update(seconds, currentTime),
+  // The offline render proof (ticket 285): one chirp plus the wind bed
+  // rendered in an OfflineAudioContext; the driver awaits the promise.
+  audioProof: () => renderOfflineProof(),
   // The eye height the idle camera must hold (the walk proof): heightAt at
   // the walker's spot plus the token eye height.
   expectedEyeY: () => heightAt(walk.x, walk.z) + eyeHeight,

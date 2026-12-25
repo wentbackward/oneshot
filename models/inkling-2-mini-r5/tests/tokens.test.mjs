@@ -18,6 +18,9 @@
 //     every value in its allowed band;
 //   - the grass group (ticket #282): placement tolerances, blade shape and
 //     the blade palette, every value in its band;
+//   - the audio group (ticket #285): the sound-synthesis knobs, every
+//     value in its band, the chirp decay under the 300 ms ticket cap and
+//     the offline-proof subgroup present;
 //   - the four `times` palettes carry every required key in its range.
 //
 // Run: node tests/tokens.test.mjs
@@ -90,7 +93,7 @@ const REQUIRED_GROUPS = [
   "border", "shadow", "soundLevels", "birdScaleHz", "birdBand", "windSpeed",
   "waveSize", "swayPeriod", "waterLevel", "walkSpeed", "eyeHeight", "walkBob",
   "fov", "timeTransition", "quality", "grass", "times", "stars", "timeControl",
-  "terrainRim", "terrainHaze",
+  "terrainRim", "terrainHaze", "audio",
 ];
 for (const g of REQUIRED_GROUPS) {
   if (!(g in tokens)) fail(`missing group: ${g}`);
@@ -133,6 +136,51 @@ else scale.forEach((f, i) => inRange(`birdScaleHz[${i}]`, f, 300, 800));
 const band = tokens.birdBand;
 if (!Array.isArray(band) || band.length !== 2) fail(`birdBand: expected 2 numbers, got ${JSON.stringify(band)}`);
 else band.forEach((t, i) => inRange(`birdBand[${i}]`, t, 0, 4));
+
+// ---- sound synthesis (ticket #285) -------------------------------------------
+// The wind bed and the dawn birds read every knob from this group; the
+// bands are wide enough for retuning and tight enough to catch a stray
+// decimal. The chirp decay ceiling is the ticket's 300 ms pin.
+const audioGroup = tokens.audio;
+if (!audioGroup || typeof audioGroup !== "object") {
+  fail(`audio: expected a group, got ${JSON.stringify(audioGroup)}`);
+} else {
+  inRange("audio.defaultVolume", audioGroup.defaultVolume, 0, 1);
+  inRange("audio.noiseSeconds", audioGroup.noiseSeconds, 1, 4);
+  inRange("audio.windLowpassHz", audioGroup.windLowpassHz, 200, 1000);
+  inRange("audio.gustRateHz", audioGroup.gustRateHz, 0.01, 0.5);
+  inRange("audio.gustDepthHz", audioGroup.gustDepthHz, 10, 400);
+  inRange("audio.breathMin", audioGroup.breathMin, 0.3, 0.9);
+  inRange("audio.breathMax", audioGroup.breathMax, 0.9, 1);
+  if (!(audioGroup.breathMin < audioGroup.breathMax)) {
+    fail(`audio: breathMin ${audioGroup.breathMin} must sit under breathMax ${audioGroup.breathMax}`);
+  }
+  inRange("audio.chirpIntervalMin", audioGroup.chirpIntervalMin, 1, 5);
+  inRange("audio.chirpIntervalMax", audioGroup.chirpIntervalMax, 5, 12);
+  if (!(audioGroup.chirpIntervalMin < audioGroup.chirpIntervalMax)) {
+    fail(`audio: chirpIntervalMin must sit under chirpIntervalMax`);
+  }
+  if (audioGroup.chirpBlipsMin !== 2) fail(`audio.chirpBlipsMin: ${audioGroup.chirpBlipsMin} !== pinned 2 (ticket #285)`);
+  if (audioGroup.chirpBlipsMax !== 3) fail(`audio.chirpBlipsMax: ${audioGroup.chirpBlipsMax} !== pinned 3 (ticket #285)`);
+  inRange("audio.chirpAttackMsMin", audioGroup.chirpAttackMsMin, 1, 10);
+  inRange("audio.chirpAttackMsMax", audioGroup.chirpAttackMsMax, 10, 30);
+  inRange("audio.chirpDecayMsMin", audioGroup.chirpDecayMsMin, 40, 200);
+  inRange("audio.chirpDecayMsMax", audioGroup.chirpDecayMsMax, 200, 300);
+  if (!(audioGroup.chirpDecayMsMax <= 300)) {
+    fail(`audio.chirpDecayMsMax: ${audioGroup.chirpDecayMsMax} over the 300 ms ticket cap`);
+  }
+  inRange("audio.blipGapMs", audioGroup.blipGapMs, 10, 200);
+  if (!isNonEmptyString(audioGroup.chirpWave)) fail("audio.chirpWave: expected a non-empty string");
+  const offline = audioGroup.offline;
+  if (!offline || typeof offline !== "object") {
+    fail(`audio.offline: expected a subgroup, got ${JSON.stringify(offline)}`);
+  } else {
+    inRange("audio.offline.sampleRate", offline.sampleRate, 8000, 96000);
+    inRange("audio.offline.seconds", offline.seconds, 0.5, 5);
+    inRange("audio.offline.rampSeconds", offline.rampSeconds, 0.05, 0.3);
+    inRange("audio.offline.chirpAtSeconds", offline.chirpAtSeconds, 0.1, Math.max(0.1, offline.seconds - offline.rampSeconds));
+  }
+}
 
 // ---- scene singletons ----------------------------------------------------
 inRange("windSpeed", tokens.windSpeed, 1, 10);
