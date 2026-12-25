@@ -88,11 +88,12 @@ export const DIST_GROWTH_CAP = 1.2;
 // The Fresnel floor (look review 281 round 2 finding a: "mirrored shapes
 // stay readable"): the add-on's rf0 0.02 mirrors the scene only at grazing
 // angles, so at mid viewing angles the water is pure body colour and the
-// mirrored hills and sky vanish. A 0.18 floor keeps a readable mirror at
-// mid angles over the dark body tone, as target-water.jpg shows its cloud
-// reflections sitting in near-black water; above it the grazing ramp is
-// unchanged, so the sun path and the horizon still dominate.
-export const MIRROR_FRESNEL_FLOOR = 0.18;
+// mirrored hills and sky vanish. A floor keeps a readable mirror at mid
+// angles over the body tone, as target-water.jpg shows its cloud reflections
+// sitting in near-black water; above it the grazing ramp is unchanged, so
+// the sun path and the horizon still dominate. The floor is a PER-STOP token
+// now (times.<stop>.waterFresnelFloor): the dusk keeps its reviewed 0.18 and
+// the noon lifts to the blue mirror the fix round asks for (cluster 2).
 
 // The mirror frustum gate (look review 281 round 6 finding 2): the mirror
 // texture only covers the mirror camera's cone. Steep water at the very
@@ -164,6 +165,8 @@ export const MIRROR_SHORE_TAP_TEXELS = 6;
 const SUNLIGHT_PATTERN = "sunLight( surfaceNormal, eyeDirection, 100.0, 2.0, 0.5,";
 const TILT_PATTERN = "noise.xzy * vec3( 1.5, 1.0, 1.5 )";
 const WATER_COLOR_PATTERN = "uniform vec3 waterColor;";
+const SCATTER_PATTERN =
+  "vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * waterColor;";
 const SINGLE_SAMPLE_PATTERN =
   "vec3 reflectionSample = vec3( texture2D( mirrorSampler, mirrorCoord.xy / mirrorCoord.w + distortion ) );";
 const DISTORTION_PATTERN =
@@ -206,12 +209,25 @@ export function patchMirrorFragmentGlsl(glsl) {
     `sunLight( surfaceNormal, eyeDirection, ${shiny}, ${spec}, 0.5,`);
   out = replaceOnce(out, TILT_PATTERN,
     `noise.xzy * vec3( ${tilt}, 1.0, ${tilt} )`);
-  out = replaceOnce(out, RF0_PATTERN, `float rf0 = ${fmt(MIRROR_FRESNEL_FLOOR)};`);
+  out = replaceOnce(out, RF0_PATTERN, `float rf0 = uFresnelFloor;`);
+  // The water-body fill (fix round 283 cluster 2): the add-on's body carries
+  // no ambient term — only a weak sun diffuse and a grazing-angle scatter —
+  // so the noon lake rendered slate under a blue sky. The per-stop fill
+  // lifts the body toward the token blue; the dusk share stays near zero and
+  // the reviewed dusk body is untouched.
+  out = replaceOnce(out, SCATTER_PATTERN,
+    `${SCATTER_PATTERN}
+					scatter += waterColor * uBodyFill;`);
   // Round-6 finding 2: the gate cuts the mirror weight where the sample
   // closed, so the reflection grows only towards the horizon.
   out = replaceOnce(out, REFLECTANCE_PATTERN,
     `${REFLECTANCE_PATTERN}
-					reflectance *= ( 1.0 - outFar * ${fmt(MIRROR_NEAR_MIRROR_CUT)} );`);
+					reflectance *= ( 1.0 - outFar * ${fmt(MIRROR_NEAR_MIRROR_CUT)} );
+					// Fix round 283 (items 2 and 5): the per-palette sky-mirror
+					// share lifts the mix towards the sky mirror (clamped at 1 so
+					// it cannot overshoot); the scene writes the sampled stop's
+					// waterMirrorShare token in every frame the time changes.
+					reflectance = min( reflectance * uMirrorShare, 1.0 );`);
   // Finding 2 of round 4: the add-on's distortion shrinks with distance, so
   // the far water mirrored the hills without wobble and cut them as one hard
   // dark mass. The growth term rises with camera distance and caps, so the
@@ -226,7 +242,10 @@ export function patchMirrorFragmentGlsl(glsl) {
 				uniform float uShoreFade;
 				uniform float uTapBase;
 				uniform float uTapGraze;
-				uniform vec3 uNearColor;`);
+				uniform vec3 uNearColor;
+				uniform float uMirrorShare;
+				uniform float uFresnelFloor;
+				uniform float uBodyFill;`);
   // Finding b/c/d: the single hard sample becomes five grazing-blurred
   // taps. tapG is 1 where the eye grazes the surface (the shore zone) and
   // 0 overhead, so open water keeps a sharp mirror.

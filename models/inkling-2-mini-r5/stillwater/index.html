@@ -45,10 +45,50 @@
   @media (prefers-reduced-motion: reduce) {
     .exit { transition: none; }
   }
+  /* The time-of-day HUD strip (ticket 283): slim, pinned to the bottom of
+     the viewport over the canvas, chrome from the same custom properties as
+     the exit chip — no literal value anywhere in this sheet. Fix round 283
+     (design 1, 2, 6 + code MUST 4): on phones the strip collided with the
+     exit chip in the same bottom band; the narrow-viewport rule below lifts
+     the HUD above the chip's tap band, the label never wraps, and the tap
+     row carries the tapTarget token. The track width reads the named token
+     custom property, never a literal. */
+  .hud {
+    position: fixed;
+    left: 50%;
+    bottom: var(--space-lg);
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    padding: var(--space-sm) var(--space-md);
+    background: var(--ink);
+    border-radius: var(--radius-control);
+    color: var(--caption);
+    font-size: var(--type-caption);
+    min-height: var(--tap-target);
+    box-sizing: border-box;
+  }
+  .hud label {
+    white-space: nowrap;
+  }
+  .hud input[type="range"] {
+    width: var(--time-track-width);
+    accent-color: var(--accent);
+  }
+  @media (max-width: 45rem) {
+    .hud {
+      bottom: calc(var(--space-lg) + var(--tap-target) + var(--space-sm));
+    }
+  }
 </style>
 </head>
 <body>
 <a class="exit" href="../../../index.html">Back to the picker</a>
+<div class="hud">
+  <label for="time-of-day">Time of day</label>
+  <input id="time-of-day" type="range" />
+</div>
 <script type="module">
   // Boot: every style value above is a custom property written here from
   // the token file, so the look lives in one place (STANDARDS.md §2).
@@ -60,6 +100,7 @@
   css.setProperty('--caption', colours.caption);
   css.setProperty('--accent', colours.accent);
   css.setProperty('--type-body', type.body + 'px');
+  css.setProperty('--type-caption', type.caption + 'px');
   css.setProperty('--font-reading', typeFamilies.reading);
   css.setProperty('--space-sm', spacing.sm + 'px');
   css.setProperty('--space-md', spacing.md + 'px');
@@ -68,6 +109,7 @@
   css.setProperty('--tap-target', tapTarget + 'px');
   css.setProperty('--dur-normal', durations.normal + 'ms');
   css.setProperty('--ease', easing);
+  css.setProperty('--time-track-width', tokens.timeControl.trackWidth + 'px');
 </script>
 <script type="module" src="./src/scene.js"></script>
 </body>

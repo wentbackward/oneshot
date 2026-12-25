@@ -144,9 +144,20 @@ const grass = deepFreeze({
   // (fix round 6 look 1: 1.7 -> 2.5 thickens the near canopy so the ground
   // stops reading between the blades; the band is 0.6..3 — headroom stays)
   clumpFrequency: 0.3, // per metre of the clump noise (tufts a few metres wide)
+  // Fix round 283 (look 4, the mid-band tuft tiling): the clump noise gains a
+  // domain warp — the placement coordinates walk by this many metres of a
+  // slower noise — so the tuft clumps go irregular instead of following the
+  // noise lattice's grid, and a slow tuft noise below drives per-clump scale,
+  // hue and yaw spread so far-shore tufts stop repeating.
+  clumpWarp: 6, // m of domain shift at the warp noise's extremes
+  clumpWarpFrequency: 0.13, // per metre of the warp noise
+  tuftFrequency: 0.11, // per metre of the slow tuft noise
+  tuftSizeSpread: 0.3, // share of blade scale gained/lost across the tuft noise
+  tuftHueShift: 0.05, // hue shift across the tuft noise, added to the jitter
+  tuftYawSpin: 1.6, // rad of coherent yaw drift across the tuft noise
   clumpFloor: 0.8, // acceptance inside the sparsest tuft (fix round 6 look 1
   // and 2: 0.7 -> 0.8 — the CEILING of the 0.6..0.8 band; the cap is recorded
-  // in the round-6 report and the lever banked on #283/#289 rather than
+  // in the round-6 report and the lever banked on ticket 283/#289 rather than
   // breaking the band; it fills the dips near and mid-field)
   clumpNoiseLo: 0.3, // the clump noise window: below, the sparsest tuft
   // (moved from grass.js with the value unchanged — fix round 6 design 2)
@@ -179,6 +190,11 @@ const grass = deepFreeze({
   // (fix round 4 design advisory: lone tall blades rose past the near carpet
   // and crossed the open water as wire lines; the trimmed fringe stays inside
   // the carpet's reach and reads as tufts)
+  // Fix round 283 (look 6, the night rim): the moon rim share of the grass
+  // rim at night. The rim colour reads the live key (the moonlight), so the
+  // night carpet carries a cool edge light — rim-lit silhouettes, as the
+  // target's night grass shows — at a whisper over the body fill.
+  nightRimShare: 0.35,
   clumpHeightCoupling: 0.5, // share of height lost at the sparsest tuft edge
   // (fix round 4 design advisory, lone blades: blade height couples to the
   // clump tone, so the density dips stay low and lone blades stop rising past
@@ -254,7 +270,7 @@ const grass = deepFreeze({
   // mat carries a shaded side; pocketShade darkens tuft edges (self-shadow
   // pockets); the fade start/end/colour blend far blades into one soft mat so
   // the middle ring stops aliasing into speckle (look MUST 2) and sits apart
-  // from the near hill (look MUST 5, ring half only — the hill base is #283).
+  // from the near hill (look MUST 5, ring half only — the hill base is ticket 283).
   leanMax: 0.6, // rad of tilt at the wildest blade (uniform 0..this)
   curveSpread: 0.4, // m of per-instance tip curve, both signs (fix round 6
   // look 1: 0.3 -> 0.4 — with the geometry bend the blades ARCH and overlap
@@ -285,29 +301,97 @@ const grass = deepFreeze({
 
 // ---- Palettes: one per time of day ------------------------------------------
 // The direction file names the four moods; these numbers render them.
-// Daytime moon angles stay in range but scenes use the moon only at night.
+// Every stop carries the SAME key set (ticket 283): sampleTimes in
+// stillwater/src/time.js interpolates every number and colour linearly
+// between the adjacent stops, so a key missing from one stop would break
+// the sampler. The dusk values are the reviewed look (rounds 5-14); the
+// other stops carry their mood's values in the same shape. bloomThreshold
+// is gone: the ticket pins the bloom threshold to the sampled exposure
+// (2.5 / exposure, SKILL.md §11) on every frame the time changes.
 const times = deepFreeze({
   dawn: {
-    sunElevation: 4,
-    sunAzimuth: 200,
+    // Fix round 283 (item 1, the dawn sun out of frame): the azimuth 200 put
+    // the disc BEHIND the pinned camera, so the frame carried no sun at all.
+    // The sun now sits low over the far hills inside the frame: azimuth 10
+    // (inside the phone half-angle of the view, tests/dawn-light.test.mjs),
+    // disc elevation 7.5 clearing the 6.5-degree saddle at that azimuth, and
+    // the key elevation with it so the far rim cannot shadow the bowl.
+    sunElevation: 7.5,
+    sunDiscElevation: 7.5,
+    sunAzimuth: 10,
     skyTurbidity: 3,
     skyRayleigh: 2.0,
     skyMie: 0.004,
     skyG: 0.8,
-    exposure: 0.32,
+    // Fix round 283 (item 1): with the sun in frame the dawn frame reads a
+    // shade brighter — the rose and gold sky tokens need the headroom the
+    // 0.32 exposure ate.
+    exposure: 0.42,
     sunColor: "#ffc4a0",
-    hemiSkyColor: "#c4b0d0",
-    hemiGroundColor: "#3a3428",
+    hemiSkyColor: "#d9aec6", // fix round 283 (cluster 3): the rose fill that reaches the slopes
+    hemiGroundColor: "#6d4a48", // rose earth: the dawn ground bounce carries the palette
     fogColor: "#c8b4c2",
-    waterColor: "#c9ada4", // rose-gold light on glass-flat water
-    sunIntensity: 1.6,
-    hemiIntensity: 0.5,
+    // Fix round 283 (item 2, the dawn water): the measured lake was brown
+    // mud (82,65,51). The body lifts to rose-gold and the mirror share to
+    // 1.8 so the lake carries the pink sky the way target-dawn shows.
+    waterColor: "#e0bca8", // rose-gold light on glass-flat water
+    // Fix round 283 pass 2: the dawn key lifts a shade — the rose light has
+    // to reach the hills the way the target's low sun does, not leave them
+    // as dark olive silhouettes.
+    sunIntensity: 2.8, // fix round 283 pass 3: the rose light must model the slopes, not leave them olive
+    hemiIntensity: 1.2, // fix round 283 (cluster 3, design 3): the rose light reaches the land
     fogDistance: 650, // thin mist on the water
     moonElevation: 8,
     moonAzimuth: 300,
+    cloudCoverage: 0.1, // thin morning veil
+    cloudDensity: 0.28,
+    cloudColor: "#f6c6ae", // pale rose
+    cloudCeilingDegrees: 26,
+    skyHorizonColor: "#ffc07e", // warm gold at the horizon line (fix round 283 cluster 3: the rose-gold dawn)
+    skyMidColor: "#ffcf9a", // pale gold band
+    skyZenithColor: "#d78bab", // rose-pink overhead (fix round 283 cluster 3)
+    skyMidDegrees: 14,
+    skyZenithStartDegrees: 8,
+    skyZenithDegrees: 40,
+    sunCoreColor: "#ffc489", // the warm core the bloom seeds around (fix round 283: a warmer dawn sun)
+    sunCoreHotColor: "#ffc98e",
+    sunCoreDegrees: 2.8,
+    sunHaloDegrees: 7,
+    sunHaloIntensity: 0.75, // fix round 283 (look 1): lifted for the warm glow around the disc
+    sunCoreIntensity: 1.8,
+    sunGlowDegrees: 20, // the wide warm wash around the disc
+    sunGlowIntensity: 0.28, // fix round 283 (look 1): the warm bloom the target's dawn sun carries
+    // Fix round 283 (item 1): the seed was tuned against the old 0.32
+    // exposure threshold (7.81); at the new 0.42 the threshold is 5.95, so
+    // the seed drops to 7.2 — just over the line, the tight-halo bound the
+    // dusk stop carries (tests/dawn-light.test.mjs).
+    sunSeedIntensity: 7.4, // the bloom seed: just over the 2.5/exposure line;
+    // the excess above it is what the bloom kernel spreads (fix round: a fat
+    // excess fed the mip chain blocky rectangles)
+    waterShoreTint: "#8a6a50",
+    waterShoreFade: 0.6,
+    // Fix round 283 (item 2): the near-water tone warms with the hour instead
+    // of staying a dark green under a rose sky.
+    waterNearColor: "#55483c",
+    waterMirrorShare: 1.8, // the sky-mirror lift of the rose-gold mirror
+    waterFresnelFloor: 0.28, // fix round 283: the dawn lake mirrors the pink sky from mid angles
+    waterBodyFill: 0.5, // fix round 283: the rose body carries the dawn lake
+    mistStrength: 0.7, // fix round 283 (look 2): the low mist band over the water
+    meadowTipGreen: 0.45, // the dawn carpet takes a warm-green tint, tips kept gold-heavy
+    waterChop: 1.0, // the reviewed still-water ripple at dawn
+    ridgeHazeMix: 0.45, // fix round 283 (look 8): the dawn ridges fade into the rose haze
+    groundTint: "#d9b4c0", // fix round 283 (design 3): the dawn ground carries the palette rose
+    groundTintReach: 260, // fix round 283 (cluster 3): the dawn rose reaches the hills
+    envIntensity: 0.7, // fix round 283 (cluster 3): a rose dawn fill over the slopes
+    meadowLightColor: "#d9e2cf", // the palette-light lever: pale green lift under the low sun
+    bloomStrength: 0.25,
+    bloomRadius: 0.05,
+    vignetteStrength: 0.22,
+    vignetteSize: 0.8,
   },
   noon: {
     sunElevation: 55,
+    sunDiscElevation: 55,
     sunAzimuth: 200,
     skyTurbidity: 2,
     skyRayleigh: 1.0,
@@ -317,13 +401,82 @@ const times = deepFreeze({
     sunColor: "#fff3e0",
     hemiSkyColor: "#bcd6ff",
     hemiGroundColor: "#4a5a2c",
-    fogColor: "#bcd0e2",
-    waterColor: "#6d9ac2", // the lake a blue mirror
-    sunIntensity: 3.2,
-    hemiIntensity: 0.8,
-    fogDistance: 1000, // light haze on the far hills
+    // Fix round 283 (item 6, the milky noon): the fog tint deepens a step so
+    // the grass and ridge hazes melt into a powder-blue distance instead of
+    // a milk-mint wash over the hills.
+    fogColor: "#a3bdd2",
+    // Fix round 283 (item 5, the noon lake): the body lifts to a bright sky
+    // blue and the mirror share to 1.6, so the lake mirrors the deepened blue
+    // sky instead of reading dark charcoal.
+    waterColor: "#66a8f0", // the lake a blue mirror, lifted toward the target sample (fix round 283 pass 4)
+    waterFresnelFloor: 0.19, // fix round 283 (cluster 2): the noon lake mirrors, but the body carries the blue
+    waterBodyFill: 1.9, // fix round 283 (cluster 2): the body lifts toward the token blue; the add-on body has no ambient term
+    mistStrength: 0.05, // a clear noon
+    meadowTipGreen: 0.8, // fix round 283 (look 5, design 4): the noon carpet reads bright green
+    // Fix round 283 pass 2: the noon key eases from 3.2 and the hemi fill
+    // from 0.8 — at 3.2/0.8 the dry tops blew through ACES to pale mint
+    // cards with a neutral wash eating the saturation; at 2.6/0.55 the key
+    // models the slopes, the hollows read dark and the tops stay dry gold.
+    sunIntensity: 2.2,
+    hemiIntensity: 0.55,
+    // Fix round 283 pass 3: the bright-day fill eases from 0.6 — the flat
+    // IBL lift plus a clipped key left the hills as pale mint cards; with the
+    // fill at 0.35 the key models the slopes again and the green holds.
+    envIntensity: 0.35,
+    fogDistance: 2000, // crisp noon air: at 1000 the far hills read 90% fog
+    // and the whole valley went milk-mint against the target's saturated green
     moonElevation: 20,
     moonAzimuth: 260,
+    // Fix round 283 pass 2/3: sparse cumulus needs a lower coverage
+    // threshold than 0.14's old neighbour row but the shell's threshold mask
+    // opens hard-edged supports once the field is cut wide, so 0.13 at a
+    // third of the density keeps discrete soft bodies on the blue without
+    // sheeting over or carding the sky.
+    cloudCoverage: 0.13, // sparse cumulus bodies on the blue
+    cloudDensity: 0.3,
+    cloudColor: "#fdf6ec", // white bodies
+    cloudCeilingDegrees: 34,
+    skyHorizonColor: "#d8e2ea", // a pale warm-neutral horizon
+    // Fix round 283 (item 4, the slate noon sky): the zenith deepens to a
+    // true blue and the ramp steepens into the framed band — the pinned
+    // frame's sky tops out near 30 degrees, so a ramp completing at 55 left
+    // the whole frame in the mid->zenith lerp, which read slate (92,130,156).
+    skyMidColor: "#7db4dc", // the blue deepening overhead
+    skyZenithColor: "#2e6cb8", // the deep blue upper sky
+    skyMidDegrees: 22,
+    skyZenithStartDegrees: 12,
+    skyZenithDegrees: 36,
+    sunCoreColor: "#fff4dc",
+    sunCoreHotColor: "#fff0d0",
+    sunCoreDegrees: 2.2,
+    sunHaloDegrees: 6,
+    sunHaloIntensity: 0.5,
+    sunCoreIntensity: 2.4, // the high white sun; under the bloom threshold
+    sunGlowDegrees: 16,
+    sunGlowIntensity: 0.12,
+    sunSeedIntensity: 16,
+    waterShoreTint: "#7d5a3c",
+    waterShoreFade: 0.6,
+    // Fix round 283 (item 5): the gated near-water tone reads a blue slate
+    // instead of a dark green under a blue mirror.
+    waterNearColor: "#51708c", // fix round 283 (cluster 2): the gated near-water tone reads blue, not slate
+    // Fix round 283 pass 3: the mirror share eases back — at full share the
+    // pale horizon sky the lake centre mirrors greys the body; the blue comes
+    // from the body with the mirror shaping it (the review's target sample is
+    // the body hue).
+    waterMirrorShare: 1.1, // the sky-mirror lift of the blue mirror
+    waterChop: 1.0, // the reviewed still-water ripple at noon
+    // Fix round 283 (item 6): the ridge haze drops to a light haze. The one
+    // global 0.5 mix washed the far hills to pale mint cards; at 0.12 the
+    // hill shapes keep their green and the hollows and tops read.
+    ridgeHazeMix: 0.12,
+    groundTint: "#ffffff",
+    groundTintReach: 260, // white tint: the reach is moot, named for the key set
+    meadowLightColor: "#6fbf5f", // pushes the gold-tipped blades back to green under the white noon key
+    bloomStrength: 0.25,
+    bloomRadius: 0.05,
+    vignetteStrength: 0.22,
+    vignetteSize: 0.8,
   },
   dusk: {
     // Look review round 6: the sun sat dead ahead of the pinned camera
@@ -339,140 +492,216 @@ const times = deepFreeze({
     // saddle the pinned frame sees (5.92 degrees from the height field, in
     // tests/dusk-light.test.mjs), the base grazes the ridge and the dome
     // reads as a half-disc, as in target-dusk.jpg. The key light cannot drop
-    // that far: at the saddle the far rim shadows the whole bowl (bisected in
-    // captures). Two elevations, one sun: 6.8 lights the valley, 5.9 seats
-    // the disc.
+    // that far: at the saddle the far rim shadows the whole bowl (bisected
+    // in captures). Two elevations, one sun: 6.8 lights the valley, 5.9
+    // seats the disc.
     sunElevation: 6.8,
-    // Round 8 (design review): the VISIBLE disc is drawn lower than the key
-    // light; round 14 seats it ON the ridge as a half-disc. The light cannot
-    // drop that far: at the saddle the far rim shadows the whole bowl
-    // (bisected in captures). Two elevations, one sun: 6.8 lights the valley,
-    // 5.9 seats the disc.
     sunDiscElevation: 5.9,
     sunAzimuth: 14,
     skyTurbidity: 6, // round 5: dust for a warm skirt; the wide gold band is the horizon glow shell
-    skyRayleigh: 1.0, // look review 281 r1: the Rayleigh phase peaks at the sun azimuth
-    // (the pale column); less of it warms the column and deepens the zenith
+    skyRayleigh: 1.0, // look review 281 r1: the Rayleigh phase peaks at the sun azimuth (the pale column); less of it warms the column and deepens the zenith
     skyMie: 0.0003, // round 5: a whisper; 0.0015 domed the whole horizon white
     skyG: 0.85, // round 5: the lobe still hugs the sun, the skirt stops clipping
     cloudCoverage: 0.16, // thin overcast; moved here from scene.js (review S3)
     cloudDensity: 0.35, // soft cloud bodies; same values as before the move
-    // Look review 281 round 1: the tokens claimed a cloud layer that never
-    // read (the vendored sky branch cannot carve bodies at its field scale,
-    // and the glow shell painted over the band). clouds.js is the renderer
-    // that honours both tokens; these two name its look: a rose-gold tint
-    // and the altitude at which the layer is gone.
     cloudColor: "#f2b28c", // rose-gold, the target's lit cloud hue
-    cloudCeilingDegrees: 30, // look review 281 round 2 finding e: at 22 the fade ate the
-    // only body row and left the gold band, whose hue the clouds cannot
-    // contrast against; 30 keeps the bodies in the mauve-to-teal zone
+    cloudCeilingDegrees: 30, // look review 281 round 2 finding e: at 22 the fade ate the only body row and left the gold band, whose hue the clouds cannot contrast against; 30 keeps the bodies in the mauve-to-teal zone
+    mistStrength: 0.2, // a thin dusk mist over the water
+    meadowTipGreen: 0, // the dusk gold tips stay (fix round 283: the lever must not touch the reviewed dusk)
     exposure: 0.55, // round 5: a shade brighter — the fill yielded to the key
     sunColor: "#ffa058",
     hemiSkyColor: "#6fa083", // round 5: saturated sage-teal dome: shaded slopes read green, not grey
     hemiGroundColor: "#5c4b2f", // olive-warm bounce: hollows stay cool, not rust
     fogColor: "#f2ae7e", // round 7: warmer horizon gold — the middle ridges take the haze and sit back
-    // Look review 281 round 2 finding a: the old #bf8a5c rendered the near
-    // half as a muddy brown-purple wash. A deep desaturated slate-teal keeps
-    // the near water dark and clear, so the mirrored shapes stay readable
-    // and the sun path still reads as the one bright column on it.
     waterColor: "#4a5a61",
-    // The waterline mask's shore fade (look review 281 round 2 findings c/d,
-    // rebuilt round 5 finding 1): inside fadeM the mirror blends toward this
-    // tone, so the mirrored shore dirt dissolves into the water body instead
-    // of seaming against it. The round-2 tone was a deep clear slate at 0.85
-    // weight, and the round-4 wider feather exposed it as a near-black navy
-    // collar along every waterline. The round-5 transition picks up the warm
-    // shore light instead: a warm earth-gold tone at a lighter weight, so the
-    // shallow water keeps the lake's warm reflected light. Fix round 3 E
-    // (collar): the round-5 tone at 0.45 rendered as a pale tan path circling
-    // the whole lake; the tone steps down to a deeper shore earth and the
-    // weight rises to the pinned ceiling, so the waterline reads as warm
-    // shallow water over bank soil instead of a pale collar.
     waterShoreTint: "#7a5236",
-    waterShoreFade: 0.6, // 0-1 mix weight of the shore tone at the level set
-    // Look review 281 round 6 finding 2: beyond the mirror camera's cone the
-    // mirror sample clamps to the frustum rim's sky colour — the lavender-blue
-    // blotch on the near-middle water, matching nothing reflected above it.
-    // The patch's gate fades the sample to this dark near-shore tone instead:
-    // near water stays dark and clear, the reflection grows only towards the
-    // horizon, as ref-target-water.jpg has it. The tone is the shaded bank's
-    // own dark green-slate, so the near water reads as deep clear water.
+    waterShoreFade: 0.6,
     waterNearColor: "#303d33",
-    // Look review 281 round 2 finding f: the upper sky ramped gold straight
-    // into plain blue. A teal veil over the sky shell ramps the upper sky
-    // toward teal above the gold horizon band, as the target's sky does.
-    zenithTealColor: "#55a294",
-    zenithTealStartDegrees: 12, // the veil starts just above the gold band's fade end
-    zenithTealDegrees: 35, // full teal by this altitude
-    zenithTealIntensity: 0.85, // alpha of the veil at full altitude
+    // The reviewed dusk look stays: mirror share and chop at 1, the ridge
+    // haze at the reviewed 0.5, the ground tint white.
+    waterMirrorShare: 1.0,
+    waterChop: 1.0,
+    waterFresnelFloor: 0.18, // the reviewed dusk mirror floor, named per stop
+    waterBodyFill: 0.05, // the reviewed dusk body stays as banked
+    ridgeHazeMix: 0.5,
+    groundTint: "#ffffff",
+    groundTintReach: 42, // the reviewed dusk foreground shade keeps its reach
     sunIntensity: 6.5, // round 6: the side rake carries the gold rims and the long shadows
     hemiIntensity: 1.0, // round 6: the key shapes the slopes; the fill only keeps shade green
-    fogDistance: 340, // round 7: one step denser than round 6's 420 — the middle ridges
-    // carry real aerial-perspective haze while the near shore (40 m) stays crisp
-    // and the far ridge still dissolves; pinned in tests/dusk-light.test.mjs
-    envIntensity: 0.55, // round 6: the environment bake lifted one step: the bowl floor
-    // keeps visible relief until the water ticket paints the lake (design review 2)
-    // The physical sky disc clamps to white at this exposure; the look
-    // review asks for an orange core on the ridge. A small additive core
-    // at the sun direction supplies it; the ridge occludes its lower part.
-    // Round 5 dropped the radiance from 10 (a white blob) to a warm band.
-    // Round 8 (design review): even 4.2 clipped through ACES to a pale
-    // cream disc (tone 0.997/0.912/0.763). The disc is now an OPAQUE body
-    // (scene.js normal-blends it), radiating at 2.05 with a deeper hot hue:
-    // through ACES the body lands orange (0.95/0.64/0.31), under the bloom
-    // threshold so it does not bloom back to milk, and the ridge clips its
-    // base. The additive halo around it stays a whisper.
+    fogDistance: 340, // round 7: one step denser than round 6's 420 — the middle ridges carry real aerial-perspective haze while the near shore (40 m) stays crisp and the far ridge still dissolves; pinned in tests/dusk-light.test.mjs
+    envIntensity: 0.55, // round 6: the environment bake lifted one step: the bowl floor keeps visible relief until the water ticket paints the lake (design review 2)
+    meadowLightColor: "#ffffff", // the reviewed dusk look is untouched by the lever
     sunCoreColor: "#ff8c3a",
     sunCoreHotColor: "#ff8438", // the deeper warm centre of the disc (round 8)
-    sunCoreDegrees: 3.2, // round 14: the 2 degree cap read as a small clipped dot; a 3.2 degree disc seats a readable dome on the ridge
+    sunCoreDegrees: 3.0, // fix round 283 (look 3): the 3.2 degree dome read as
+    // a soft blob at the frame scale; 3.0 keeps the seated half-disc while the
+    // crisper core edge and the tighter seed carry the crisp read
     sunHaloDegrees: 8, // look review 281 round 1: the 10 deg ring bled pale; the halo tightens onto the disc
     sunHaloIntensity: 0.85, // look review 281 round 1: a shade under the round-14 glow so the band stays gold
     sunCoreIntensity: 2.05, // round 8: opaque body below the ACES white-clip point
-    // Round 4 kept the glints out of the bloom with roughness 1. Round 8 puts
-    // the threshold ABOVE the disc radiance: the disc body stays out of the
-    // bloom (a bloomed disc clips back to milk); the glow is the halo and
-    // the horizon shell.
-    bloomThreshold: 2.6,
-    // Design review round 1: the post chain left its anonymous literals in
-    // scene.js — a hole in the one-place rule. The bloom and vignette knobs
-    // are dusk tokens now; the move carries the reviewed values unchanged.
+    sunGlowDegrees: 26, // fix round 283 (look 3): 34 deg domed the wash past the
+    // ridge; 26 keeps the warm spill on the nearby ridge and off the sky
+    sunGlowIntensity: 0.5, // fix round 283 (look 3): a shade under the 0.6 wash
+    sunSeedIntensity: 5.4, // the bloom seed: the tight radial bloom the look
+    // review asks for — just over the 2.5/exposure line (4.55 at this
+    // exposure), because a fat excess fed the mip chain blocky rectangles and
+    // read as a diffuse white blob instead of a crisp disc (fix round 283)
     bloomStrength: 0.25, // strength of the bloom pass (was a literal in scene.js)
     bloomRadius: 0.05, // look review 281 round 1: tightened from 0.12 — the wide radius smeared the bright horizon into a pale wash over the sky
     vignetteStrength: 0.22, // corner darkening (was a literal in scene.js)
     vignetteSize: 0.8, // distance from centre where the vignette starts (was a literal)
-    // Round 5: the target's wide gold-to-teal sky is not something the
-    // physical Preetham sky art-directs (raising Mie domed the horizon
-    // white). A full-around additive horizon glow shell supplies the band:
-    // warm at the horizon, fading out by horizonGlowDegrees of altitude.
-    horizonGlowColor: "#ff9a4d",
-    horizonGlowDegrees: 22, // look review 281 r1: the fade end; the band is
-    // gone before the upper sky, so the zenith keeps its teal
-    horizonGlowStartDegrees: 12, // the plateau: full gold from the horizon up
-    horizonGlowIntensity: 1.0, // alpha of the warm band at the horizon line;
-    // above 1 NormalBlending subtracts the sky and reads magenta
+    skyHorizonColor: "#f08a70", // rose at the horizon line (fix round 283: the
+    // banded orange slab became one gradient: rose -> gold -> teal)
+    skyMidColor: "#ffb45e", // the gold band melting up from the rose
+    skyZenithColor: "#4aa093", // the teal the upper sky ramps to
+    skyMidDegrees: 16, // the gold completes its rise here
+    skyZenithStartDegrees: 5, // the teal ramp starts low and STEEP: the pinned
+    // frame's sky tops out near 30 degrees, and a ramp completing at 44
+    // leaves the whole frame in the gold->teal lerp, which passes through
+    // olive at shallow angles (bisected in the fix-round capture). The
+    // crossover sits where the haze gain washes it pale instead.
+    skyZenithDegrees: 24,
     moonElevation: 12,
     moonAzimuth: 290,
   },
   night: {
     sunElevation: -1.5, // just under the horizon: a dark blue glow, not black
+    sunDiscElevation: -1.5,
     sunAzimuth: 180,
     skyTurbidity: 2,
     skyRayleigh: 1.0,
     skyMie: 0.005,
     skyG: 0.8,
     exposure: 0.9,
-    sunColor: "#a8bcff",
-    hemiSkyColor: "#3a5288",
-    hemiGroundColor: "#101218",
+    sunColor: "#a8bcff", // the night stop's sun slot carries the moonlight (SKILL.md §12)
+    // Fix round 283 (item 7, the black hills): the measured hills sat at
+    // (1,2,2). The cool fill lifts: the hemisphere carries a stronger, lighter
+    // blue sky tone and the moon key a shade more — the camera-facing slopes
+    // read dark blue-grey under side moonlight instead of cutting black.
+    hemiSkyColor: "#6d8cc0", // fix round 283 (look 6): the cool fill lifted so the shapes read blue-grey
+    hemiGroundColor: "#1a2030",
     fogColor: "#0e1830",
     waterColor: "#131f33", // stars and hills in the water
-    sunIntensity: 0.6,
-    hemiIntensity: 0.5,
+    sunIntensity: 1.0,
+    hemiIntensity: 2.0, // fix round 283 (look 6): the lift that reads dark blue-grey, not crushed black
     fogDistance: 850,
-    moonElevation: 35, // the night key light is the moon
-    moonAzimuth: 270,
+    moonElevation: 9, // fix round 283 (item 2, the moon path): the night key is
+    // the moon and the water's sun path reads under it. On flat water the path's
+    // mirror point sits at eyeHeightAboveWater / tan(elevation) metres out along
+    // the moon's azimuth; at 35 degrees that point sat 7 m out — on the bank,
+    // before the water even starts (tests/night-light.test.mjs pins the band).
+    // 9 degrees lands it mid-lake, and the low raking moon keeps the night
+    // shadows long like the target's.
+    moonAzimuth: 14, // fix round 283 (item 2): the moon sits on the camera's side
+    // of the sky (azimuth 0 is the pinned view direction), inside the phone
+    // frame's horizontal half-angle, so the path reads across the visible lake
+    // instead of off to one side.
+    cloudCoverage: 0.04, // a near-clear sky so the stars read
+    cloudDensity: 0.18,
+    cloudColor: "#5a6a8c", // moonlit grey-blue bodies
+    cloudCeilingDegrees: 22,
+    skyHorizonColor: "#2c3a5e", // the direction's faint horizon glow
+    skyMidColor: "#1d2946",
+    skyZenithColor: "#141c3a", // the deep indigo upper sky
+    skyMidDegrees: 18,
+    skyZenithStartDegrees: 10,
+    skyZenithDegrees: 40,
+    sunCoreColor: "#3a4668", // the disc is under the ridge at night and its core fades out
+    sunCoreHotColor: "#333f60",
+    sunCoreDegrees: 2.0,
+    sunHaloDegrees: 6,
+    sunHaloIntensity: 0.2,
+    sunCoreIntensity: 0,
+    sunGlowDegrees: 12,
+    sunGlowIntensity: 0.06,
+    sunSeedIntensity: 0, // the night sky must not bloom
+    waterShoreTint: "#2a221c",
+    waterShoreFade: 0.5,
+    waterNearColor: "#10161e",
+    waterMirrorShare: 1.0, // the reviewed night mirror keeps its share
+    // Fix round 283 (item 10, the moon path): the one airbrushed smear breaks
+    // into shimmering shards — the chop lifts the ripple distortion so the
+    // existing ripple normals cut the reflected moon glow into glitter.
+    // Pass 2: 1.5 left the outer band a soft smear; 2.4 shatters it.
+    waterChop: 2.4,
+    // Fix round 283 (item 6): the night ridge haze stays low so the hills
+    // keep their own blue-grey tone instead of dissolving into the dark fog.
+    ridgeHazeMix: 0.3, // fix round 283 (look 8): the night ridges fade toward the fog with distance
+    mistStrength: 0.12, // a thin night mist on the water
+    waterBodyFill: 0.25, // the night body keeps its deep blue with a moonlit lift
+    meadowTipGreen: 0.55, // the night carpet cools toward the palette light
+    waterFresnelFloor: 0.3, // the night mirror keeps its share under the lifted fill
+    // Fix round 283 (item 8, the pale holes): the terrain albedo under the
+    // night grass multiplies toward this cool dark tone near the camera, so
+    // the blade gaps read dark like the blade silhouettes instead of pale
+    // grey-blue holes; beyond the ground-shade distance the tint releases.
+    groundTint: "#5a6478",
+    groundTintReach: 42, // fix round 283 (cluster 5): the night keeps the reviewed short reach; the lifted fill carries the hills
+    envIntensity: 0.5, // fix round 283 (look 6): the moonlit fill lifted a step with the hemisphere
+    meadowLightColor: "#46608f", // cools and dims the carpet: the night meadow was reading bronze
+    bloomStrength: 0.25,
+    bloomRadius: 0.05,
+    vignetteStrength: 0.22,
+    vignetteSize: 0.8,
   },
 });
+
+// ---- Stars (ticket 283, SKILL.md §10) -------------------------------------
+// The night sky's 4000 points: the count the skill pins, the base point
+// size, the star colour and the seeded position stream (the meadow's
+// seeded-rng precedent: a determinism knob, so captures and tests agree).
+// Fix round 283 (look 5): the field varies in size and magnitude, one draw
+// per star driving both (the bright stars are the big ones) and the squared
+// draw biasing the field dim — many faint, few bright, as target-night shows.
+const stars = deepFreeze({
+  count: 4000,
+  size: 1.6,
+  sizeSpread: 1.4, // the size swing about `size`: size * (1 +- sizeSpread/2)
+  magnitudeFloor: 0.25, // the dimmest star's brightness share
+  magnitudeSpan: 0.75, // the brightness swing above the floor (floor+span <= 1)
+  color: "#ffffff",
+  seed: 283,
+});
+
+// ---- The time control (ticket 283) ----------------------------------------
+// The slider geometry the ticket pins and the [/] key step, plus the track
+// width the HUD strip paints (fix round 283 design 5: the width leaves the
+// CSS literal for a name; the page writes it as --time-track-width). The
+// markup carries min/max/step nowhere: scene.js writes them onto the element
+// at boot, so the control briefly holds the HTML defaults (fix round 283
+// SHOULD 3: the old comment claimed the attributes lived in the markup).
+const timeControl = deepFreeze({
+  min: 0,
+  max: 4,
+  step: 0.001,
+  keyStep: 0.05,
+  trackWidth: 240, // px of slider track on the HUD strip
+});
+
+// ---- Terrain rim light (ticket 283 banked debt) ---------------------------
+// The sun-side rim on the hills: a view-grazing emission term weighted by
+// how much the surface normal faces the key light. The colour reads the
+// live key (the palette's light), so the rim follows the time of day; these
+// two name its strength and its grazing power.
+const terrainRim = deepFreeze({ strength: 0.55, power: 2.4,
+  // Ticket 283 fix round (banked debt 3, flat silhouettes): the squared
+  // sun-facing slope wash, warm-tinted by the live key colour, so sun-facing
+  // crests carry light and shaded slopes stay cool at every hour. Fix round
+  // 283 (item 11, the dusk slopes): 0.65 -> 0.85 — the dusk sun-facing slopes
+  // carry a warm light gradient the review names; above ~1 the wash would
+  // coat the whole mat (tests/tokens.test.mjs bands it 0.2-1.5).
+  sunSideGain: 0.85 });
+
+// ---- Terrain ridge haze (ticket 283 fix round, look 6) ----------------------
+// Far slopes lighten and warm with distance: beyond `start` metres of view
+// the terrain albedo mixes toward the live fog tint (the palette's warm sky
+// hue at the horizon) by the per-palette ridgeHazeMix below, so the far
+// ridges stack back into the haze instead of reading as cut-outs of one
+// value. The near shore stays crisp: the mix is zero inside `start`. Fix
+// round 283 (item 6): the mix moved OUT of this group and into the four
+// palettes — one global 0.5 mix milked the noon hills to mint cards, while
+// dusk keeps its reviewed 0.5.
+const terrainHaze = deepFreeze({ start: 70, end: 420 });
 
 export const tokens = deepFreeze({
   colours,
@@ -500,6 +729,10 @@ export const tokens = deepFreeze({
   quality,
   grass,
   times,
+  stars,
+  timeControl,
+  terrainRim,
+  terrainHaze,
 });
 
 export default tokens;

@@ -208,10 +208,21 @@ export function grassDensityAt(x, z) {
 
 // The clump tone of the ground at (x, z), 0..1: the tuft window the density
 // accepts through and the pocket shade bakes from. Exported so the tests can
-// pin the baked shade against the same window.
+// pin the baked shade against the same window. Fix round 283 (look 4): the
+// coordinates walk by a slower noise first (the domain warp), so the tuft
+// clumps go irregular instead of following the lattice's grid — the mid-band
+// tiling the look review listed stops repeating.
 export function clumpToneAt(x, z) {
+  const w = (patchNoise(x * g.clumpWarpFrequency + 41.3, z * g.clumpWarpFrequency - 17.8) - 0.5) * g.clumpWarp;
   return smooth(g.clumpNoiseLo, g.clumpNoiseHi,
-    patchNoise(x * g.clumpFrequency, z * g.clumpFrequency));
+    patchNoise((x + w) * g.clumpFrequency, (z + w) * g.clumpFrequency));
+}
+
+// The slow tuft noise (fix round 283 look 4): one 0..1 value per clump-scale
+// patch of ground, driving per-clump blade scale, hue shift and yaw drift, so
+// far-shore tufts vary in scale, rotation and hue instead of repeating.
+export function tuftNoiseAt(x, z) {
+  return patchNoise(x * g.tuftFrequency + 53.1, z * g.tuftFrequency - 29.4);
 }
 
 // One site evaluation, one height sample: allowed, density and clump tone
@@ -363,6 +374,12 @@ const RIM_GLSL = `#include <emissivemap_fragment>
 	float backFacing = max(dot(-normal, uSunDir), 0.0);
 	float distFade = 1.0 - smoothstep(uFadeStart, uFadeEnd, vViewDist);
 	float rimRamp = (${num(g.rimHeightBase)} + ${num(g.rimHeightGain)} * vBladeH) * distFade;
+  diffuseColor.rgb *= uMeadow;
+  // The tip-green share (fix round, look five / design four): the top of
+  // the blade blends toward the palette meadow light, so the noon carpet
+  // reads green under the white key while the dusk share stays zero and the
+  // gold tips survive the reviewed look.
+  diffuseColor.rgb = mix(diffuseColor.rgb, uMeadow, uTipGreen * smoothstep(uTipSheenStart, 1.0, vBladeH));
 	diffuseColor.rgb *= vShade * mix(uRootShade, 1.0, smoothstep(0.0, 1.0, vBladeH));
 	diffuseColor.rgb = mix(diffuseColor.rgb, uMatColor, 1.0 - distFade);
 	diffuseColor.rgb = mix( diffuseColor.rgb, uHazeColor, uHazeMix * smoothstep( uHazeStart, uHazeEnd, vViewDist ) );
@@ -399,6 +416,15 @@ function makeGrassMaterial(sunDirection) {
     shader.uniforms.uHazeStart = { value: g.hazeStart };
     shader.uniforms.uHazeEnd = { value: g.hazeEnd };
     shader.uniforms.uHazeMix = { value: g.hazeMix };
+    // The palette-light lever for the meadow (ticket 283, banked from 282):
+    // a per-hour tint multiplied into the blade albedo, so the carpet follows
+    // the hour without pushing the capped ticket-282 look tokens past their ceilings.
+    shader.uniforms.uMeadow = { value: new THREE.Color(1, 1, 1) };
+    // The tip-green share and the sheen window (fix round 283 look 5):
+    // the share is the per-stop meadowTipGreen token, the window the shared
+    // tipSheenStart the vertex ramp already rides.
+    shader.uniforms.uTipGreen = { value: 0 };
+    shader.uniforms.uTipSheenStart = { value: g.tipSheenStart };
     material.userData.shader = shader;
     shader.vertexShader =
       "uniform float uTime;\nuniform float uWind;\n"
@@ -409,6 +435,8 @@ function makeGrassMaterial(sunDirection) {
       "uniform vec3 uRimColor;\nuniform float uRimStrength;\nuniform vec3 uSunDir;\n"
       + "uniform float uFadeStart;\nuniform float uFadeEnd;\nuniform vec3 uMatColor;\nuniform float uRootShade;\n"
       + "uniform vec3 uHazeColor;\nuniform float uHazeStart;\nuniform float uHazeEnd;\nuniform float uHazeMix;\n"
+      + "uniform vec3 uMeadow;\n"
+      + "uniform float uTipGreen;\nuniform float uTipSheenStart;\n"
       + "varying float vBladeH;\nvarying float vViewDist;\nvarying float vShade;\n"
       + shader.fragmentShader.replace("#include <emissivemap_fragment>", RIM_GLSL);
   };
@@ -505,10 +533,14 @@ export function buildGrass(count, options = {}) {
     const y = evaluated.h;
     const climb = smooth(g.hillFadeStart, g.hillFadeEnd, y - waterLevel);
     const size = 1 - g.hillSizeShrink * climb;
+    // Fix round 283 (look 4): the slow tuft noise spreads each clump's scale,
+    // hue and yaw, so neighbouring tufts stop repeating identical blades.
+    const tn = tuftNoiseAt(x, z);
+    const tuftScale = 1 + g.tuftSizeSpread * (tn - 0.5);
     // Fix round 3 C: a random yaw, then a lean off vertical on a random
     // horizontal axis, so the mat reads wild instead of combed.
     const tiltDir = rng() * TAU;
-    q.setFromAxisAngle(Y, rng() * TAU);
+    q.setFromAxisAngle(Y, rng() * TAU + (tn - 0.5) * g.tuftYawSpin);
     tiltQ.setFromAxisAngle(
       axis.set(Math.cos(tiltDir), 0, Math.sin(tiltDir)),
       g.leanMax * rng(),
@@ -516,8 +548,8 @@ export function buildGrass(count, options = {}) {
     q.premultiply(tiltQ);
     s.set(
       (g.widthScaleMin + rng() * (g.widthScaleMax - g.widthScaleMin))
-        * (fringe ? g.shoreFringeWidth : 1) * size,
-      (g.heightMin + rng() * (g.heightMax - g.heightMin)) * size
+        * (fringe ? g.shoreFringeWidth : 1) * size * tuftScale,
+      (g.heightMin + rng() * (g.heightMax - g.heightMin)) * size * tuftScale
         * (1 - g.clumpHeightCoupling * (1 - evaluated.clumpT))
         * (fringe ? g.shoreFringeHeight : 1),
       1,
@@ -529,7 +561,7 @@ export function buildGrass(count, options = {}) {
     // sparse end of the clump window carries less albedo (fix round 3 D).
     pend.shades[staging.placed] = 1 - g.pocketShade * (1 - evaluated.clumpT);
     col.setHSL(
-      g.hueMin + rng() * g.hueSpan,
+      g.hueMin + rng() * g.hueSpan + (tn - 0.5) * g.tuftHueShift,
       g.saturation,
       g.lightnessBase + rng() * g.lightnessSpan,
     );

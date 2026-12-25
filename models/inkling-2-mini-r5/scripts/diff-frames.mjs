@@ -154,38 +154,65 @@ function clipBand(rowStart, rowEnd, height) {
   return { first, last, rows };
 }
 
+// The optional column clip (--cols a b): the orchestrator's night-band
+// measurement names a column window (x 40-300), so the mean modes can
+// report one region instead of the full width.
+function clipColBand(colStart, colEnd, width) {
+  const first = Math.max(0, colStart);
+  const last = Math.min(width, colEnd);
+  const cols = last - first;
+  if (cols < 2) {
+    fail(`the clipped band spans ${cols} column${cols === 1 ? "" : "s"} — need at least 2`);
+  }
+  return { first, last, cols };
+}
+
+// Pull a trailing `--cols a b` off the argument list; null when absent.
+function takeCols(args) {
+  const at = args.indexOf("--cols");
+  if (at === -1) return null;
+  if (at + 2 > args.length - 1) fail("--cols takes <colStart> <colEnd>");
+  const cols = [parseRow(args[at + 1], "colStart"), parseRow(args[at + 2], "colEnd")];
+  args.splice(at, 3);
+  return cols;
+}
+
 // Per-colour-channel means over the band: `sum` accumulates the quantity.
-function channelMeans(image, band, sum) {
-  const { width, pixelBytes, colorChannels, data } = image;
+function channelMeans(image, band, sum, colBand) {
+  const { pixelBytes, colorChannels, data } = image;
+  const col = colBand ?? { first: 0, last: image.width, cols: image.width };
   const totals = new Array(colorChannels).fill(0);
-  const pixels = band.rows * width;
+  const pixels = band.rows * col.cols;
   for (let y = band.first; y < band.last; y++) {
-    for (let x = 0; x < width; x++) {
-      const base = (y * width + x) * pixelBytes;
+    for (let x = col.first; x < col.last; x++) {
+      const base = (y * image.width + x) * pixelBytes;
       for (let c = 0; c < colorChannels; c++) totals[c] += sum(data[base + c]);
     }
   }
   return totals.map((t) => t / pixels);
 }
 
-function report(kind, names, means, band) {
+function report(kind, names, means, band, colBand) {
   const body = names.map((name, i) => `${name}=${means[i].toFixed(2)}`).join(" ");
-  console.log(`${kind} ${body} rows=${band.rows} band=${band.first}-${band.last}`);
+  const cols = colBand ? ` cols=${colBand.first}-${colBand.last}` : "";
+  console.log(`${kind} ${body} rows=${band.rows} band=${band.first}-${band.last}${cols}`);
 }
 
 // --- main ----------------------------------------------------------------------
 const args = process.argv.slice(2);
 if (args.length === 0) {
-  fail("usage: diff-frames.mjs <pngA> <pngB> <rowStart> <rowEnd> | --mean-luminance <png> <rowStart> <rowEnd>");
+  fail("usage: diff-frames.mjs <pngA> <pngB> <rowStart> <rowEnd> [--cols a b] | --mean-luminance <png> <rowStart> <rowEnd> [--cols a b]");
 }
+const colArgs = takeCols(args);
 
 if (args[0] === "--mean-luminance") {
   if (args.length !== 4) fail("--mean-luminance takes <png> <rowStart> <rowEnd>");
   const image = decodePng(args[1]);
   const band = clipBand(parseRow(args[2], "rowStart"), parseRow(args[3], "rowEnd"), image.height);
+  const colBand = colArgs ? clipColBand(colArgs[0], colArgs[1], image.width) : null;
   const names = CHANNEL_NAMES[image.colorChannels];
-  const means = channelMeans(image, band, (v) => v);
-  report("meanLuminance", names, means, band);
+  const means = channelMeans(image, band, (v) => v, colBand);
+  report("meanLuminance", names, means, band, colBand);
 } else {
   if (args.length !== 4) fail("the diff mode takes <pngA> <pngB> <rowStart> <rowEnd>");
   const imageA = decodePng(args[0]);
@@ -200,15 +227,17 @@ if (args[0] === "--mean-luminance") {
     fail(`colour layouts differ: type ${imageA.colorType} (${imageA.pixelBytes} bytes/px) vs type ${imageB.colorType} (${imageB.pixelBytes} bytes/px)`);
   }
   const band = clipBand(parseRow(args[2], "rowStart"), parseRow(args[3], "rowEnd"), imageA.height);
+  const colBand = colArgs ? clipColBand(colArgs[0], colArgs[1], imageA.width) : null;
   const names = CHANNEL_NAMES[imageA.colorChannels];
   // Per-channel mean absolute difference: accumulate |A - B| per channel.
+  const col = colBand ?? { first: 0, last: imageA.width, cols: imageA.width };
   const totals = new Array(names.length).fill(0);
-  const pixels = band.rows * imageA.width;
+  const pixels = band.rows * col.cols;
   for (let y = band.first; y < band.last; y++) {
-    for (let x = 0; x < imageA.width; x++) {
+    for (let x = col.first; x < col.last; x++) {
       const base = (y * imageA.width + x) * imageA.pixelBytes;
       for (let c = 0; c < names.length; c++) totals[c] += Math.abs(imageA.data[base + c] - imageB.data[base + c]);
     }
   }
-  report("meanAbsDiff", names, totals.map((t) => t / pixels), band);
+  report("meanAbsDiff", names, totals.map((t) => t / pixels), band, colBand);
 }

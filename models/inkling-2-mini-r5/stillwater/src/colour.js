@@ -23,6 +23,12 @@ export const HOLLOW_MID = [0.22, 0.52, 0.15]; // round 7: lifted a step — the 
 export const DRY_GRASS = [0.55, 0.47, 0.22]; // dry gold on the tops
 export const DIRT = [0.4, 0.27, 0.16];
 export const STONE = [0.45, 0.42, 0.33]; // round 5: warm stone; the old grey ROCK read as a smudge
+// Fix round 283 (look 7): the dried-olive lean the mid-band floor carries at
+// distance — a green-DOMINANT dry tone with the green channel's own value
+// kept close to the meadow greens, so the stripe reads varied and dry
+// without losing the green lead or compressing the slope-ramp separation the
+// ramp pins hold at every sample.
+export const FLOOR_DRY = [0.38, 0.47, 0.16];
 
 // Shore-band geometry (look review round 3, narrowed round 5). A hard
 // threshold on the 2 m terrain lattice stepped the sand factor 0.81 in one
@@ -123,6 +129,22 @@ export function colourFor(x, z, height, slope) {
   r += (DIRT[0] - r) * blotch;
   g += (DIRT[1] - g) * blotch;
   b += (DIRT[2] - b) * blotch;
+
+  // Fix round 283 (look 7, the mid-band): the flat bowl floor between the
+  // shore and the hills read as one saturated green stripe with a hard top
+  // seam, because the detail maps fade past 80 m and the floor carried no
+  // colour of its own at that range. The floor gains the hills' fate: a slow
+  // dried-olive lean keyed to radial distance AND modulated by a slow noise,
+  // so the stripe carries tonal variation and fades into the haze instead of
+  // cutting across the hills. The window opens past the near shore and
+  // closes under the hill tops, which own their dry ramp.
+  const floorMod = 0.45 + 0.55 * patchNoise(x * 0.18 + 5.2, z * 0.18 - 3.1);
+  const floorDry = smooth(35, 130, Math.hypot(x, z))
+    * (1 - smooth(waterLevel + 8, waterLevel + 16, height))
+    * floorMod;
+  r += (FLOOR_DRY[0] - r) * floorDry * 0.25;
+  g += (FLOOR_DRY[1] - g) * floorDry * 0.25;
+  b += (FLOOR_DRY[2] - b) * floorDry * 0.25;
 
   // Dry gold on the tops; the green band stays wide below it. Round 12: one
   // step drier (0.7 -> 0.8) so the ridge tops read dry at distance, as the
