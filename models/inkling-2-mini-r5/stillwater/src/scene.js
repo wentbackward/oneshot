@@ -25,6 +25,7 @@ import { buildGrass, windStrengthFor, viewSpaceSunDirection, PLAYER_START } from
 import { createWalkState, stepWalk, MAX_PITCH_DEG } from './walk.js';
 import { createWalkControls, PAUSE_EVENT, RESUME_EVENT } from './controls.js';
 import { createAudio, renderOfflineProof } from './audio.js';
+import { createShell } from './shell.js';
 import { verticalFovFor } from './fov.js';
 import { DAY_STOPS, daylightGate, easeTowards, keyPairFor, lowSunGate, rebakeDue, sampleTimes, wrapTime } from './time.js';
 import { GLSL_HASH, SKY_DOME, SUN_SIDE_GAIN, skyGradientFragmentGlsl } from './sky-gradient.js';
@@ -789,6 +790,72 @@ addEventListener("keydown", (event) => {
   if (slider) slider.value = String(targetTime);
 });
 
+// --- the boot pose and the boot time, as one named reset (ticket 286) -------
+// Restart rides both: the walker back to the pinned shore pose, the time
+// back to the dusk stop, no page reload (STANDARDS §4.1.2). The camera is
+// written here so the reset frame shows the pose at once — the frame loop
+// below drives the camera only while the walk is active.
+function resetWalkPose() {
+  walk.x = PLAYER_START.x;
+  walk.z = PLAYER_START.z;
+  walk.yaw = BOOT_YAW;
+  walk.pitch = bootPitch();
+  bobPhase = 0;
+  camera.position.set(walk.x, heightAt(walk.x, walk.z) + eyeHeight, walk.z);
+  camera.rotation.set(walk.pitch, walk.yaw, 0);
+}
+
+function resetTimeToBoot() {
+  currentTime = DAY_STOPS.indexOf("dusk");
+  targetTime = currentTime;
+  applyTimeSample(sampleTimes(currentTime));
+  appliedTime = currentTime;
+  pendingRebake = true;
+  if (slider) slider.value = String(currentTime);
+}
+
+// --- the audio port (ticket 285, the sound ticket) ----------------------------
+// The shell routes every sound call through this port. The sound module
+// (stillwater/src/audio.js) landed with ticket 285, so the port boots on
+// the real module: resume and pause drive it, and status reports its
+// intent-based mode — the module's own "silent" word covers the pre-gesture
+// state, so the shell's vocabulary is unchanged. The attachAudio seam below
+// remains for tests that swap in a fake port; the contract rides in
+// docs/DECISIONS.md.
+let audioPort = {
+  resume: () => audio.resume(),
+  pause: () => audio.pause(),
+  status: () => audio.mode,
+};
+const audioBridge = {
+  resume: () => audioPort.resume(),
+  pause: () => audioPort.pause(),
+  status: () => audioPort.status(),
+};
+
+// --- the shell (ticket 286): start screen, pause menu, hint, full screen -----
+// Created AFTER the walk controls: their keydown listeners must run before
+// the shell's Esc-close on the same key press (the ordering the composite
+// tests in tests/shell.test.mjs pin).
+const shell = createShell({
+  document, window,
+  canvas: renderer.domElement,
+  startPanel: document.getElementById("stillwater-start"),
+  pausePanel: document.getElementById("stillwater-pause"),
+  hint: document.getElementById("stillwater-hint"),
+  pauseButton: document.getElementById("stillwater-pause-button"),
+  walkButton: document.getElementById("stillwater-walk"),
+  resumeButton: document.getElementById("stillwater-resume"),
+  restartButton: document.getElementById("stillwater-restart"),
+  slider,
+  getTime: () => targetTime,
+  audio: audioBridge,
+  onRestart: () => {
+    resetWalkPose();
+    resetTimeToBoot();
+  },
+});
+
 // The boot sample: the dusk palette applied once before the first frame.
 applyTimeSample(sampleTimes(currentTime));
 appliedTime = currentTime;
@@ -821,19 +888,30 @@ renderer.setAnimationLoop(() => {
   // break the still diff.
   if (!state.reducedMotion) su.time.value = elapsed;
   clouds.material.uniforms.uTime.value = elapsed;
-  // --- walk (ticket ticket 284): look, move, ground, bob, meadow follow ----------
+  // --- walk (ticket 284, gated by the shell ticket 286): look, move, ground,
+  // bob, meadow follow --------------------------------------------------------
+  // The walker steps and the camera follows it only while the phase is
+  // "walking". On the start screen and behind the pause menu the walk input
+  // stays frozen (the ticket's pause rule) while the scene keeps its soft
+  // motion above; the look deltas drain either way, so no stale delta
+  // survives a pause.
   walk.invertY = state.invertY;
-  const prevWalkX = walk.x;
-  const prevWalkZ = walk.z;
-  const eyeY = stepWalk(walk, input, dt);
-  input.lookX = 0;
-  input.lookY = 0;
-  const walked = Math.hypot(walk.x - prevWalkX, walk.z - prevWalkZ);
-  const moving = walked > 0 && !state.reducedMotion;
-  if (moving) bobPhase += (walked * TAU) / (tokens.walkBob.period * tokens.walkSpeed);
-  const bob = moving ? Math.sin(bobPhase) * tokens.walkBob.amplitude : 0;
-  camera.position.set(walk.x, eyeY + bob, walk.z);
-  camera.rotation.set(walk.pitch, walk.yaw, 0);
+  if (shell.phase === "walking") {
+    const prevWalkX = walk.x;
+    const prevWalkZ = walk.z;
+    const eyeY = stepWalk(walk, input, dt);
+    input.lookX = 0;
+    input.lookY = 0;
+    const walked = Math.hypot(walk.x - prevWalkX, walk.z - prevWalkZ);
+    const moving = walked > 0 && !state.reducedMotion;
+    if (moving) bobPhase += (walked * TAU) / (tokens.walkBob.period * tokens.walkSpeed);
+    const bob = moving ? Math.sin(bobPhase) * tokens.walkBob.amplitude : 0;
+    camera.position.set(walk.x, eyeY + bob, walk.z);
+    camera.rotation.set(walk.pitch, walk.yaw, 0);
+  } else {
+    input.lookX = 0;
+    input.lookY = 0;
+  }
   // The meadow follows the walker: past the token share of the placement
   // radius a staged recentre opens at the walker, and the pump below carries
   // the rebuild across frames (no half-second freeze on respawn or resume).
@@ -971,11 +1049,20 @@ window.__stillwaterDebug = Object.freeze({
     dragging: controls.dragging,
     pauseEvents: controls.pauseEvents,
     recentring: grass.recentreProgress(),
-    // The sound bed (ticket 285): the playback state string, the wind
-    // gain's base level and the chirps scheduled so far.
-    audio: audio.mode,
+    // The sound bed (ticket 285): the wind gain's base level and the
+    // chirps scheduled so far. The playback mode itself rides on the
+    // shell's audio bridge below — status() is the module's own mode.
     audioWind: audio.windLevel(),
     birdChirps: audio.chirpCount,
+    // The shell proof (ticket 286): the phase, the audio port status, the
+    // live camera aspect and the canvas backing-store size — the resize
+    // proof reads the last two against the window, the pause and audio
+    // proofs read the first two.
+    phase: shell.phase,
+    audio: audioBridge.status(),
+    aspect: camera.aspect,
+    canvasWidth: renderer.domElement.width,
+    canvasHeight: renderer.domElement.height,
   }),
   // The test and capture hook: snaps BOTH the current time and the target
   // to t with no easing, so the agent-browser reads need no easing wait.
@@ -1021,15 +1108,23 @@ window.__stillwaterDebug = Object.freeze({
       THREE.MathUtils.clamp(pitchDeg, -MAX_PITCH_DEG, MAX_PITCH_DEG),
     );
   },
-  // The respawn of the orchestrator brief: back to the pinned boot pose. The
+  // The respawn of the orchestrator brief: back to the pinned boot pose —
+  // the same reset Restart rides (ticket 286), camera snap included. The
   // recentre policy replants the meadow round it on the next frame — the
   // respawn goes through recentre, staged.
   respawn: () => {
-    walk.x = PLAYER_START.x;
-    walk.z = PLAYER_START.z;
-    walk.yaw = BOOT_YAW;
-    walk.pitch = bootPitch();
-    bobPhase = 0;
+    resetWalkPose();
+  },
+  // The sound seam (ticket 285): swap the silent port for the sound
+  // module's. The port contract is resume(), pause() and status() — the
+  // shape the shell drives and the fake-port tests pin. A malformed port
+  // is refused here, at the seam, with a typed error.
+  attachAudio: (port) => {
+    if (!port || typeof port.resume !== "function" || typeof port.pause !== "function"
+      || typeof port.status !== "function") {
+      throw new TypeError("attachAudio: the port needs resume, pause and status");
+    }
+    audioPort = port;
   },
   // The two shore points along x = 0 — the level set heightAt(0, z) ==
   // waterLevel of the shared isInLake rule — projected through the live

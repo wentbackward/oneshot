@@ -46,6 +46,20 @@ const shadow = "0 8px 24px rgba(14, 22, 35, 0.35)";
 // writes it as --tap-target; the exit chip uses it as min-height.
 const tapTarget = 48; // px
 
+// ---- Shell chrome geometry (ticket #286) ------------------------------------
+// The start panel and the pause menu: the share of ink in the full-screen
+// dim layer between the running scene and the panel (design/ui.md: "a dim
+// layer between them"), the seconds the in-world hint stays before its
+// fade, the panel's maximum width and the accent focus-ring width
+// (STANDARDS §4.3). Colours and type stay in the groups above; the page
+// writes these as --shell-dim, --shell-panel-width and --shell-focus-ring.
+const shell = deepFreeze({
+  dim: 0.55, // share of ink in the dim layer (0..1): the valley stays visible behind the panel
+  hintHold: 6, // s the hint stays whole before the durations.slow fade begins
+  panelWidth: 384, // px, the panel's maximum width on the 4 px scale
+  focusRing: 2, // px, the accent focus-ring width (the WCAG 2.x floor)
+});
+
 // ---- Motion -----------------------------------------------------------------
 // UI durations in ms with one ease-out curve; scene motion is slow.
 const durations = deepFreeze({ fast: 100, normal: 200, slow: 400 });
@@ -751,6 +765,7 @@ export const tokens = deepFreeze({
   border,
   shadow,
   tapTarget,
+  shell,
   soundLevels,
   birdScaleHz,
   birdBand,

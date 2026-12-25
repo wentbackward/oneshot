@@ -10,6 +10,8 @@
 //   - every leaf is a finite number, a #rrggbb string, or a non-empty string
 //     / array of numbers as specified;
 //   - the pinned groups carry exactly the pinned keys and values;
+//   - the shell group (ticket #286): the start panel and pause menu
+//     geometry, pinned exactly;
 //   - tapTarget: the exit chip's minimum tap height, >= 44 px (the
 //     accessibility floor of design review round 1) and pinned to 48,
 //     on the 4 px scale (ticket #280);
@@ -93,7 +95,7 @@ const REQUIRED_GROUPS = [
   "border", "shadow", "soundLevels", "birdScaleHz", "birdBand", "windSpeed",
   "waveSize", "swayPeriod", "waterLevel", "walkSpeed", "eyeHeight", "walkBob",
   "fov", "timeTransition", "quality", "grass", "times", "stars", "timeControl",
-  "terrainRim", "terrainHaze", "audio",
+  "terrainRim", "terrainHaze", "audio", "shell",
 ];
 for (const g of REQUIRED_GROUPS) {
   if (!(g in tokens)) fail(`missing group: ${g}`);
@@ -110,6 +112,15 @@ pinnedExact("radii", tokens.radii ?? {}, { panel: 8, control: 4 });
 pinnedExact("soundLevels", tokens.soundLevels ?? {}, { master: 0.8, wind: 0.08, birds: 0.1 });
 pinnedExact("fov", tokens.fov ?? {}, { default: 60, min: 45, max: 85, refAspect: 1.6, portraitMax: 74, portraitPitch: -4 });
 if (tokens.border !== 1) fail(`border: ${JSON.stringify(tokens.border)} !== pinned 1`);
+
+// ---- shell chrome geometry (ticket #286) ------------------------------------
+// The start panel and pause menu: the dim layer share between scene and
+// panel (design/ui.md), the hint's home seconds before its fade, the
+// panel's maximum width and the accent focus-ring width (STANDARDS §4.3).
+pinnedExact("shell", tokens.shell ?? {}, { dim: 0.55, hintHold: 6, panelWidth: 384, focusRing: 2 });
+if ("shell" in tokens && !(tokens.shell.dim > 0 && tokens.shell.dim < 1)) {
+  fail(`shell.dim: ${JSON.stringify(tokens.shell.dim)} must sit inside (0, 1)`);
+}
 
 // ---- touch target (design review round 1, ticket #280) --------------------
 // The exit chip's minimum tap height. The floor is 44 px; the token grows
