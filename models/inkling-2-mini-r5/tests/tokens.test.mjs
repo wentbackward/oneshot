@@ -18,6 +18,9 @@
 //     every value in its allowed band;
 //   - the grass group (ticket #282): placement tolerances, blade shape and
 //     the blade palette, every value in its band;
+//   - the audio group (ticket #285): the sound-synthesis knobs, every
+//     value in its band, the chirp decay under the 300 ms ticket cap and
+//     the offline-proof subgroup present;
 //   - the four `times` palettes carry every required key in its range.
 //
 // Run: node tests/tokens.test.mjs
@@ -89,7 +92,8 @@ const REQUIRED_GROUPS = [
   "colours", "type", "typeFamilies", "spacing", "durations", "easing", "radii",
   "border", "shadow", "soundLevels", "birdScaleHz", "birdBand", "windSpeed",
   "waveSize", "swayPeriod", "waterLevel", "walkSpeed", "eyeHeight", "walkBob",
-  "fov", "timeTransition", "quality", "grass", "times",
+  "fov", "timeTransition", "quality", "grass", "times", "stars", "timeControl",
+  "terrainRim", "terrainHaze", "audio",
 ];
 for (const g of REQUIRED_GROUPS) {
   if (!(g in tokens)) fail(`missing group: ${g}`);
@@ -132,6 +136,51 @@ else scale.forEach((f, i) => inRange(`birdScaleHz[${i}]`, f, 300, 800));
 const band = tokens.birdBand;
 if (!Array.isArray(band) || band.length !== 2) fail(`birdBand: expected 2 numbers, got ${JSON.stringify(band)}`);
 else band.forEach((t, i) => inRange(`birdBand[${i}]`, t, 0, 4));
+
+// ---- sound synthesis (ticket #285) -------------------------------------------
+// The wind bed and the dawn birds read every knob from this group; the
+// bands are wide enough for retuning and tight enough to catch a stray
+// decimal. The chirp decay ceiling is the ticket's 300 ms pin.
+const audioGroup = tokens.audio;
+if (!audioGroup || typeof audioGroup !== "object") {
+  fail(`audio: expected a group, got ${JSON.stringify(audioGroup)}`);
+} else {
+  inRange("audio.defaultVolume", audioGroup.defaultVolume, 0, 1);
+  inRange("audio.noiseSeconds", audioGroup.noiseSeconds, 1, 4);
+  inRange("audio.windLowpassHz", audioGroup.windLowpassHz, 200, 1000);
+  inRange("audio.gustRateHz", audioGroup.gustRateHz, 0.01, 0.5);
+  inRange("audio.gustDepthHz", audioGroup.gustDepthHz, 10, 400);
+  inRange("audio.breathMin", audioGroup.breathMin, 0.3, 0.9);
+  inRange("audio.breathMax", audioGroup.breathMax, 0.9, 1);
+  if (!(audioGroup.breathMin < audioGroup.breathMax)) {
+    fail(`audio: breathMin ${audioGroup.breathMin} must sit under breathMax ${audioGroup.breathMax}`);
+  }
+  inRange("audio.chirpIntervalMin", audioGroup.chirpIntervalMin, 1, 5);
+  inRange("audio.chirpIntervalMax", audioGroup.chirpIntervalMax, 5, 12);
+  if (!(audioGroup.chirpIntervalMin < audioGroup.chirpIntervalMax)) {
+    fail(`audio: chirpIntervalMin must sit under chirpIntervalMax`);
+  }
+  if (audioGroup.chirpBlipsMin !== 2) fail(`audio.chirpBlipsMin: ${audioGroup.chirpBlipsMin} !== pinned 2 (ticket #285)`);
+  if (audioGroup.chirpBlipsMax !== 3) fail(`audio.chirpBlipsMax: ${audioGroup.chirpBlipsMax} !== pinned 3 (ticket #285)`);
+  inRange("audio.chirpAttackMsMin", audioGroup.chirpAttackMsMin, 1, 10);
+  inRange("audio.chirpAttackMsMax", audioGroup.chirpAttackMsMax, 10, 30);
+  inRange("audio.chirpDecayMsMin", audioGroup.chirpDecayMsMin, 40, 200);
+  inRange("audio.chirpDecayMsMax", audioGroup.chirpDecayMsMax, 200, 300);
+  if (!(audioGroup.chirpDecayMsMax <= 300)) {
+    fail(`audio.chirpDecayMsMax: ${audioGroup.chirpDecayMsMax} over the 300 ms ticket cap`);
+  }
+  inRange("audio.blipGapMs", audioGroup.blipGapMs, 10, 200);
+  if (!isNonEmptyString(audioGroup.chirpWave)) fail("audio.chirpWave: expected a non-empty string");
+  const offline = audioGroup.offline;
+  if (!offline || typeof offline !== "object") {
+    fail(`audio.offline: expected a subgroup, got ${JSON.stringify(offline)}`);
+  } else {
+    inRange("audio.offline.sampleRate", offline.sampleRate, 8000, 96000);
+    inRange("audio.offline.seconds", offline.seconds, 0.5, 5);
+    inRange("audio.offline.rampSeconds", offline.rampSeconds, 0.05, 0.3);
+    inRange("audio.offline.chirpAtSeconds", offline.chirpAtSeconds, 0.1, Math.max(0.1, offline.seconds - offline.rampSeconds));
+  }
+}
 
 // ---- scene singletons ----------------------------------------------------
 inRange("windSpeed", tokens.windSpeed, 1, 10);
@@ -274,6 +323,19 @@ if (isNum(gr.clumpNoiseLo) && isNum(gr.clumpNoiseHi) && !(gr.clumpNoiseLo < gr.c
   fail(`grass: clumpNoiseLo ${gr.clumpNoiseLo} must stay under clumpNoiseHi ${gr.clumpNoiseHi}`);
 }
 inRange("grass.tipSheenStart", gr.tipSheenStart, 0.2, 0.9);
+// Fix round 283 (look 6, the night rim): the moon rim share of the grass rim
+// at night — the cool edge light the target's silhouettes carry. 0 kills the
+// moon rim, 1 coats the night carpet; the band keeps it a whisper.
+inRange("grass.nightRimShare", gr.nightRimShare, 0, 1);
+// Fix round 283 (look 4, the mid-band tuft tiling): the clump noise gains a
+// domain warp so the tuft clumps go irregular, and a slow tuft noise drives
+// per-clump scale, hue and yaw spread, so far-shore tufts stop repeating.
+inRange("grass.clumpWarp", gr.clumpWarp, 0, 20);
+inRange("grass.clumpWarpFrequency", gr.clumpWarpFrequency, 0.02, 0.6);
+inRange("grass.tuftFrequency", gr.tuftFrequency, 0.02, 0.6);
+inRange("grass.tuftSizeSpread", gr.tuftSizeSpread, 0, 0.6);
+inRange("grass.tuftHueShift", gr.tuftHueShift, 0, 0.2);
+inRange("grass.tuftYawSpin", gr.tuftYawSpin, 0, 3.2);
 inRange("grass.hazeStart", gr.hazeStart, 20, 150);
 inRange("grass.hazeEnd", gr.hazeEnd, 80, 400);
 if (isNum(gr.hazeStart) && isNum(gr.hazeEnd) && !(gr.hazeStart < gr.hazeEnd)) {
@@ -295,56 +357,79 @@ const TIME_REQUIRED = [
   "exposure", "sunColor", "hemiSkyColor", "hemiGroundColor", "fogColor", "waterColor",
   "sunIntensity", "hemiIntensity", "fogDistance", "moonElevation", "moonAzimuth",
 ];
-// Keys the look-review fix round (ticket 280) adds to dusk only: the orange
-// core and its halo that replace the white-clamped physical sky disc, the
-// two cloud values the re-review sanctioned a move into the tokens, and the
-// post-chain knobs the design review moved out of anonymous scene.js literals.
-const TIME_OPTIONAL = {
-  dusk: ["sunCoreColor", "sunCoreHotColor", "sunCoreDegrees", "sunHaloDegrees",
-    "sunHaloIntensity", "sunCoreIntensity", "sunDiscElevation", "cloudCoverage", "cloudDensity",
-    "cloudColor", "cloudCeilingDegrees",
-    "bloomThreshold", "envIntensity", "horizonGlowColor", "horizonGlowDegrees",
-    "horizonGlowIntensity", "horizonGlowStartDegrees", "bloomStrength", "bloomRadius",
-    "vignetteStrength", "vignetteSize",
-    // Look review 281 round 2 (fix round 3): the waterline mask's shore
-    // tone and fade weight, and the teal veil that ramps the upper sky
-    // above the gold horizon band (findings a and f).
-    "waterShoreTint", "waterShoreFade", "zenithTealColor", "zenithTealStartDegrees",
-    "zenithTealDegrees", "zenithTealIntensity", "waterNearColor"],
-};
+// Ticket #283: the four palettes carry ONE unified key set. sampleTimes
+// interpolates every number and colour between the adjacent stops, so a key
+// missing from one stop would break the sampler: the shared keys below are
+// required in EVERY stop (the design advisory that named envIntensity and
+// the vignette per time of day folds into this set).
+const TIME_SHARED = [
+  "sunDiscElevation", "cloudCoverage", "cloudDensity", "cloudColor", "cloudCeilingDegrees",
+  "skyHorizonColor", "skyMidColor", "skyZenithColor",
+  "skyMidDegrees", "skyZenithStartDegrees", "skyZenithDegrees",
+  "sunCoreColor", "sunCoreHotColor", "sunCoreDegrees", "sunHaloDegrees", "sunHaloIntensity",
+  "sunCoreIntensity", "sunGlowDegrees", "sunGlowIntensity", "sunSeedIntensity",
+  "waterShoreTint", "waterShoreFade", "waterNearColor",
+  "meadowLightColor",
+  "envIntensity", "bloomStrength", "bloomRadius", "vignetteStrength", "vignetteSize",
+  // Fix round 283 (the bundled look/design round): the per-palette water
+  // mirror share and ripple chop (the noon and dawn lakes must mirror, and
+  // the night moon path must break into shards), the per-palette ridge haze
+  // mix (the milk-mint noon cards came from one global mix), and the per-
+  // palette ground tint (the night terrain under the grass read pale).
+  "waterMirrorShare", "waterChop", "ridgeHazeMix", "groundTint",
+  // Fix round 283 (the bundled eight-cluster round): the per-stop mist
+  // strength (the dawn low mist band over the water), the per-stop water
+  // Fresnel floor (the noon lake mirrors as a blue mirror, the dusk keeps
+  // its reviewed 0.18) and the per-stop tip-green share (the grass palette
+  // lever: the tip blends toward the palette meadow light at the green
+  // stops, stays gold at dusk).
+  "mistStrength", "waterFresnelFloor", "meadowTipGreen", "waterBodyFill", "groundTintReach",
+];
 for (const t of TIME_KEYS) {
   const g = times[t];
   if (g === undefined || g === null || typeof g !== "object") {
     fail(`times.${t}: missing palette group`);
     continue;
   }
+  const want = [...TIME_REQUIRED, ...TIME_SHARED].sort();
+  const got = Object.keys(g).sort();
+  if (JSON.stringify(got) !== JSON.stringify(want)) {
+    fail(`times.${t}: key set differs from the unified set (missing ${want.filter((k) => !got.includes(k)).join(",") || "-"}, extra ${got.filter((k) => !want.includes(k)).join(",") || "-"})`);
+  }
   for (const k of Object.keys(g)) {
-    if (!TIME_REQUIRED.includes(k) && !(TIME_OPTIONAL[t] ?? []).includes(k)) {
-      fail(`times.${t}: unexpected key "${k}"`);
-    }
+    if (!want.includes(k)) fail(`times.${t}: unexpected key "${k}"`);
   }
   for (const k of TIME_REQUIRED) {
     if (!(k in g)) fail(`times.${t}: missing key "${k}"`);
   }
-  for (const k of TIME_OPTIONAL[t] ?? []) {
-    if (!(k in g)) continue;
-    if (k === "sunCoreColor" || k === "sunCoreHotColor" || k === "horizonGlowColor"
-      || k === "cloudColor" || k === "waterShoreTint" || k === "zenithTealColor"
-      || k === "waterNearColor") {
+  for (const k of TIME_SHARED) {
+    if (k === "sunCoreColor" || k === "sunCoreHotColor" || k === "skyHorizonColor"
+      || k === "skyMidColor" || k === "skyZenithColor"
+      || k === "cloudColor" || k === "waterShoreTint"
+      || k === "waterNearColor" || k === "meadowLightColor" || k === "groundTint") {
       if (!isHex6(g[k])) fail(`times.${t}.${k}: ${JSON.stringify(g[k])} is not a #rrggbb string`);
     } else if (k === "cloudCeilingDegrees") {
       // Look review 281 round 1: the cloud layer hugs the horizon and is gone
       // by the ceiling; below 8 deg it would sit on the ridge, above 40 deg it
       // would repaint the upper sky the target keeps bare.
       inRange(`times.${t}.${k}`, g[k], 8, 40);
-    } else if (k === "horizonGlowDegrees") {
-      inRange(`times.${t}.${k}`, g[k], 2, 40);
-    } else if (k === "horizonGlowStartDegrees") {
-      // The plateau start of the horizon band: at or above the top token the
-      // fade inverts, below 0 it would sit under the horizon line.
-      inRange(`times.${t}.${k}`, g[k], 0, 20);
-    } else if (k === "horizonGlowIntensity") {
-      inRange(`times.${t}.${k}`, g[k], 0, 2);
+    } else if (k === "skyMidDegrees") {
+      // The altitude the mid (gold at dusk) stop completes its rise to: below
+      // 4 deg the gold band would swallow the horizon line, above 40 deg the
+      // upper sky would never reach its zenith colour.
+      inRange(`times.${t}.${k}`, g[k], 4, 40);
+    } else if (k === "skyZenithStartDegrees") {
+      // Where the zenith ramp starts: it must begin BELOW skyMidDegrees so
+      // the two smoothstep ranges overlap and the tones melt (fix round 283:
+      // disjoint ranges step).
+      inRange(`times.${t}.${k}`, g[k], 0, 50);
+    } else if (k === "skyZenithDegrees") {
+      inRange(`times.${t}.${k}`, g[k], 20, 89);
+    } else if (k === "sunSeedIntensity") {
+      // The additive bloom seed: zero keeps a stop out of the bloom pass
+      // (night must not bloom); the ceiling stays under the ACES white of the
+      // smallest exposure so the seed reads as a glow, not a floodlight.
+      inRange(`times.${t}.${k}`, g[k], 0, 40);
     } else if (k === "sunCoreDegrees") {
       inRange(`times.${t}.${k}`, g[k], 0.5, 5);
     } else if (k === "sunHaloDegrees") {
@@ -357,21 +442,27 @@ for (const t of TIME_KEYS) {
       inRange(`times.${t}.${k}`, g[k], 0, 60);
     } else if (k === "cloudCoverage" || k === "cloudDensity") {
       inRange(`times.${t}.${k}`, g[k], 0, 1);
-    } else if (k === "waterShoreFade" || k === "zenithTealIntensity") {
+    } else if (k === "waterShoreFade") {
       inRange(`times.${t}.${k}`, g[k], 0, 1);
-    } else if (k === "zenithTealStartDegrees") {
-      // The altitude in degrees where the teal veil starts to rise. 0 is the
-      // horizon, where the veil would fight the gold band; the bound 40 stays
-      // near the zenithTealDegrees full-teal altitude — above it the
-      // smoothstep(uStart, uTop, alt) ramp inverts and the veil vanishes.
-      inRange(`times.${t}.${k}`, g[k], 0, 40);
-    } else if (k === "zenithTealDegrees") {
-      inRange(`times.${t}.${k}`, g[k], 20, 89);
-    } else if (k === "bloomThreshold") {
-      // Look review round 4 raised it so glint pixels stay out of the bloom;
-      // round 8 puts it ABOVE the core radiance so the disc body stays out
-      // too (the glow is the additive halo, not the bloom pass).
-      inRange(`times.${t}.${k}`, g[k], 1.5, 8);
+    } else if (k === "waterMirrorShare" || k === "waterChop") {
+      // The mirror share lifts the Fresnel mix towards the sky mirror; the
+      // chop lifts the ripple distortion. Both sit at 1 on the reviewed
+      // dusk stop and rise on the stops the fix round asks to carry more.
+      inRange(`times.${t}.${k}`, g[k], 0.5, 2.5);
+    } else if (k === "ridgeHazeMix") {
+      // The per-palette share of the live fog tint the far slopes mix to:
+      // 0 keeps every ridge its own albedo, 1 dissolves them into the haze.
+      inRange(`times.${t}.${k}`, g[k], 0, 1);
+    } else if (k === "sunDiscElevation") {
+      // The visible disc elevation: the same band as the key elevation; at
+      // night the disc rests under the horizon.
+      inRange(`times.${t}.${k}`, g[k], -5, 60);
+    } else if (k === "sunGlowDegrees") {
+      // Ticket #283 banked debt: the wide warm wash around the disc; below
+      // 8 deg it would hug the disc, above 60 deg it would dome the sky.
+      inRange(`times.${t}.${k}`, g[k], 8, 60);
+    } else if (k === "sunGlowIntensity") {
+      inRange(`times.${t}.${k}`, g[k], 0, 1);
     } else if (k === "bloomStrength" || k === "vignetteStrength") {
       // Post-chain knobs (design review round 1): a strength is a 0-1 mix.
       inRange(`times.${t}.${k}`, g[k], 0, 1);
@@ -385,6 +476,21 @@ for (const t of TIME_KEYS) {
       // Round 5: the environment bake moved into the dusk tokens as a named
       // fill — a fill, never a second sun.
       inRange(`times.${t}.${k}`, g[k], 0.3, 0.8);
+    } else if (k === "mistStrength" || k === "waterFresnelFloor" || k === "meadowTipGreen") {
+      // The three fix-round levers are 0..1 mixes: mist share over the
+      // water, the Fresnel floor the mirror sample rides, and the share of
+      // the blade tip that blends toward the palette meadow light.
+      inRange(`times.${t}.${k}`, g[k], 0, 1);
+    } else if (k === "groundTintReach") {
+      // The ground-tint reach in view metres (fix round 283 clusters 3/5):
+      // dawn carries the rose across the visible land; night keeps the
+      // reviewed short reach so the lifted fill carries the hills.
+      inRange(`times.${t}.${k}`, g[k], 1, 1000);
+    } else if (k === "waterBodyFill") {
+      // The water-body fill (fix round 283 cluster 2): the add-on's body
+      // carries no ambient term, so the per-stop share lifts the body
+      // toward the token blue; above ~2 the lake would paint flat token.
+      inRange(`times.${t}.${k}`, g[k], 0, 2);
     } else {
       inRange(`times.${t}.${k}`, g[k], 0, 20);
     }
@@ -398,24 +504,21 @@ for (const t of TIME_KEYS) {
     if (!("cloudDensity" in g)) fail('times.dusk: missing key "cloudDensity"');
     else if (g.cloudDensity !== 0.35) fail(`times.dusk.cloudDensity: ${JSON.stringify(g.cloudDensity)} !== pinned 0.35`);
     // Look review 281 round 2 (fix round 3): the waterline mask's shore tone
-    // and fade weight, and the teal veil that ramps the upper sky above the
-    // gold horizon band, are required for dusk.
-    for (const k of ["waterShoreTint", "waterShoreFade", "zenithTealColor",
-      "zenithTealStartDegrees", "zenithTealDegrees", "zenithTealIntensity",
+    // and fade weight join the unified set; ticket 283 fix round replaced the
+    // stacked sky shells with the one gradient dome, whose three stops and
+    // two ramp altitudes are required for dusk too.
+    for (const k of ["waterShoreTint", "waterShoreFade",
+      "skyHorizonColor", "skyMidColor", "skyZenithColor",
+      "skyMidDegrees", "skyZenithStartDegrees", "skyZenithDegrees",
       // Look review 281 round 6 finding 2: the tone the gated mirror sample
       // fades to beyond the reflection frustum (the dark near-shore water).
       "waterNearColor"]) {
       if (!(k in g)) fail(`times.dusk: missing key "${k}" (look review 281 round 2)`);
     }
-    if (!("bloomThreshold" in g)) fail('times.dusk: missing key "bloomThreshold" (look review round 4)');
-    else if (g.bloomThreshold <= g.sunCoreIntensity) {
-      // Round 8 (design review): the disc body must stay OUT of the bloom so
-      // ACES keeps its orange; a disc that clears the bloom blooms back to
-      // milk. The glow comes from the additive halo and the horizon shell, so
-      // the threshold now sits ABOVE the core radiance (the inverse of the
-      // round-4 relation, when the core had to bloom).
-      fail(`times.dusk.bloomThreshold: ${g.bloomThreshold} must stay above sunCoreIntensity ${g.sunCoreIntensity} (round 8)`);
-    }
+    // Ticket #283: bloomThreshold is gone — the ticket pins the bloom
+    // threshold to the sampled exposure (2.5 / exposure, SKILL.md §11) on
+    // every frame the time changes; tests/dusk-light.test.mjs carries the
+    // disc-stays-out-of-the-bloom pin against that formula.
     // Design review round 1 (ticket 280): the post-chain knobs left the
     // anonymous literals of scene.js for the dusk tokens. The move carries
     // the reviewed values unchanged — no behaviour change.
@@ -451,20 +554,89 @@ for (const t of TIME_KEYS) {
   }
 }
 
-// Code review round 6 SHOULD 1: the ramp pairs feed GLSL smoothstep(uStart,
-// uTop, alt); with edge0 >= edge1 the ramp is undefined and the band or the
-// veil can render arbitrarily. The per-range checks above pass on an inverted
-// pair, so the cross-token check pins the order both ramps ship.
+// ---- the eight-cluster round's cross-stop relations -------------------------
+// The look review measured the levers per stop; the relations below are the
+// regression pins: the dawn carries mist and a rose ground, the noon lifts
+// its water mirror floor above the reviewed dusk, and the dusk grass tip
+// stays gold (zero tip-green share) while the noon tip leans green.
+{
+  const dawn = times.dawn, noon = times.noon, dusk = times.dusk, night = times.night;
+  if (dawn.mistStrength < 0.3) fail(`times.dawn.mistStrength: ${dawn.mistStrength} < 0.3 — the dawn mist band over the water must carry`);
+  if (night.mistStrength > dawn.mistStrength) fail(`times.night.mistStrength: ${night.mistStrength} must stay under the dawn mist`);
+  if (!(noon.waterFresnelFloor > dusk.waterFresnelFloor)) {
+    fail(`times.noon.waterFresnelFloor: ${noon.waterFresnelFloor} must lift above the dusk ${dusk.waterFresnelFloor} — the noon lake is a blue mirror`);
+  }
+  if (dusk.meadowTipGreen !== 0) fail(`times.dusk.meadowTipGreen: ${dusk.meadowTipGreen} !== 0 — the dusk gold tips stay`);
+  if (!(noon.meadowTipGreen >= 0.6)) fail(`times.noon.meadowTipGreen: ${noon.meadowTipGreen} < 0.6 — the noon carpet reads green`);
+  const dh = dawn.hemiSkyColor.replace("#", "");
+  if (!(parseInt(dh.slice(0, 2), 16) > parseInt(dh.slice(2, 4), 16) && parseInt(dh.slice(0, 2), 16) > parseInt(dh.slice(4, 6), 16))) {
+    fail(`times.dawn.hemiSkyColor: ${dawn.hemiSkyColor} — the dawn fill must carry the rose light`);
+  }
+  if (dawn.groundTint === "#ffffff") fail(`times.dawn.groundTint: the dawn ground tint must carry the palette rose, not white`);
+}
+
+// Code review round 6 SHOULD 1: the ramp pairs feed GLSL smoothstep(edge0,
+// edge1, alt); with edge0 >= edge1 the ramp is undefined and the band can
+// render arbitrarily. The gradient dome's two ramps must stay ordered AND
+// overlapping (fix round 283: disjoint ranges step instead of melting).
 for (const t of TIME_KEYS) {
   const g = times[t];
   if (g === undefined || g === null || typeof g !== "object") continue;
-  for (const [start, top] of [["horizonGlowStartDegrees", "horizonGlowDegrees"],
-    ["zenithTealStartDegrees", "zenithTealDegrees"]]) {
+  for (const [start, top] of [["skyZenithStartDegrees", "skyMidDegrees"],
+    ["skyMidDegrees", "skyZenithDegrees"]]) {
     if (!(start in g) || !(top in g)) continue;
     if (!(g[start] < g[top])) {
-      fail(`times.${t}: ${start} (${g[start]}) must stay below ${top} (${g[top]}) — an inverted smoothstep pair renders arbitrarily`);
+      fail(`times.${t}: ${start} (${g[start]}) must stay below ${top} (${g[top]}) — an inverted or disjoint smoothstep pair renders arbitrarily`);
     }
   }
+}
+
+// ---- stars, time control and terrain rim (ticket #283) ----------------------
+const st = tokens.stars ?? {};
+if (!Number.isInteger(st.count) || st.count < 1000 || st.count > 20000) {
+  fail(`stars.count: ${JSON.stringify(st.count)} is not an integer in 1000..20000`);
+}
+inRange("stars.size", st.size, 0.5, 4);
+// Fix round 283 (look 5): the field varies in size and magnitude, correlated
+// and dim-biased; the bands keep the variation inside a readable star field.
+inRange("stars.magnitudeFloor", st.magnitudeFloor, 0, 1);
+inRange("stars.magnitudeSpan", st.magnitudeSpan, 0, 1);
+if (isNum(st.magnitudeFloor) && isNum(st.magnitudeSpan)
+  && !(st.magnitudeFloor + st.magnitudeSpan <= 1.0001)) {
+  fail(`stars: magnitudeFloor ${st.magnitudeFloor} + magnitudeSpan ${st.magnitudeSpan} must stay at or under 1`);
+}
+inRange("stars.sizeSpread", st.sizeSpread, 0, 3);
+if (!isHex6(st.color)) fail(`stars.color: ${JSON.stringify(st.color)} is not a #rrggbb string`);
+if (!Number.isInteger(st.seed)) fail(`stars.seed: ${JSON.stringify(st.seed)} is not an integer`);
+const tc = tokens.timeControl ?? {};
+if (tc.min !== 0) fail(`timeControl.min: ${JSON.stringify(tc.min)} !== pinned 0`);
+if (tc.max !== 4) fail(`timeControl.max: ${JSON.stringify(tc.max)} !== pinned 4`);
+if (tc.step !== 0.001) fail(`timeControl.step: ${JSON.stringify(tc.step)} !== pinned 0.001`);
+inRange("timeControl.keyStep", tc.keyStep, 0.01, 0.5);
+// Fix round 283 (design 5): the HUD slider's track width leaves the CSS
+// literal for a named token; the page writes it as --time-track-width.
+inRange("timeControl.trackWidth", tc.trackWidth, 120, 480);
+const tr = tokens.terrainRim ?? {};
+inRange("terrainRim.strength", tr.strength, 0, 2);
+inRange("terrainRim.power", tr.power, 0.5, 6);
+// Fix round 283 (look 6 hill half): the squared sun-facing slope wash.
+// Above ~1 the wash coats the whole mat; below ~0.2 the dusk sun-facing
+// slopes lose the warm gradient the review asks for.
+inRange("terrainRim.sunSideGain", tr.sunSideGain, 0.2, 1.5);
+// Fix round 283 (look 4): the ridge haze mix moved into the per-palette set
+// (ridgeHazeMix) — the one global mix milked the noon hills to mint cards.
+// The group keeps the distance window only.
+const th = tokens.terrainHaze ?? {};
+inRange("terrainHaze.start", th.start, 40, 300);
+inRange("terrainHaze.end", th.end, 150, 800);
+if (isNum(th.start) && isNum(th.end) && !(th.start < th.end)) {
+  fail(`terrainHaze: start ${th.start} must stay under end ${th.end}`);
+}
+if ("mix" in th) fail(`terrainHaze.mix: ${JSON.stringify(th.mix)} — the mix is per-palette now (ridgeHazeMix)`);
+// The palette-light lever (ticket 283): dusk keeps the reviewed look, so its
+// meadow tint must stay the neutral white the #282 captures were reviewed with.
+if (times.dusk.meadowLightColor !== "#ffffff") {
+  fail(`times.dusk.meadowLightColor: ${times.dusk.meadowLightColor} must stay #ffffff`);
 }
 
 // ---- leaf sweep: every leaf is a finite number, #rrggbb, or non-empty string

@@ -150,6 +150,23 @@ check("a plan with an unknown step kind is a usage error", () => {
   const r = runCapture({ "game.html": PAGE, "docs/design/game.capture.json": plan }, ["--dry-run"]);
   assert(r.code === 2 && r.out.includes("a step has one key of"), r.out);
 });
+check("a screen may limit itself to named sizes (#283: the stage prepare budget)", () => {
+  const plan = JSON.stringify({ screens: [
+    { name: "wide", sizes: ["desktop"] },
+    { name: "both", sizes: ["desktop", "phone"] },
+  ] });
+  const r = runCapture({ "game.html": PAGE, "docs/design/game.capture.json": plan }, ["--dry-run"]);
+  assert(r.code === 0
+    && r.out.includes("game/wide-desktop.png") && !r.out.includes("game/wide-phone.png")
+    && r.out.includes("game/both-desktop.png") && r.out.includes("game/both-phone.png"), r.out);
+});
+check("a screen with an unknown, empty or malformed sizes list is a usage error", () => {
+  for (const sizes of [["tablet"], [], "desktop", [1280], [true]]) {
+    const plan = JSON.stringify({ screens: [{ name: "start", sizes }] });
+    const r = runCapture({ "game.html": PAGE, "docs/design/game.capture.json": plan }, ["--dry-run"]);
+    assert(r.code === 2 && r.out.includes("sizes"), r.out);
+  }
+});
 check("a plan with a bad or repeated screen name is a usage error", () => {
   for (const screens of [[{ name: "../x" }], [{ name: "a" }, { name: "a" }]]) {
     const r = runCapture({ "game.html": PAGE, "docs/design/game.capture.json": JSON.stringify({ screens }) }, ["--dry-run"]);

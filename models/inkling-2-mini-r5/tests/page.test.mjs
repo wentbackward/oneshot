@@ -95,6 +95,35 @@ const unwritten = usedVars.filter((v) => !writtenVars.has(v));
 check("every custom property the page uses is written at boot", unwritten.length === 0,
   `— unwritten: ${unwritten.join(", ") || "(none)"}`);
 
+// ---- the time-of-day HUD strip (ticket #283) -------------------------------
+// The control the sky ticket pins: a labelled range input, keyboard
+// operable natively. The geometry (min/max/step) lives in tokens.timeControl
+// and is written onto the element at boot by scene.js; tokens.test pins it.
+check("the time slider carries a labelled range input",
+  /<label[^>]*for="time-of-day"[^>]*>\s*Time of day\s*<\/label>/.test(html)
+  && /<input[^>]*id="time-of-day"[^>]*type="range"/.test(html),
+  "— the HUD strip needs <label for=\"time-of-day\">Time of day</label> and an input#time-of-day[type=range]");
+check("the HUD strip is pinned to the bottom over the canvas",
+  /\.hud\s*\{[^}]*position:\s*fixed[^}]*bottom:\s*var\(--space-lg\)/.test(styleBlock),
+  "— the .hud rule must pin bottom: var(--space-lg) with position: fixed");
+// Fix round 283 (design 1, 2, 6 + code MUST 4): on phones the exit chip and
+// the HUD strip collided in the same 24 px bottom band; the narrow-viewport
+// rule lifts the HUD above the chip's tap band, the label never wraps, and
+// the tap row carries the tapTarget token.
+check("the HUD label never wraps",
+  /\.hud\s+label\s*\{[^}]*white-space:\s*nowrap/.test(styleBlock),
+  "— the .hud label rule must set white-space: nowrap");
+check("the HUD tap row carries the tapTarget token",
+  /\.hud\s*\{[^}]*min-height:\s*var\(--tap-target\)/.test(styleBlock),
+  "— the .hud rule must set min-height: var(--tap-target)");
+check("narrow viewports lift the HUD clear of the exit chip's tap band",
+  /@media\s*\(max-width:\s*[\d.]+rem\)\s*\{\s*\.hud\s*\{\s*bottom:\s*calc\(\s*var\(--space-lg\)\s*\+\s*var\(--tap-target\)/.test(styleBlock),
+  "— a max-width media rule must raise .hud bottom above the tap band");
+check("the slider track width reads the named token custom property",
+  /\.hud\s+input\[type="range"\]\s*\{[^}]*width:\s*var\(--time-track-width\)/.test(styleBlock)
+  && !/width:\s*calc\(/.test(styleBlock),
+  "— the track width must be var(--time-track-width), with no calc literal left");
+
 if (failed) console.error(`${failed} check(s) failed`);
 else console.log("page.test.mjs: all checks passed");
 process.exitCode = failed ? 1 : 0;

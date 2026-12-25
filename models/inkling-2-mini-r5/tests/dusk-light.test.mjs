@@ -115,18 +115,17 @@ check("the sun disc body survives ACES as orange, not a white clip",
   tone[0] - tone[1] >= 0.25 && tone[0] <= 0.985,
   `tone=${tone.map((v) => v.toFixed(3)).join(",")} stack=${stack.map((v) => v.toFixed(2)).join(",")}`);
 
-// The bloom pass sees the scene before exposure (the pass threshold is the
-// token divided by the exposure in scene.js). A disc that clears the bloom
-// blooms back to milk, so the body luminance stays UNDER the effective
-// threshold: the glow comes from the halo and the horizon shell, not the
+// The bloom pass sees the scene before exposure. Ticket #283 pins the
+// threshold to the SAMPLED exposure on every frame the time changes:
+// 2.5 / exposure (SKILL.md §11). A disc that clears the bloom blooms back
+// to milk, so the body luminance stays UNDER the effective threshold: the
+// glow comes from the halo, the ridge glow and the horizon shell, not the
 // bloom.
 const stackLuma = 0.2126 * stack[0] + 0.7152 * stack[1] + 0.0722 * stack[2];
+const effectiveThreshold = 2.5 / dusk.exposure;
 check("the disc body stays out of the bloom (stack luminance under the threshold)",
-  stackLuma < dusk.bloomThreshold / dusk.exposure,
-  `luma=${stackLuma.toFixed(2)} effective=${(dusk.bloomThreshold / dusk.exposure).toFixed(2)}`);
-check("the bloom threshold is a token in the warm-disc band (1.5-3.5)",
-  typeof dusk.bloomThreshold === "number" && dusk.bloomThreshold >= 1.5 && dusk.bloomThreshold <= 3.5,
-  `bloomThreshold=${dusk.bloomThreshold}`);
+  stackLuma < effectiveThreshold,
+  `luma=${stackLuma.toFixed(2)} effective=${effectiveThreshold.toFixed(2)}`);
 
 // Round 14: the round-8 whisper grew into the soft glow that reads as bloom
 // around the seated half-disc; the ring stays narrow enough not to wash the
@@ -135,6 +134,16 @@ check("the halo is a soft bloom glow around the disc (6-12 degrees, intensity 0.
   dusk.sunHaloDegrees >= 6 && dusk.sunHaloDegrees <= 12
   && dusk.sunHaloIntensity >= 0.7 && dusk.sunHaloIntensity <= 1.2,
   `degrees=${dusk.sunHaloDegrees} intensity=${dusk.sunHaloIntensity}`);
+
+// Fix round 283 (look 3, the diffuse white blob): the bloom seed clears the
+// sampled bloom threshold (2.5 / exposure) so the UnrealBloomPass kernel
+// wraps the seated disc in a tight halo — but only just. A fat excess feeds
+// the mip chain blocky rectangles and reads as a diffuse white blob instead
+// of a small crisp warm disc with a tight bloom halo.
+const seedExcess = dusk.sunSeedIntensity - 2.5 / dusk.exposure;
+check("the bloom seed clears the threshold by no more than 1.5 (a tight halo, not a blob)",
+  seedExcess > 0 && seedExcess <= 1.5,
+  `seed=${dusk.sunSeedIntensity} threshold=${(2.5 / dusk.exposure).toFixed(2)} excess=${seedExcess.toFixed(2)}`);
 
 // --- fog (round 5 density, round 7 aerial perspective) -------------------
 check("dusk fog fades the far hills but spares the middle (density 0.0020-0.0030)",

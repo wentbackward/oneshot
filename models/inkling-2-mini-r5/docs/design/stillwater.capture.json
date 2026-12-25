@@ -2,7 +2,32 @@
   "screens": [
     {
       "name": "dusk-frame",
+      "sizes": ["desktop", "phone"],
       "steps": [
+        { "wait": 1500 }
+      ]
+    },
+    {
+      "name": "night-frame",
+      "sizes": ["desktop", "phone"],
+      "steps": [
+        { "eval": "window.__stillwaterDebug.setTime(3)" },
+        { "wait": 1500 }
+      ]
+    },
+    {
+      "name": "dawn-frame",
+      "sizes": ["desktop"],
+      "steps": [
+        { "eval": "window.__stillwaterDebug.setTime(0)" },
+        { "wait": 1500 }
+      ]
+    },
+    {
+      "name": "noon-frame",
+      "sizes": ["desktop"],
+      "steps": [
+        { "eval": "window.__stillwaterDebug.setTime(1)" },
         { "wait": 1500 }
       ]
     }
