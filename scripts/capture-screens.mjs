@@ -34,9 +34,10 @@
 // --sandbox defaults to the sandbox named in ACTIVE_MODEL.
 // --dry-run prints what would be captured and starts nothing.
 import { createServer } from "node:http";
-import { execFile, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { execFile, spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, appendFileSync, unlinkSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import os from "node:os";
 import path from "node:path";
 
 let root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -58,6 +59,49 @@ function usage(msg) {
   console.error(`capture-screens: ${msg}`);
   console.error("usage: node scripts/capture-screens.mjs --out <dir> [--sandbox models/<slug>] [--product <name>] [--dry-run]");
   process.exit(2);
+}
+
+// ---- dead-man's switch (watchdog mode) --------------------------------------
+// This same file, re-invoked by the watchdog below. When the launcher dies by ANY
+// means — including the stage timeout's SIGKILL, which no handler can catch, and
+// which leaves the agent-browser daemon (outside the launcher's process group, so
+// a group-kill misses it) holding chrome open — this closes every session the
+// launcher recorded and exits. It touches only its own sessions.
+if (process.argv[2] === "--watchdog") {
+  const stateFile = process.argv[3];
+  const parentPid = Number(process.argv[4]);
+  if (!stateFile || !Number.isInteger(parentPid) || parentPid <= 0) process.exit(2);
+  const waitBuffer = new Int32Array(new SharedArrayBuffer(4));
+  const parentGone = () => {
+    try {
+      process.kill(parentPid, 0);
+    } catch (err) {
+      if (err.code === "EPERM") return false; // exists, owned by someone else
+      return true;
+    }
+    try {
+      const stat = readFileSync(`/proc/${parentPid}/stat`, "utf8");
+      return stat.slice(stat.lastIndexOf(")") + 2).startsWith("Z"); // zombie = gone
+    } catch {
+      return true;
+    }
+  };
+  while (!parentGone()) Atomics.wait(waitBuffer, 0, 0, 1000);
+  let sessions = [];
+  try {
+    sessions = readFileSync(stateFile, "utf8").split("\n").map((s) => s.trim()).filter(Boolean);
+  } catch {
+    /* launcher died before recording anything */
+  }
+  for (const s of sessions) {
+    try {
+      spawnSync("agent-browser", ["--session", s, "close"], { stdio: "ignore", timeout: 15_000 });
+    } catch {
+      /* best effort, per session */
+    }
+  }
+  try { unlinkSync(stateFile); } catch { /* already gone */ }
+  process.exit(0);
 }
 
 const args = process.argv.slice(2);
@@ -148,6 +192,27 @@ if (opt.dryRun) {
   process.exit(0);
 }
 
+// ---- dead-man's switch (launcher side) ---------------------------------------
+// A detached watchdog (own process group) closes our browser sessions if this
+// process dies uncatchably: the stage prepare kills its group with SIGTERM then
+// SIGKILL, and the agent-browser daemon leaves the group, so without this the
+// daemon's chrome survives the kill and spins (observed: GPU process >800% CPU,
+// host load 40+). The watchdog polls our pid; on our death it closes each
+// recorded session by name — never any other process's browser.
+const watchdogState = path.join(os.tmpdir(), `capture-screens-${process.pid}.sessions`);
+writeFileSync(watchdogState, "");
+{
+  const watchdog = spawn(
+    process.execPath,
+    [fileURLToPath(import.meta.url), "--watchdog", watchdogState, String(process.pid)],
+    { detached: true, stdio: "ignore" },
+  );
+  watchdog.unref();
+}
+function recordSession(name) {
+  appendFileSync(watchdogState, `${name}\n`);
+}
+
 // ---- server and browser ----------------------------------------------------
 const server = createServer((req, res) => {
   const rel = decodeURIComponent(new URL(req.url, "http://x").pathname);
@@ -178,7 +243,13 @@ let closed = false;
 function cleanup() {
   if (closed) return;
   closed = true;
-  spawnSync("agent-browser", ["--session", session, "close"], { encoding: "utf8", timeout: 30_000 });
+  // Tightened from 30 s: the stage mechanism gives SIGTERM a 5 s grace before
+  // SIGKILL. If this close does not finish in time, the watchdog still holds
+  // the session list, so we deliberately KEEP the state file on failure.
+  const closeResult = spawnSync("agent-browser", ["--session", session, "close"], { encoding: "utf8", timeout: 4_000 });
+  if (!closeResult.error && closeResult.status === 0) {
+    try { unlinkSync(watchdogState); } catch { /* watchdog already acted */ }
+  }
   server.close();
   server.closeAllConnections?.();
 }
@@ -192,6 +263,7 @@ try {
     mkdirSync(dir, { recursive: true });
     const errors = new Set();
     session = `capture-${process.pid}-${p.name.replace(/[^A-Za-z0-9]/g, "-")}`;
+    recordSession(session); // the watchdog closes this session if we die uncatchably
     for (const size of SIZES) {
       for (const screen of p.screens) {
         if (screen.sizes && !screen.sizes.includes(size.name)) continue;
