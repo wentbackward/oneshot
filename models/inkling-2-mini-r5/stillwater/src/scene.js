@@ -1315,6 +1315,10 @@ window.__stillwaterDebug = Object.freeze({
   // else: the PRD saves nothing but settings.
   lastPhoto: () => shell.lastPhoto(),
   lastPhotoBlob: () => shell.lastPhotoBlob(),
+  // The capture seam (ticket 290): the shell's phase machine without
+  // arming — no pointer-lock request, no hint timer, no audio call. The
+  // capture plan's pause screen rides it; the product flow never calls it.
+  setPhase: (next) => shell.setPhase(next),
   // The test and capture hook: snaps BOTH the current time and the target
   // to t with no easing, so the agent-browser reads need no easing wait.
   setTime: (t) => {
