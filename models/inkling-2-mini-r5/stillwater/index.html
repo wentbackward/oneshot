@@ -171,6 +171,89 @@
     accent-color: var(--accent);
   }
 
+  /* The Help and Settings sub-panels (ticket 288): the panel heading, the
+     purpose and credits paragraphs, the control list and the settings rows.
+     The scroll class keeps a tall panel inside the viewport. Every value is
+     a custom property written from the token file at boot. */
+  .panel-scroll {
+    overflow-y: auto;
+    max-height: 100%;
+  }
+  .panel-title {
+    margin: 0;
+    font-family: var(--font-title);
+    font-size: var(--type-subtitle);
+    color: var(--paper);
+  }
+  .purpose {
+    margin: 0;
+    color: var(--paper);
+  }
+  .credits {
+    margin: 0;
+    font-size: var(--type-caption);
+    color: var(--caption);
+  }
+  .help-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+    text-align: left;
+    color: var(--caption);
+    font-size: var(--type-caption);
+  }
+  .help-list b { color: var(--paper); }
+  .setting-row {
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+    gap: var(--space-sm);
+    min-height: var(--tap-target);
+  }
+  .setting-row label { white-space: nowrap; }
+  .setting-row input[type="range"] {
+    flex: 1;
+    min-width: 0;
+    min-height: var(--tap-target);
+    margin: 0;
+    accent-color: var(--accent);
+  }
+  /* Design fix round 288 (round 2): the checkboxes are touch chrome like
+     the ranges and the select, so they wear the same tap-target token
+     floor (design/ui.md) — the native box alone is a ~13 px target. */
+  .setting-row input[type="checkbox"] {
+    accent-color: var(--accent);
+    /* The range rule above resets the UA margin for the same reason: the
+       3 px default margins would grow the row past the 48 px floor. */
+    margin: 0;
+    min-height: var(--tap-target);
+    min-width: var(--tap-target);
+  }
+  .setting-row select {
+    min-height: var(--tap-target);
+    padding: var(--space-xs) var(--space-sm);
+    background: var(--ink);
+    color: var(--paper);
+    border: 0;
+    border-radius: var(--radius-control);
+    font: inherit;
+    accent-color: var(--accent);
+  }
+  .setting-row output {
+    width: var(--settings-readout);
+    text-align: right;
+    color: var(--caption);
+    font-size: var(--type-caption);
+    /* Design fix round 288 (finding 2): changing numbers wear tabular
+       figures (design/tokens.md, design/ui.md), so the readout digits do
+       not shake while the slider moves. */
+    font-variant-numeric: tabular-nums;
+  }
+
   /* Fix round 283 pattern (design 1, 2, 6 + code MUST 4): on phones the
      hint and the pause button share the bottom band; the narrow-viewport
      rule lifts the hint above the button's tap band. */
@@ -178,6 +261,18 @@
     .hint {
       bottom: calc(var(--space-lg) + var(--tap-target) + var(--space-sm));
     }
+  }
+  /* Design fix round 288 (finding 3): at the 320 px viewport the nowrap
+     label plus the fixed readout column squeezed the sensitivity track
+     under the 44 px touch floor of design/ui.md, and the Render quality
+     row overflowed its box. The row wraps, the label gives up its nowrap,
+     and the track carries the tap-target token as its minimum — so it
+     drops to its own line instead of squeezing. At 390 px and wider the
+     rules above stand unchanged (the review measured those fine). */
+  @media (max-width: 24rem) {
+    .setting-row { flex-wrap: wrap; }
+    .setting-row label { white-space: normal; }
+    .setting-row input[type="range"] { min-width: var(--tap-target); }
   }
   @media (prefers-reduced-motion: reduce) {
     .exit, .menu-button, .hint { transition: none; }
@@ -204,6 +299,11 @@
          place a player learns the controls, so both keys are named here. -->
     <p class="controls">P photo mode · C save a photo</p>
     <button id="stillwater-walk" class="menu-button primary" type="button">Walk</button>
+    <!-- The Help and Settings entries (ticket 288, STANDARDS §4.1.2):
+         reachable from the start screen as well as the menu — no dead
+         buttons before or after. -->
+    <button id="stillwater-help-start" class="menu-button" type="button">Help</button>
+    <button id="stillwater-settings-start" class="menu-button" type="button">Settings</button>
     <!-- The valley ticket's exit link, MOVED into the panel, not copied:
          this one element is the start screen's exit (ticket 286). -->
     <a id="stillwater-exit-start" class="exit" href="../../../index.html">Back to the picker</a>
@@ -211,7 +311,7 @@
 </div>
 <!-- The pause menu (ticket 286): opens over the walk on Esc, the pause
      event or the touch button; hidden otherwise. The Help and Settings
-     entries join it in ticket 288 — until then it holds no dead item. -->
+     entries joined it in ticket 288. -->
 <div id="stillwater-pause" class="overlay" hidden role="group" aria-label="Pause menu">
   <div class="panel">
     <button id="stillwater-resume" class="menu-button primary" type="button">Resume</button>
@@ -220,7 +320,82 @@
       <label for="time-of-day">Time of day</label>
       <input id="time-of-day" type="range" />
     </div>
+    <button id="stillwater-help" class="menu-button" type="button">Help</button>
+    <button id="stillwater-settings" class="menu-button" type="button">Settings</button>
     <a id="stillwater-exit-pause" class="exit" href="../../../index.html">Back to the picker</a>
+  </div>
+</div>
+<!-- The Help sub-panel (ticket 288, STANDARDS §4.1.3): opens from the pause
+     menu or the start screen; the shell hides the panel behind it and
+     restores it on close. The purpose line, every control, the credits, the
+     close button and the picker chip complete the panel (design fix round
+     288, finding 1: while Help is open the chip behind it is hidden, so the
+     panel carries its own way back, as the start and pause panels do);
+     Esc closes it the same way. -->
+<div id="stillwater-help-panel" class="overlay" hidden role="group" aria-label="Help">
+  <div class="panel panel-scroll">
+    <h2 class="panel-title">Help</h2>
+    <p class="purpose">A calm walk through a valley at dusk — there is no goal.</p>
+    <ul class="help-list">
+      <li><b>WASD</b> — walk</li>
+      <li><b>Mouse</b> — look around. Click the world to capture the mouse; when the mouse is free, hold the left button and drag.</li>
+      <li><b>Time slider</b> — the time of day; the arrow keys adjust it and the [ and ] keys step it.</li>
+      <li><b>P</b> — photo mode: hides the interface</li>
+      <li><b>C</b> — saves the current view as a PNG</li>
+      <li><b>Esc</b> — opens the menu; Esc again resumes the walk</li>
+      <li><b>F</b> — full screen</li>
+      <li><b>Tab, arrows, Enter</b> — work the menus without a mouse</li>
+      <li>On a touch screen, tap the pause button to open the menu.</li>
+    </ul>
+    <p class="credits">All visuals and sound are made in code. Three.js (MIT) renders the scene.</p>
+    <button id="stillwater-help-close" class="menu-button" type="button">Close</button>
+    <a id="stillwater-exit-help" class="exit" href="../../../index.html">Back to the picker</a>
+  </div>
+</div>
+<!-- The Settings sub-panel (ticket 288, STANDARDS §4.1.4): the seven
+     labelled controls, each applied live and persisted under
+     stillwater.settings.v1 (settings.js). The markup carries no min/max/
+     step, value or checked state: the scene writes them from the store and
+     the tokens at boot (the time slider's rule). -->
+<div id="stillwater-settings-panel" class="overlay" hidden role="group" aria-label="Settings">
+  <div class="panel panel-scroll">
+    <h2 class="panel-title">Settings</h2>
+    <div class="setting-row">
+      <label for="stillwater-setting-sensitivity">Mouse sensitivity</label>
+      <input id="stillwater-setting-sensitivity" type="range" />
+      <output id="stillwater-setting-sensitivity-value" for="stillwater-setting-sensitivity"></output>
+    </div>
+    <div class="setting-row">
+      <label for="stillwater-inverty">Invert-Y</label>
+      <input id="stillwater-inverty" type="checkbox" />
+    </div>
+    <div class="setting-row">
+      <label for="stillwater-setting-fov">Field of view</label>
+      <input id="stillwater-setting-fov" type="range" />
+      <output id="stillwater-setting-fov-value" for="stillwater-setting-fov"></output>
+    </div>
+    <div class="setting-row">
+      <label for="stillwater-setting-quality">Render quality</label>
+      <select id="stillwater-setting-quality">
+        <option value="low">Low</option>
+        <option value="medium">Medium</option>
+        <option value="high">High</option>
+      </select>
+    </div>
+    <div class="setting-row">
+      <label for="stillwater-setting-volume">Volume</label>
+      <input id="stillwater-setting-volume" type="range" />
+      <output id="stillwater-setting-volume-value" for="stillwater-setting-volume"></output>
+    </div>
+    <div class="setting-row">
+      <label for="stillwater-setting-sound">Sound</label>
+      <input id="stillwater-setting-sound" type="checkbox" />
+    </div>
+    <div class="setting-row">
+      <label for="stillwater-setting-reducedmotion">Reduced motion</label>
+      <input id="stillwater-setting-reducedmotion" type="checkbox" />
+    </div>
+    <button id="stillwater-settings-close" class="menu-button" type="button">Close</button>
   </div>
 </div>
 <script type="module">
@@ -255,6 +430,7 @@
   css.setProperty('--dur-slow', durations.slow + 'ms');
   css.setProperty('--ease', easing);
   css.setProperty('--time-track-width', tokens.timeControl.trackWidth + 'px');
+  css.setProperty('--settings-readout', tokens.settings.readoutWidth + 'px');
   css.setProperty('--shell-dim', Math.round(tokens.shell.dim * 100) + '%');
   css.setProperty('--shell-panel-width', tokens.shell.panelWidth + 'px');
   css.setProperty('--shell-focus-ring', tokens.shell.focusRing + 'px');

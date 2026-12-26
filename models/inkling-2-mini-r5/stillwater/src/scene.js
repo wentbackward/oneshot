@@ -26,6 +26,7 @@ import { createWalkState, stepWalk, MAX_PITCH_DEG } from './walk.js';
 import { createWalkControls, PAUSE_EVENT, RESUME_EVENT } from './controls.js';
 import { createAudio, renderOfflineProof } from './audio.js';
 import { createShell } from './shell.js';
+import { createSettingsStore, defaultSettings } from './settings.js';
 import { verticalFovFor } from './fov.js';
 import { DAY_STOPS, daylightGate, easeTowards, keyPairFor, lowSunGate, rebakeDue, sampleTimes, wrapTime } from './time.js';
 import { GLSL_HASH, SKY_DOME, SUN_SIDE_GAIN, skyGradientFragmentGlsl } from './sky-gradient.js';
@@ -558,7 +559,10 @@ composer.addPass(vignettePass);
 
 addEventListener('resize', () => {
   camera.aspect = viewportAspect();
-  camera.fov = verticalFovFor(camera.aspect, fov);
+  // The stored settings field of view stays the reference degrees across
+  // resizes (ticket 288); at the default it reproduces the old formula
+  // exactly.
+  camera.fov = verticalFovFor(camera.aspect, { ...fov, default: settings.get().fov });
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
   composer.setSize(innerWidth, innerHeight);
@@ -591,7 +595,16 @@ const input = controls.input;
 // the suspend/resume; the frame loop below feeds the bird scheduler.
 const audio = createAudio({ window, document });
 window.addEventListener(PAUSE_EVENT, () => audio.pause());
-window.addEventListener(RESUME_EVENT, () => audio.resume());
+// The resume seam lifts the bed only while the walk continues (ticket 288,
+// the banked 286 restart deviation): Restart dispatches the same event to
+// close the pause episode — pinned by shell.test — but with the phase back
+// at "start" the bed stays suspended, and a restarted start screen is as
+// silent as a cold one. Walk and Resume carry the phase to "walking"
+// before the event, so they still lift it; the 285 audio proof's
+// resume-seam claim runs during a walk, where the episode lives.
+window.addEventListener(RESUME_EVENT, () => {
+  if (shell.phase === "walking") audio.resume();
+});
 
 // --- frame loop (SKILL.md §13): THREE.Timer, dt clamped, no allocation ---
 const timer = new THREE.Timer();
@@ -600,6 +613,114 @@ const timer = new THREE.Timer();
 // frame. The listener only updates the flag.
 const state = createProductState();
 let elapsed = 0;
+
+// --- the settings store (ticket 288) ------------------------------------------
+// The seven persisted settings: one validation/merge module (settings.js)
+// and one localStorage adapter under the pinned key. Every control in the
+// Settings panel writes its field through the store; the store validates,
+// persists and calls applySettings, which pushes the values into the live
+// systems — the walker's invert-Y, the reduced-motion flag, the camera's
+// reference field of view, the look sensitivity and the sound bed's volume.
+// A throwing or missing storage backend degrades to the defaults (the
+// module never throws), so a privacy-mode page still boots.
+const safeStorage = (() => {
+  try {
+    const store = globalThis.localStorage;
+    store.getItem(tokens.settings.key); // the access itself can throw
+    return store;
+  } catch {
+    return null;
+  }
+})();
+let lookSensitivity = tokens.settings.sensitivityDefault;
+
+function applySettings(s) {
+  state.invertY = s.invertY;
+  state.reducedMotion = s.reducedMotion;
+  lookSensitivity = s.mouseSensitivity;
+  // The stored field of view replaces fov.default as the REFERENCE degrees
+  // of the aspect-adaptive formula (fov.js): at the reference aspect the
+  // camera reads the stored value exactly, and every other aspect keeps the
+  // ticket 280/284 adaptation (the held horizontal coverage, the portrait
+  // cap), so no pinned frame moves.
+  camera.fov = verticalFovFor(camera.aspect, { ...fov, default: s.fov });
+  camera.updateProjectionMatrix();
+  // Sound off mutes through the same setVolume seam the slider drives;
+  // switching it back on restores the stored volume (the ticket's pairing).
+  audio.setVolume(s.soundOn ? s.volume : 0);
+}
+
+const settings = createSettingsStore({
+  storage: safeStorage,
+  // The reduced-motion default is the matchMedia preference at first run:
+  // the shared state already queried it (state.js).
+  fallbacks: defaultSettings(state.reducedMotion),
+  onChange: applySettings,
+});
+applySettings(settings.get());
+
+// The Settings panel controls: every control reads and writes its field
+// through the store on the live event (input for the ranges, change for the
+// checkbox and the select). The boot values come from the store — a
+// returning user sees their settings, a first run the defaults — and the
+// range geometry comes from the tokens: the markup carries no min/max/step,
+// the time slider's rule.
+const settingEls = {
+  mouseSensitivity: document.getElementById("stillwater-setting-sensitivity"),
+  invertY: document.getElementById("stillwater-inverty"),
+  fov: document.getElementById("stillwater-setting-fov"),
+  quality: document.getElementById("stillwater-setting-quality"),
+  volume: document.getElementById("stillwater-setting-volume"),
+  soundOn: document.getElementById("stillwater-setting-sound"),
+  reducedMotion: document.getElementById("stillwater-setting-reducedmotion"),
+};
+const settingGeometry = {
+  mouseSensitivity: { min: tokens.settings.sensitivityMin, max: tokens.settings.sensitivityMax, step: tokens.settings.sensitivityStep },
+  fov: { min: tokens.fov.min, max: tokens.fov.max, step: tokens.settings.fovStep },
+  volume: { min: tokens.settings.volumeMin, max: tokens.settings.volumeMax, step: tokens.settings.volumeStep },
+};
+for (const [field, geo] of Object.entries(settingGeometry)) {
+  const el = settingEls[field];
+  if (!el) continue;
+  el.min = String(geo.min);
+  el.max = String(geo.max);
+  el.step = String(geo.step);
+}
+// The numeric readouts beside the three ranges (STANDARDS §4.1.6: the state
+// the user needs is visible).
+const settingReadouts = {
+  mouseSensitivity: document.getElementById("stillwater-setting-sensitivity-value"),
+  fov: document.getElementById("stillwater-setting-fov-value"),
+  volume: document.getElementById("stillwater-setting-volume-value"),
+};
+const settingEvent = {
+  mouseSensitivity: "input", invertY: "change", fov: "input",
+  quality: "change", volume: "input", soundOn: "change", reducedMotion: "change",
+};
+const readSetting = (field, el) => {
+  if (el.type === "checkbox") return el.checked;
+  if (field === "quality") return el.value;
+  return Number(el.value);
+};
+const syncSettingsUi = () => {
+  const s = settings.get();
+  for (const [field, el] of Object.entries(settingEls)) {
+    if (!el) continue;
+    if (el.type === "checkbox") el.checked = Boolean(s[field]);
+    else el.value = String(s[field]);
+  }
+  for (const [field, out] of Object.entries(settingReadouts)) {
+    if (out) out.value = String(s[field]);
+  }
+};
+for (const [field, el] of Object.entries(settingEls)) {
+  if (!el) continue;
+  el.addEventListener(settingEvent[field], () => {
+    settings.set(field, readSetting(field, el));
+    syncSettingsUi();
+  });
+}
+syncSettingsUi();
 
 // The walk bob (ticket ticket 284): a sine on a phase advanced by the distance
 // walked — one cycle per walkBob.period seconds at the walkSpeed — riding the
@@ -785,6 +906,10 @@ if (slider) {
 // [0, 4); the easing follows the same short arc from there.
 addEventListener("keydown", (event) => {
   if (event.key !== "[" && event.key !== "]") return;
+  // The banked 286 nit: on the start screen the time keys must not drift
+  // the palette behind the panel — the walk owns them (the menu's slider
+  // keeps working while paused; openPause re-syncs it).
+  if (shell.phase === "start") return;
   const dir = event.key === "[" ? -1 : 1;
   targetTime = wrapTime(targetTime + dir * tokens.timeControl.keyStep);
   if (slider) slider.value = String(targetTime);
@@ -847,6 +972,17 @@ const shell = createShell({
   walkButton: document.getElementById("stillwater-walk"),
   resumeButton: document.getElementById("stillwater-resume"),
   restartButton: document.getElementById("stillwater-restart"),
+  // The sub-panels (ticket 288): the pause-menu entries carry the pinned
+  // ids; the panels themselves are the -panel elements (one id per element:
+  // the entry and the panel must not share one).
+  helpPanel: document.getElementById("stillwater-help-panel"),
+  settingsPanel: document.getElementById("stillwater-settings-panel"),
+  helpEntry: document.getElementById("stillwater-help"),
+  settingsEntry: document.getElementById("stillwater-settings"),
+  helpStartEntry: document.getElementById("stillwater-help-start"),
+  settingsStartEntry: document.getElementById("stillwater-settings-start"),
+  helpClose: document.getElementById("stillwater-help-close"),
+  settingsClose: document.getElementById("stillwater-settings-close"),
   slider,
   getTime: () => targetTime,
   audio: audioBridge,
@@ -902,6 +1038,10 @@ renderer.setAnimationLoop(() => {
   if (shell.phase === "walking") {
     const prevWalkX = walk.x;
     const prevWalkZ = walk.z;
+    // The look sensitivity (ticket 288) scales the raw deltas before the
+    // step; at the default 1 the look stays 1:1 (walk.js).
+    input.lookX *= lookSensitivity;
+    input.lookY *= lookSensitivity;
     const eyeY = stepWalk(walk, input, dt);
     input.lookX = 0;
     input.lookY = 0;
@@ -1069,6 +1209,15 @@ window.__stillwaterDebug = Object.freeze({
     aspect: camera.aspect,
     canvasWidth: renderer.domElement.width,
     canvasHeight: renderer.domElement.height,
+    // The settings proof (ticket 288): the live vertical fov, the reduced-
+    // motion flag the checkbox drives, the master gain the volume setting
+    // scales (0 before the bed graph exists), the seven stored fields and
+    // the open sub-panel.
+    fov: camera.fov,
+    reducedMotion: state.reducedMotion,
+    audioMaster: audio.masterLevel(),
+    settings: { ...settings.get() },
+    panel: shell.subPanel,
   }),
   // The photo-mode proof (ticket 287): the last save's metadata — type,
   // size and the download file name — and the retained blob itself, whose

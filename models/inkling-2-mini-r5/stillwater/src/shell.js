@@ -1,6 +1,6 @@
 // stillwater/src/shell.js — the product shell: start screen, pause menu,
-// in-world hint, full screen, photo mode and the audio port (tickets 286,
-// 287).
+// in-world hint, full screen, photo mode, the Help and Settings sub-panels
+// and the audio port (tickets 286, 287, 288).
 //
 // Pure ES module: no three.js, no globals touched at import. The DOM
 // surfaces arrive as arguments, so the tests drive the whole state machine
@@ -60,8 +60,18 @@
 // frame renders in the keydown's own task through the renderFrame port (the
 // scene injects composer.render), canvas.toBlob captures it, a temporary
 // download anchor clicks the object URL, and the revoke waits 1000 ms so the
-// click is handled first. The last blob is retained for the debug seams
+// click is handled first. The save number advances in the success branch:
+// a failed capture consumes no number (the banked 287 review finding). The
+// last blob is retained for the debug seams
 // only; the PRD stores nothing but settings, and no file goes anywhere else.
+//
+// The sub-panels (ticket 288): Help and Settings open from the pause menu or
+// the start screen (all four entries wired here). The phase is untouched —
+// start stays start, paused stays paused — so the walk stays frozen and the
+// audio stays suspended while one is up. The underlying panel hides behind
+// the sub-panel and is restored on close; Esc closes the sub-panel FIRST
+// (the menu below it survives the press); the close button and Esc refocus
+// the entry that opened the panel. One sub-panel at a time.
 
 import { PAUSE_EVENT, RESUME_EVENT } from "./controls.js";
 import { tokens } from "./design/tokens.js";
@@ -89,6 +99,10 @@ export function createShell(options) {
     document, window, canvas,
     startPanel, pausePanel, hint, pauseButton,
     walkButton, resumeButton, restartButton,
+    helpPanel = null, settingsPanel = null,
+    helpEntry = null, settingsEntry = null,
+    helpStartEntry = null, settingsStartEntry = null,
+    helpClose = null, settingsClose = null,
     slider = null, getTime = null,
     audio, onRestart,
     renderFrame = null, urls = globalThis.URL,
@@ -109,6 +123,11 @@ export function createShell(options) {
   let photoCount = 0;
   let lastPhotoInfo = null;
   let lastPhotoData = null;
+  // The sub-panel state (ticket 288): the open panel's name, the panel it
+  // hides behind and the entry to refocus on close.
+  let subPanel = null;
+  let subUnder = null;
+  let subOpener = null;
 
   // --- the pointer lock: requested on Walk, Resume and Esc-close; a denial
   // is silent (the drag-look fallback and the canvas click remain, both
@@ -173,10 +192,13 @@ export function createShell(options) {
 
   const savePhoto = () => {
     if (renderFrame) renderFrame(); // the same task as the keydown
-    photoCount += 1;
-    const name = `stillwater-${photoCount}.png`;
     canvas.toBlob((blob) => {
       if (!blob) return; // a failed capture records nothing and clicks nothing
+      // The save number advances with the SAVE itself, in the success branch:
+      // a failed capture consumes no number, so a toBlob failure under memory
+      // pressure never shifts the next filename (banked 287 review finding).
+      photoCount += 1;
+      const name = `stillwater-${photoCount}.png`;
       lastPhotoInfo = { type: blob.type, size: blob.size, name };
       lastPhotoData = blob;
       const url = urls.createObjectURL(blob);
@@ -190,6 +212,48 @@ export function createShell(options) {
       timers.setTimeout(() => urls.revokeObjectURL(url), PHOTO_REVOKE_MS);
     }, "image/png");
   };
+
+  // --- the sub-panels (ticket 288) ---------------------------------------------
+  // Help and Settings: the phase gate is the walk-active rule's mirror — a
+  // sub-panel opens only from the start screen or the pause menu, never
+  // during the walk. The underlying panel hides behind the sub-panel (the
+  // dim layer stays a single one) and is restored on close; the phase is
+  // untouched, so the frame loop and the audio keep their pause behaviour.
+  const subPanelSpecs = [
+    { name: "help", panel: helpPanel, close: helpClose, entries: [helpEntry, helpStartEntry] },
+    { name: "settings", panel: settingsPanel, close: settingsClose, entries: [settingsEntry, settingsStartEntry] },
+  ];
+  const specFor = (entry) => subPanelSpecs.find((spec) => spec.entries.includes(entry));
+
+  const openSubPanel = (entry) => {
+    if (subPanel || phase === "walking") return; // one at a time; never in the walk
+    const spec = specFor(entry);
+    if (!spec || !spec.panel) return;
+    subPanel = spec.name;
+    subUnder = phase === "start" ? startPanel : pausePanel;
+    subOpener = entry;
+    subUnder.hidden = true;
+    spec.panel.hidden = false;
+    spec.close?.focus();
+  };
+
+  const closeSubPanel = () => {
+    if (!subPanel) return;
+    const spec = subPanelSpecs.find((s) => s.name === subPanel);
+    if (spec?.panel) spec.panel.hidden = true;
+    if (subUnder) subUnder.hidden = false;
+    subOpener?.focus();
+    subPanel = null;
+    subUnder = null;
+    subOpener = null;
+  };
+
+  for (const spec of subPanelSpecs) {
+    for (const entry of spec.entries) {
+      if (entry) entry.addEventListener("click", () => openSubPanel(entry));
+    }
+    if (spec.close) spec.close.addEventListener("click", closeSubPanel);
+  }
 
   // --- the phase transitions -------------------------------------------------
   const beginWalk = () => {
@@ -285,6 +349,13 @@ export function createShell(options) {
       // A held key auto-repeats: one press, one toggle — the banked 286
       // fix. Mechanism 2: the press that opened the menu does not close it.
       if (event.repeat || openedThisTurn) return;
+      // The sub-panel eats the press first (ticket 288): Esc inside Help or
+      // Settings closes the panel and leaves the menu (or the start screen)
+      // below it untouched.
+      if (subPanel) {
+        closeSubPanel();
+        return;
+      }
       if (phase === "paused") closeMenu();
       return;
     }
@@ -332,6 +403,8 @@ export function createShell(options) {
     // The photo-mode surface (ticket 287): the flag the debug hook reports,
     // and the last photo's metadata and retained blob.
     get photoMode() { return photoMode; },
+    // The sub-panel surface (ticket 288): "help", "settings" or null.
+    get subPanel() { return subPanel; },
     lastPhoto: () => lastPhotoInfo,
     lastPhotoBlob: () => lastPhotoData,
     beginWalk,
