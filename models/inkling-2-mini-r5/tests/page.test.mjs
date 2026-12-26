@@ -30,6 +30,12 @@
 // P photo-mode and C save keys — the summary is the only place a player
 // learns the controls.
 //
+// Covers ticket #288 (Help and Settings) and its design fix rounds: the
+// four entry ids, the two panels shipping hidden, the pinned help copy,
+// the seven labelled settings rows, the Help panel's picker chip after
+// Close, the tabular-figure readouts, the narrow-viewport settings row
+// and the checkbox tap floor of design round 2.
+//
 // Hermetic: file reads and one local module import. No network.
 // Run: node tests/page.test.mjs
 // ================================================================
@@ -136,10 +142,10 @@ check("the pause menu is hidden in the markup and carries Resume, Restart and it
   && html.includes('<button id="stillwater-restart"')
   && /<a id="stillwater-exit-pause"[^>]*href="\.\.\/\.\.\/\.\.\/index\.html"/.test(html),
   "— the pause menu ships hidden; Resume, Restart and <a id=\"stillwater-exit-pause\"> must be in it");
-check("the start exit link is the moved original chip; the picker carries exactly two anchors",
+check("the start exit link is the moved original chip; the picker carries exactly three anchors",
   /<a id="stillwater-exit-start" class="exit" href="\.\.\/\.\.\/\.\.\/index\.html">/.test(html)
-  && (html.match(/<a\b[^>]*href="\.\.\/\.\.\/\.\.\/index\.html"/g) ?? []).length === 2,
-  "— the valley ticket's <a class=\"exit\"> must be MOVED (id stillwater-exit-start), not copied; the pause menu adds the second picker anchor, and no third may exist");
+  && (html.match(/<a\b[^>]*href="\.\.\/\.\.\/\.\.\/index\.html"/g) ?? []).length === 3,
+  "— the valley ticket's <a class=\"exit\"> must be MOVED (id stillwater-exit-start), not copied; the pause menu adds the second picker anchor and the Help panel the third (design fix round 288); no fourth may exist");
 check("the hint and the touch pause button exist, hidden until the walk",
   /<p id="stillwater-hint"[^>]*\bhidden[^>]*>/.test(html)
   && /<button id="stillwater-pause-button"[^>]*\bhidden[^>]*>/.test(html),
@@ -153,7 +159,12 @@ check("the walk chrome carries data-chrome for photo mode, the panels do not",
   && !/<div id="stillwater-pause"[^>]*\bdata-chrome\b/.test(html),
   "— #stillwater-hint and #stillwater-pause-button must carry data-chrome; neither panel may");
 check("no win state, score or goal UI in the markup",
-  !/\b(score|goal|win)\b/i.test(html.replace(/<[^>]+>/g, " ")),
+  // The ticket #288 purpose line states the absence of a goal — the one
+  // mandated sentence that carries the word; the check guards against
+  // gameplay UI, so that sentence steps aside before the scan.
+  !/\b(score|goal|win)\b/i.test(
+    html.replace(/<[^>]+>/g, " ")
+      .replace(/A calm walk through a valley at dusk — there is no goal\./g, " ")),
   "— the product is a showcase: no score, goal or win text anywhere");
 
 // ---- the shell chrome (ticket #286) ------------------------------------------
@@ -187,6 +198,71 @@ check("the time slider keeps its labelled range input in the menu row",
 check("narrow viewports lift the hint clear of the pause button's tap band",
   /@media\s*\(max-width:\s*[\d.]+rem\)\s*\{\s*\.hint\s*\{\s*bottom:\s*calc\(\s*var\(--space-lg\)\s*\+\s*var\(--tap-target\)/.test(styleBlock),
   "— a max-width media rule must raise .hint bottom above the tap band (the fix round 283 pattern)");
+
+// ---- the Help and Settings panels (ticket #288) -------------------------------
+// The four entries (STANDARDS §4.1.2: Help, Settings reachable from the menu
+// AND the start screen — all four pinned ids), the two panels shipping hidden
+// in the markup, the pinned help copy and the seven labelled settings rows
+// with the pinned invert-Y id.
+check("the pause menu carries the Help and Settings entries with the pinned ids",
+  /<button id="stillwater-help"[^>]*type="button"/.test(html)
+  && /<button id="stillwater-settings"[^>]*type="button"/.test(html),
+  "— the pause menu needs <button id=\"stillwater-help\"> and <button id=\"stillwater-settings\">");
+check("the start screen carries the Help and Settings links with the pinned ids",
+  /<button id="stillwater-help-start"[^>]*type="button"/.test(html)
+  && /<button id="stillwater-settings-start"[^>]*type="button"/.test(html),
+  "— the start screen needs <button id=\"stillwater-help-start\"> and <button id=\"stillwater-settings-start\">");
+check("the help panel ships hidden and carries the purpose, the credits and a close button",
+  /<div id="stillwater-help-panel"[^>]*\bhidden/.test(html)
+  && html.includes("A calm walk through a valley at dusk — there is no goal.")
+  && html.includes("All visuals and sound are made in code. Three.js (MIT) renders the scene.")
+  && /<button id="stillwater-help-close"[^>]*type="button"/.test(html),
+  "— #stillwater-help-panel must ship hidden with the pinned purpose line, the credits line and a close button");
+{
+  const settingIds = [
+    "stillwater-setting-sensitivity", "stillwater-inverty", "stillwater-setting-fov",
+    "stillwater-setting-quality", "stillwater-setting-volume",
+    "stillwater-setting-sound", "stillwater-setting-reducedmotion",
+  ];
+  const rows = (html.match(/<div class="setting-row">/g) ?? []).length;
+  const labelled = settingIds.every((id) =>
+    html.includes(`id="${id}"`) && html.includes(`<label for="${id}"`));
+  const invertyCheckbox = /<input id="stillwater-inverty" type="checkbox"/.test(html);
+  check("the settings panel ships hidden with the seven labelled controls, invert-Y carrying the pinned id",
+    /<div id="stillwater-settings-panel"[^>]*\bhidden/.test(html)
+    && rows === 7 && labelled && invertyCheckbox
+    && /<button id="stillwater-settings-close"[^>]*type="button"/.test(html),
+    `— #stillwater-settings-panel must ship hidden with seven labelled rows (got ${rows}), the pinned <input id=\"stillwater-inverty\" type=\"checkbox\"> and a close button`);
+}
+// Design fix round 1 (ticket #288, finding 1): the Help panel ends with the
+// picker chip after Close. The ticket names the credits line and the exit
+// link as the panel's closing elements, the start and pause panels both end
+// with the chip, and while Help is open the chip behind it is hidden.
+check("the help panel ends with the picker chip after the close button",
+  /<button id="stillwater-help-close"[^>]*>Close<\/button>\s*<a id="stillwater-exit-help" class="exit" href="\.\.\/\.\.\/\.\.\/index\.html">Back to the picker<\/a>/.test(html),
+  "— #stillwater-help-panel must carry <a id=\"stillwater-exit-help\" class=\"exit\"> as its last child, after Close");
+// Design fix round 1 (finding 2): design/tokens.md and design/ui.md require
+// tabular figures for changing numbers — the readout digits must not shake
+// while the slider moves.
+check("the settings readouts wear tabular figures",
+  /\.setting-row output\s*\{[^}]*font-variant-numeric:\s*tabular-nums/.test(styleBlock),
+  "— the .setting-row output rule must set font-variant-numeric: tabular-nums");
+// Design fix round 1 (finding 3): at the 320 px viewport the nowrap label
+// plus the fixed readout column squeezed the sensitivity track under the
+// 44 px touch floor of design/ui.md. The row wraps, the label gives up its
+// nowrap, and the track carries the tap-target token as its minimum.
+check("narrow viewports wrap the settings rows and floor the track at the tap target",
+  /@media\s*\(max-width:\s*24rem\)\s*\{\s*\.setting-row\s*\{\s*flex-wrap:\s*wrap;?\s*\}\s*\.setting-row label\s*\{\s*white-space:\s*normal;?\s*\}\s*\.setting-row input\[type="range"\]\s*\{\s*min-width:\s*var\(--tap-target\);?\s*\}\s*\}/.test(styleBlock),
+  "— a max-width: 24rem media rule must wrap .setting-row, release the label nowrap and floor the range at var(--tap-target)");
+// Design fix round 2 (finding): the three settings checkboxes (Invert-Y,
+// Sound, Reduced motion) carried no touch floor — a native ~13 px box and
+// a ~19 px label line — while the ranges and the select carry the 48 px
+// --tap-target floor. The product's own floor for touch chrome is the
+// tapTarget token (design/ui.md), so the checkbox rule wears it too;
+// accent-color: var(--accent) stays.
+check("the settings checkboxes wear the tap-target floor",
+  /\.setting-row input\[type="checkbox"\]\s*\{[^}]*accent-color:\s*var\(--accent\)[^}]*min-height:\s*var\(--tap-target\)[^}]*min-width:\s*var\(--tap-target\)[^}]*\}/.test(styleBlock),
+  "— the .setting-row input[type=\"checkbox\"] rule must keep accent-color: var(--accent) and add min-height and min-width: var(--tap-target)");
 
 if (failed) console.error(`${failed} check(s) failed`);
 else console.log("page.test.mjs: all checks passed");

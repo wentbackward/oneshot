@@ -84,8 +84,8 @@ const birdBand = deepFreeze([0, 1]);
 // on; the gain lives in the token breathing band. The birds: chirps on the
 // pentatonic scale above, at random intervals, only inside birdBand.
 const audio = deepFreeze({
-  // The volume state's boot value; the settings ticket (#288) binds the
-  // slider to audio.setVolume later.
+  // The volume state's boot value; the settings panel (ticket #288) binds
+  // its slider to audio.setVolume through the settings store.
   defaultVolume: 1,
   noiseSeconds: 2, // the looping white-noise buffer, s
   windLowpassHz: 400, // the wind's low-pass cutoff, Hz
@@ -729,6 +729,26 @@ const timeControl = deepFreeze({
   trackWidth: 240, // px of slider track on the HUD strip
 });
 
+// ---- Settings (ticket #288) ------------------------------------------------
+// The persisted settings surface: the one storage key the localStorage
+// adapter reads and writes, the mouse-sensitivity band and step the panel
+// pins, the volume band and step, the fov step (the fov band itself reads
+// tokens.fov min/max/default) and the numeric readout column of the
+// settings rows. The quality tiers are tokens.quality; nothing here
+// restates them.
+const settings = deepFreeze({
+  key: "stillwater.settings.v1",
+  sensitivityMin: 0.2,
+  sensitivityMax: 3,
+  sensitivityDefault: 1, // the neutral 1:1 look (walk.js LOOK_RAD_PER_PIXEL)
+  sensitivityStep: 0.1,
+  volumeMin: 0,
+  volumeMax: 1,
+  volumeStep: 0.05,
+  fovStep: 1,
+  readoutWidth: 48, // px of the readout column, on the 4 px scale
+});
+
 // ---- Terrain rim light (ticket 283 banked debt) ---------------------------
 // The sun-side rim on the hills: a view-grazing emission term weighted by
 // how much the surface normal faces the key light. The colour reads the
@@ -784,6 +804,7 @@ export const tokens = deepFreeze({
   times,
   stars,
   timeControl,
+  settings,
   terrainRim,
   terrainHaze,
 });
