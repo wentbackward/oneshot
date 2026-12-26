@@ -24,6 +24,12 @@
 // the touch pause button exist hidden until the walk; every shell value is
 // a custom property written from the token file at boot.
 //
+// Covers ticket #287 (photo mode): the in-world hint and the HUD pause
+// button carry the data-chrome attribute photo mode hides (the panels are
+// menus, not walk chrome), and the start panel's controls summary names the
+// P photo-mode and C save keys — the summary is the only place a player
+// learns the controls.
+//
 // Hermetic: file reads and one local module import. No network.
 // Run: node tests/page.test.mjs
 // ================================================================
@@ -110,13 +116,17 @@ check("every custom property the page uses is written at boot", unwritten.length
 // load; the pause menu, the hint and the touch pause button ship hidden in
 // the markup and the shell reveals them (tests/shell.test.mjs drives the
 // state machine; this file pins the markup and the chrome).
+// Ticket #287: the summary is the only place a player learns the controls;
+// the P photo-mode and C save rows ride as a second line beside the first.
+const controlSummary = [...html.matchAll(/<p class="controls">([^<]*)<\/p>/g)].map((m) => m[1]);
 check("the start panel is up on load and carries the pinned copy",
   /<div id="stillwater-start"(?![^>]*\bhidden)/.test(html)
   && html.includes(">Stillwater</h1>")
   && html.includes("Walk the valley")
-  && (html.match(/<p class="controls">([^<]*)<\/p>/)?.[1] ?? "")
-    === "WASD move · mouse look · time slider and [ ] keys · Esc menu · F full screen",
-  "— #stillwater-start must carry no hidden attribute, the title, the subtitle and a controls summary naming only keys that exist");
+  && controlSummary.length === 2
+  && controlSummary[0] === "WASD move · mouse look · time slider and [ ] keys · Esc menu · F full screen"
+  && controlSummary[1] === "P photo mode · C save a photo",
+  "— #stillwater-start must carry no hidden attribute, the title, the subtitle and a controls summary naming only keys that exist, the photo-mode and save rows included");
 check("the Walk button carries the pinned id",
   /<button id="stillwater-walk"[^>]*type="button"[^>]*>/.test(html),
   "— the start screen's primary action must be <button id=\"stillwater-walk\">");
@@ -134,6 +144,14 @@ check("the hint and the touch pause button exist, hidden until the walk",
   /<p id="stillwater-hint"[^>]*\bhidden[^>]*>/.test(html)
   && /<button id="stillwater-pause-button"[^>]*\bhidden[^>]*>/.test(html),
   "— #stillwater-hint and #stillwater-pause-button must ship hidden");
+// Ticket #287: photo mode hides every [data-chrome] element. The walk's own
+// chrome is the hint and the pause button; the panels are menus, not chrome.
+check("the walk chrome carries data-chrome for photo mode, the panels do not",
+  /<p id="stillwater-hint"[^>]*\bdata-chrome\b/.test(html)
+  && /<button id="stillwater-pause-button"[^>]*\bdata-chrome\b/.test(html)
+  && !/<div id="stillwater-start"[^>]*\bdata-chrome\b/.test(html)
+  && !/<div id="stillwater-pause"[^>]*\bdata-chrome\b/.test(html),
+  "— #stillwater-hint and #stillwater-pause-button must carry data-chrome; neither panel may");
 check("no win state, score or goal UI in the markup",
   !/\b(score|goal|win)\b/i.test(html.replace(/<[^>]+>/g, " ")),
   "— the product is a showcase: no score, goal or win text anywhere");

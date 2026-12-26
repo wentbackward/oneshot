@@ -1,5 +1,6 @@
 // stillwater/src/shell.js — the product shell: start screen, pause menu,
-// in-world hint, full screen and the audio port (ticket 286).
+// in-world hint, full screen, photo mode and the audio port (tickets 286,
+// 287).
 //
 // Pure ES module: no three.js, no globals touched at import. The DOM
 // surfaces arrive as arguments, so the tests drive the whole state machine
@@ -46,6 +47,21 @@
 // inactive. Until the sound module lands, scene.js injects the silent port
 // (createSilentAudio) and the debug hook's attachAudio seam swaps the real
 // one in; see docs/DECISIONS.md.
+//
+// Photo mode and the save (ticket 287): P hides every [data-chrome] element
+// — the walk's own chrome: the in-world hint and the HUD pause button (the
+// time slider lives in the pause menu, not in a walk HUD piece). The canvas
+// and the world are untouched. Entering photographs each element's hidden
+// flag; leaving restores it exactly, so a hint that already faded stays
+// hidden. The pause EVENT ends photo mode however the pause arrived (Esc,
+// lock loss, blur): the browser can consume Esc to release the pointer lock
+// and the page may then get no keydown at all, so the event is the trigger.
+// C saves the current view as a PNG, inside and outside photo mode: the
+// frame renders in the keydown's own task through the renderFrame port (the
+// scene injects composer.render), canvas.toBlob captures it, a temporary
+// download anchor clicks the object URL, and the revoke waits 1000 ms so the
+// click is handled first. The last blob is retained for the debug seams
+// only; the PRD stores nothing but settings, and no file goes anywhere else.
 
 import { PAUSE_EVENT, RESUME_EVENT } from "./controls.js";
 import { tokens } from "./design/tokens.js";
@@ -63,6 +79,10 @@ export function createSilentAudio() {
 
 const HINT_HOLD_MS = tokens.shell.hintHold * 1000;
 const HINT_FADE_MS = tokens.durations.slow;
+// The save's revoke delay (ticket 287's pin): the object URL lives one
+// second past the click, so the download is never cancelled by an early
+// revoke.
+const PHOTO_REVOKE_MS = 1000;
 
 export function createShell(options) {
   const {
@@ -71,6 +91,7 @@ export function createShell(options) {
     walkButton, resumeButton, restartButton,
     slider = null, getTime = null,
     audio, onRestart,
+    renderFrame = null, urls = globalThis.URL,
     timers = globalThis,
   } = options;
 
@@ -80,6 +101,14 @@ export function createShell(options) {
   let openedThisTurn = false;
   let hintHoldTimer = 0;
   let hintFadeTimer = 0;
+  // Photo mode (ticket 287): the flag, the hidden-state snapshot of the
+  // [data-chrome] elements taken on entry, the save counter and the last
+  // photo's metadata and retained blob.
+  let photoMode = false;
+  let photoChrome = null;
+  let photoCount = 0;
+  let lastPhotoInfo = null;
+  let lastPhotoData = null;
 
   // --- the pointer lock: requested on Walk, Resume and Esc-close; a denial
   // is silent (the drag-look fallback and the canvas click remain, both
@@ -119,6 +148,49 @@ export function createShell(options) {
     }, HINT_HOLD_MS);
   };
 
+  // --- photo mode and the save (ticket 287) ----------------------------------
+  // P hides every [data-chrome] node — the walk's own chrome. Entering
+  // photographs each element's hidden flag; leaving restores it exactly, so
+  // a hint that already faded stays hidden. The mode ends with the pause
+  // event (openPause calls exitPhotoMode), never while a menu is open.
+  // C renders through the renderFrame port in the keydown's own task, then
+  // captures with canvas.toBlob, clicks a temporary download anchor and
+  // revokes the object URL after PHOTO_REVOKE_MS — see the header.
+  const enterPhotoMode = () => {
+    if (photoMode || phase !== "walking") return; // never inside a menu
+    photoMode = true;
+    photoChrome = Array.from(document.querySelectorAll("[data-chrome]"))
+      .map((el) => ({ el, hidden: el.hidden }));
+    for (const node of photoChrome) node.el.hidden = true;
+  };
+
+  const exitPhotoMode = () => {
+    if (!photoMode) return;
+    photoMode = false;
+    for (const node of photoChrome) node.el.hidden = node.hidden;
+    photoChrome = null;
+  };
+
+  const savePhoto = () => {
+    if (renderFrame) renderFrame(); // the same task as the keydown
+    photoCount += 1;
+    const name = `stillwater-${photoCount}.png`;
+    canvas.toBlob((blob) => {
+      if (!blob) return; // a failed capture records nothing and clicks nothing
+      lastPhotoInfo = { type: blob.type, size: blob.size, name };
+      lastPhotoData = blob;
+      const url = urls.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      // The revoke waits until after the click is handled.
+      timers.setTimeout(() => urls.revokeObjectURL(url), PHOTO_REVOKE_MS);
+    }, "image/png");
+  };
+
   // --- the phase transitions -------------------------------------------------
   const beginWalk = () => {
     if (phase !== "start") return;
@@ -140,6 +212,11 @@ export function createShell(options) {
 
   const openPause = () => {
     if (phase !== "walking") return; // the scoping rule: walk-active only
+    // Photo mode ends with the menu, however the pause arrived: the event
+    // is the trigger, not the Esc key (the browser can consume Esc to
+    // release the pointer lock). The chrome snapshot restores here, before
+    // the assignments below take precedence.
+    exitPhotoMode();
     phase = "paused";
     pausePanel.hidden = false;
     pauseButton.hidden = true;
@@ -205,15 +282,23 @@ export function createShell(options) {
 
   window.addEventListener("keydown", (event) => {
     if (event.code === "Escape") {
-      // Mechanism 2: the press that opened the menu does not close it.
-      if (openedThisTurn) return;
+      // A held key auto-repeats: one press, one toggle — the banked 286
+      // fix. Mechanism 2: the press that opened the menu does not close it.
+      if (event.repeat || openedThisTurn) return;
       if (phase === "paused") closeMenu();
       return;
     }
-    // Full screen (STANDARDS §4.3): F toggles it; the browser chords that
-    // belong to the OS or the browser (Ctrl/Cmd/Alt + F) pass through.
-    if (event.code === "KeyF" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    // The same hold guard for the shell's action keys: F, P and C act once
+    // per press, never per auto-repeat. The chords that belong to the OS or
+    // the browser (Ctrl/Cmd/Alt — print, copy, …) pass through.
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.code === "KeyF") {
       toggleFullscreen();
+    } else if (event.code === "KeyP") {
+      if (photoMode) exitPhotoMode();
+      else enterPhotoMode();
+    } else if (event.code === "KeyC") {
+      savePhoto();
     }
   });
 
@@ -244,6 +329,11 @@ export function createShell(options) {
 
   return {
     get phase() { return phase; },
+    // The photo-mode surface (ticket 287): the flag the debug hook reports,
+    // and the last photo's metadata and retained blob.
+    get photoMode() { return photoMode; },
+    lastPhoto: () => lastPhotoInfo,
+    lastPhotoBlob: () => lastPhotoData,
     beginWalk,
     openPause,
     closeMenu,
