@@ -25,7 +25,7 @@
 - [x] Settings: Mouse sensitivity, invert-Y, field of view, render quality, volume and reduced motion persist across a reload — #288
 - [x] Performance: Holds 60 fps at the default quality on a mid-range laptop; the low quality setting lowers the grass count, the water reflection size and the draw distance — #289
 - [x] Exit: The start screen and the pause menu link back to the site — #286
-- [ ] Playable: From the start screen, a user can walk, look, change the time of day, take a photo, open each menu and exit, with no page reload — #290
+- [x] Playable: From the start screen, a user can walk, look, change the time of day, take a photo, open each menu and exit, with no page reload — #290
 
 ### Look, motion and sound
 - [x] The mood: calm and still, like a landscape painting. Nothing in the scene asks for attention. — #286
@@ -38,7 +38,7 @@
 - [ ] (new) Sky look consensus: #283 ships as-is at its look round cap, ten in-scope palette deltas open — dawn frame brown/ochre against a pastel-pink and pale-gold target; noon sky desaturated with a milky horizon and mint hills; cloud shaped but reading as a smeared beige stain (shape crisp or drop at clear-sky stops); dawn mist a hard violet stripe with a maroon band under it; noon ridge layers barely separating; night hills holding a green cast; night dome holding a fine speckle grain where the target shows a smooth dome with discrete stars (seen by the #285 look stage, 2026-12-25); a large soft white oval with concentric ring banding floats in the upper-right sky in five of six frames — it acts like a second sun but casts nothing on the land, and the target skies are a clean gradient with a subtle horizon bloom; and the moon path burns on the water with no moon disc or horizon-side glow in the sky to justify it — add a faint source aligned with the reflection direction, or move the path (both added at the #286 look stage, 2026-12-25); and a flat tan band crosses uniform pale-green noon hills where the target varies colour by slope — darker hollows, dry tops, bare earth on steep faces; shape the dry colour to the terrain rather than a horizontal band (added at the #287 look stage, 2026-12-26, which re-witnessed the same frame family the #286 look stage judged). Retune lives in the named tokens under `tokens.times` and `tokens.clouds`; a later look pass owns the hues. Structural contract proven and tested: time axis, four stops, moon path, determinism pins, 208 s capture budget against the hard 300 s prepare limit. Carried under the operator absorb-or-block rule and the ship-as-is precedents of #281 and #282 (trail: #283 cap-escalation comment 8057941442, look overrule of record). Witnesses added at the #289 look stage (2026-12-26, round 2): the oval/second-sun delta re-witnessed (fourth witness), dawn hills crushing to near-black silhouettes (a contrast nuance of the dawn frame), the moon path as a broad white glitter field, the haze as a flat stripe with a hard top edge, and the #287 hill-slope delta re-witnessed (third witness) — overruled as out of #289's scope; see DECISIONS
 
 ### Reference images
-- [ ] Each capture of the walk is compared with the target for the same view; a target listed in the folder's PLACEHOLDERS file is compared with the photos instead — #290
+- [x] Each capture of the walk is compared with the target for the same view; a target listed in the folder's PLACEHOLDERS file is compared with the photos instead — #290
 
 ### Finished product (`STANDARDS.md` §4)
 - [x] Kind: a showcase (no win state). The start screen shows the valley behind the title, says "Walk the valley", shows the controls and has Walk. After Walk, a short hint shows in the world. — #286
@@ -46,4 +46,4 @@
 - [x] Pause menu (`Esc`): Resume, Time of day (the slider), Help, Settings, Exit. Pausing stops the walk; the scene may keep moving softly. — #286
 - [x] Help: every control (WASD, mouse, the time slider and its keys, photo mode, `Esc`, full screen). — #288
 - [x] Settings: mouse sensitivity, invert-Y, field of view, render quality (low, medium, high), volume, reduced motion. — #288
-- [ ] Screens to capture (§4.4): the start screen, the walk at dawn, noon, dusk and night, the pause menu, Help and Settings. — #290
+- [x] Screens to capture (§4.4): the start screen, the walk at dawn, noon, dusk and night, the pause menu, Help and Settings. — #290
