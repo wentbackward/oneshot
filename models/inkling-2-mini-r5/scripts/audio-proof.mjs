@@ -13,7 +13,12 @@
 //  3. at sampled time noon (t = 1) the bird scheduler counter stays 0 over
 //     a 10 s window fast-forwarded through the debug hook;
 //  4. at dawn (t = 0) the counter rises;
-//  5. the shell's pause seam puts getState().audio at "suspended";
+//  5. the shell's pause seam suspends the bed, and the resume path — the
+//     Resume button, during a walk, where the pause episode lives — puts
+//     it back at "running" (re-pinned under #288: the resume seam now lifts
+//     the bed only while the phase is walking, so Restart cannot resume it
+//     over the start screen; the real resume path carries the phase back to
+//     walking before it dispatches the event);
 //  6. the page renders one chirp plus the wind in an OfflineAudioContext:
 //     the first and last 50 samples sit under |v| < 0.001 and no sample
 //     clips above |v| > 1;
@@ -153,13 +158,21 @@ try {
   const dawnChirps = await evalJson("window.__stillwaterDebug.getState().birdChirps");
   expect("at dawn the bird scheduler counter rises", dawnChirps > noonChirps, `dawn=${dawnChirps} noon=${noonChirps}`);
 
-  // 5. The shell's pause seam suspends; the resume seam restarts.
+  // 5. The shell's pause seam suspends; the resume path restarts — during a
+  // walk, where the pause episode lives. The #288 fix gated the resume seam
+  // on the walking phase (Restart must not lift the bed over the start
+  // screen), so the proof rides the real path: Walk, the pause event (the
+  // menu suspends the bed), then the Resume button — closeMenu carries the
+  // phase back to "walking" before it dispatches the resume event.
+  await browser("eval", "document.getElementById('stillwater-walk').click()");
+  await browser("wait", "300");
   await browser("eval", "window.dispatchEvent(new Event('stillwater:pause'))");
   const pausedState = await evalJson("window.__stillwaterDebug.getState().audio");
   expect("the pause seam puts the audio state at 'suspended'", pausedState === "suspended", `got ${pausedState}`);
-  await browser("eval", "window.dispatchEvent(new Event('stillwater:resume'))");
+  await browser("click", "#stillwater-resume");
+  await browser("wait", "200");
   const resumedState = await evalJson("window.__stillwaterDebug.getState().audio");
-  expect("the resume seam puts the audio state back at 'running'", resumedState === "running", `got ${resumedState}`);
+  expect("the resume path puts the audio state back at 'running'", resumedState === "running", `got ${resumedState}`);
 
   // 6. The offline render: one chirp plus the wind, edge-free and unclipped.
   const render = await evalJson("window.__stillwaterDebug.audioProof()");

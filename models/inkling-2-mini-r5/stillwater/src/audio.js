@@ -291,6 +291,10 @@ export function createAudio(options = {}) {
     // The wind gain's base level right now — the gust LFO rides on top.
     // The proof reads it to show the bed is live at the default volume.
     windLevel: () => (graph ? graph.windGain.gain.value : 0),
+    // The master gain's live value — the settings proof (ticket 288) reads
+    // it: tokens.soundLevels.master × the effective volume, 0 before the
+    // graph exists.
+    masterLevel: () => (graph ? graph.master.gain.value : 0),
     start,
     pause,
     resume,

@@ -49,7 +49,19 @@
 //     clicks the object URL, the revoke waits 1000 ms; lastPhoto/lastPhotoBlob
 //     report the metadata and the retained blob; the name increments per save
 //     and the save works outside photo mode; a repeated or modified C does
-//     not save; a failed capture records nothing.
+//     not save; a failed capture records nothing AND consumes no save number
+//     (the banked #287 review finding: the increment rides the success
+//     branch, so the next save after a failure is still -2);
+// 21. (ticket #288) Help opens from the pause menu — the phase stays paused,
+//     the menu hides behind the panel — and Esc closes the panel back to the
+//     menu without closing the menu;
+// 22. (ticket #288) Settings opens from the start-screen link — the phase
+//     stays start, the start panel hides behind — and Esc returns to the
+//     start screen;
+// 23. (ticket #288) opening a sub-panel focuses its close button; closing
+//     (button) refocuses the entry that opened it and restores the panel;
+// 24. (ticket #288) one sub-panel at a time: a second entry while one is
+//     open does nothing.
 //
 // Run: node tests/shell.test.mjs
 // ================================================================
@@ -229,6 +241,16 @@ const makeSurfaces = (options = {}) => {
     resume: make("resume"),
     restart: make("restart"),
     slider: make("slider"),
+    // The #288 sub-panels: Help and Settings, their pause-menu and
+    // start-screen entries and their close buttons.
+    helpPanel: make("helpPanel"),
+    settingsPanel: make("settingsPanel"),
+    helpEntry: make("helpEntry"),
+    settingsEntry: make("settingsEntry"),
+    helpStartEntry: make("helpStartEntry"),
+    settingsStartEntry: make("settingsStartEntry"),
+    helpClose: make("helpClose"),
+    settingsClose: make("settingsClose"),
   };
   // The markup's photo-mode tags (stillwater/index.html, ticket #287): the
   // walk's own chrome. The panels carry none — they are menus, not chrome.
@@ -303,10 +325,12 @@ const makeSurfaces = (options = {}) => {
 const makeShellOn = (kit, extra = {}) => {
   const restarts = [];
   const envState = { currentTime: 2 };
-  // The markup's initial state (stillwater/index.html): the pause menu,
-  // the hint and the pause button ship hidden; the start panel is up. The
-  // shell reveals them from there.
+  // The markup's initial state (stillwater/index.html): the pause menu, the
+  // sub-panels, the hint and the pause button ship hidden; the start panel
+  // is up. The shell reveals them from there.
   kit.els.pause.hidden = true;
+  kit.els.helpPanel.hidden = true;
+  kit.els.settingsPanel.hidden = true;
   kit.els.hint.hidden = true;
   kit.els.pauseButton.hidden = true;
   const shell = createShell({
@@ -314,6 +338,10 @@ const makeShellOn = (kit, extra = {}) => {
     startPanel: kit.els.start, pausePanel: kit.els.pause,
     hint: kit.els.hint, pauseButton: kit.els.pauseButton,
     walkButton: kit.els.walk, resumeButton: kit.els.resume, restartButton: kit.els.restart,
+    helpPanel: kit.els.helpPanel, settingsPanel: kit.els.settingsPanel,
+    helpEntry: kit.els.helpEntry, settingsEntry: kit.els.settingsEntry,
+    helpStartEntry: kit.els.helpStartEntry, settingsStartEntry: kit.els.settingsStartEntry,
+    helpClose: kit.els.helpClose, settingsClose: kit.els.settingsClose,
     slider: kit.els.slider,
     getTime: () => envState.currentTime,
     audio: kit.audio,
@@ -774,9 +802,74 @@ const makePhotoEnv = () => {
   env.canvas.failBlob = true; // the capture hands back no blob
   env.pressKey("KeyC");
   const meta = env.shell.lastPhoto();
-  check("a failed capture records nothing and clicks no anchor",
-    meta?.name === "stillwater-1.png" && env.document.anchorClicks.length === 1
-    && env.canvas.toBlobCalls.length === 2);
+  const failureQuiet = meta?.name === "stillwater-1.png"
+    && env.document.anchorClicks.length === 1
+    && env.canvas.toBlobCalls.length === 2;
+  // The banked #287 review finding: a failed capture consumes no save
+  // number, so the next successful save is still stillwater-2.png.
+  env.canvas.failBlob = false;
+  env.pressKey("KeyC");
+  const afterFailure = env.shell.lastPhoto()?.name;
+  check("a failed capture records nothing, clicks no anchor and consumes no save number",
+    failureQuiet && afterFailure === "stillwater-2.png",
+    `failureQuiet=${failureQuiet} afterFailure=${afterFailure}`);
+}
+
+// --- 21-24. the sub-panels (ticket #288) ----------------------------------------
+{
+  const env = makeEnv();
+  env.els.walk.click();
+  env.firePause();
+  env.timers.advance(1); // the open-flag of the press that opened clears
+  env.els.helpEntry.click();
+  const opened = env.shell.subPanel === "help"
+    && !env.els.helpPanel.hidden
+    && env.els.pause.hidden // the menu hides behind the panel
+    && env.shell.phase === "paused"; // the phase is untouched
+  env.pressKey("Escape");
+  const closedByEsc = env.shell.subPanel === null
+    && env.els.helpPanel.hidden
+    && !env.els.pause.hidden // the menu is restored ...
+    && env.shell.phase === "paused"; // ... and was NOT closed by the press
+  check("Help opens from the pause menu and Esc closes it back to the menu",
+    opened && closedByEsc,
+    `opened=${opened} closedByEsc=${closedByEsc}`);
+}
+{
+  const env = makeEnv();
+  env.els.settingsStartEntry.click(); // straight from the start screen
+  const opened = env.shell.subPanel === "settings"
+    && !env.els.settingsPanel.hidden
+    && env.els.start.hidden
+    && env.shell.phase === "start";
+  env.pressKey("Escape");
+  check("Settings opens from the start-screen link and Esc returns to the start screen",
+    opened && env.shell.subPanel === null
+    && env.els.settingsPanel.hidden && !env.els.start.hidden
+    && env.shell.phase === "start",
+    `opened=${opened} subPanel=${env.shell.subPanel}`);
+}
+{
+  const env = makeEnv();
+  env.els.walk.click();
+  env.firePause();
+  env.timers.advance(1);
+  env.els.helpEntry.click();
+  const focusOnOpen = env.document.activeElement === env.els.helpClose;
+  env.els.helpClose.click();
+  const focusOnClose = env.document.activeElement === env.els.helpEntry;
+  check("opening a sub-panel focuses its close button; closing refocuses the entry",
+    focusOnOpen && focusOnClose && env.shell.subPanel === null
+    && env.els.helpPanel.hidden && !env.els.pause.hidden,
+    `focusOnOpen=${focusOnOpen} focusOnClose=${focusOnClose}`);
+}
+{
+  const env = makeEnv();
+  env.els.helpStartEntry.click();
+  env.els.settingsStartEntry.click(); // the second entry is inert while one is up
+  check("one sub-panel at a time: a second entry while one is open does nothing",
+    env.shell.subPanel === "help" && !env.els.helpPanel.hidden
+    && env.els.settingsPanel.hidden);
 }
 
 console.log(`\n${failed === 0 ? "all checks passed" : `${failed} check(s) failed`}`);
