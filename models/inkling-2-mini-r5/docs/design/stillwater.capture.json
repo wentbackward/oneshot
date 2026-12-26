@@ -1,5 +1,5 @@
 {
-  "_comment": "Six images: dusk and night keep the §4.4 key-screen pair (desktop + phone), dawn and noon stay desktop-only (the ticket proof clause names one capture per stop and no viewport count). The page boots on the start panel; each scene screen first dismisses it with an eval and reveals the touch pause button — the visual consequence of Walk — but does NOT click Walk: beginWalk arms pointer-lock, the hint timers, the AudioContext and the walker, and that armed state measured ~90 s across the six screens on 2026-12-25, bursting the hard 300 s prepare budget (click version: 295 s, killed at 4/6 pictures; eval version: completes 6/6 near the pre-shell 207 s baseline, same machine, same day). The dismissal eval is a bounded retry loop, not a one-shot read: design-stage round 5 (2026-12-25) failed prepare on the last screen because the one-shot eval raced the page boot under load — a raw eval has no selector wait, and the only margin was the driver's 400 ms settle. Every eval here polls every 100 ms up to 15 s (the driver allows 60 s per agent-browser call) and throws on timeout, so a wrong frame fails loudly instead of capturing silently; the setTime evals retry the same way until window.__stillwaterDebug exists (the hook lands at the end of the scene module, after the static DOM). Probe, same day: agent-browser eval awaits promises (an async IIFE returned 42 after a 600 ms delay; a thrown error exits rc 1). The frames stay scene-only, as the design stage judges them. The start screen and the pause menu join the plan with ticket 290, which owns the capture-screens ledger row. Measurement trail: docs/DECISIONS.md.",
+  "_comment": "Ten images: the six-image scene set (dusk and night keep the §4.4 key-screen pair (desktop + phone), dawn and noon stay desktop-only — the ticket proof clause names one capture per stop and no viewport count) plus the four shell panel screens ticket 290 adds (start, pause, help, settings — desktop-only; §4.4 asks each key screen captured). The page boots on the start panel; each scene screen first dismisses it with an eval and reveals the touch pause button — the visual consequence of Walk — but does NOT click Walk: beginWalk arms pointer-lock, the hint timers, the AudioContext and the walker, and that armed state measured ~90 s across the six screens on 2026-12-25, bursting the prepare budget (click version: 295 s, killed at 4/6 pictures; eval version: completes 6/6 near the pre-shell 207 s baseline, same machine, same day). The dismissal eval is a bounded retry loop, not a one-shot read: design-stage round 5 (2026-12-25) failed prepare on the last screen because the one-shot eval raced the page boot under load — a raw eval has no selector wait, and the only margin was the driver's 400 ms settle. Every eval here polls every 100 ms up to 15 s (the driver allows 60 s per agent-browser call) and throws on timeout, so a wrong frame fails loudly instead of capturing silently; the setTime evals retry the same way until window.__stillwaterDebug exists (the hook lands at the end of the scene module, after the static DOM). Probe, same day: agent-browser eval awaits promises (an async IIFE returned 42 after a 600 ms delay; a thrown error exits rc 1). The frames stay scene-only, as the design stage judges them. The panel screens (ticket 290) follow the same non-arming pattern: start is the boot state (zero steps); pause sets the phase through the __stillwaterDebug.setPhase seam (shell.js — the phase machine without arming); help and settings click their start-screen entries inside the retry eval (the entries are inert until scene.js wires the shell's handlers, and the eval verifies the panel opened). Measurement trail: docs/DECISIONS.md.",
   "screens": [
     {
       "name": "dusk-frame",
@@ -33,6 +33,35 @@
       "steps": [
         { "eval": "(async () => { const t0 = Date.now(); while (Date.now() - t0 < 15000) { const start = document.getElementById('stillwater-start'); const btn = document.getElementById('stillwater-pause-button'); if (start && btn) { start.hidden = true; btn.hidden = false; return 'dismissed'; } await new Promise((r) => setTimeout(r, 100)); } throw new Error('capture: the start panel never appeared'); })()" },
         { "eval": "(async () => { const t0 = Date.now(); while (Date.now() - t0 < 15000) { if (window.__stillwaterDebug && typeof window.__stillwaterDebug.setTime === 'function') { window.__stillwaterDebug.setTime(1); return 'time set'; } await new Promise((r) => setTimeout(r, 100)); } throw new Error('capture: the debug hook never appeared'); })()" },
+        { "wait": 1500 }
+      ]
+    },
+    {
+      "name": "start",
+      "sizes": ["desktop"],
+      "steps": []
+    },
+    {
+      "name": "pause",
+      "sizes": ["desktop"],
+      "steps": [
+        { "eval": "(async () => { const t0 = Date.now(); while (Date.now() - t0 < 15000) { if (window.__stillwaterDebug && typeof window.__stillwaterDebug.setPhase === 'function') { window.__stillwaterDebug.setPhase('paused'); return 'paused'; } await new Promise((r) => setTimeout(r, 100)); } throw new Error('capture: the debug hook never appeared'); })()" },
+        { "wait": 1500 }
+      ]
+    },
+    {
+      "name": "help",
+      "sizes": ["desktop"],
+      "steps": [
+        { "eval": "(async () => { const t0 = Date.now(); while (Date.now() - t0 < 15000) { if (window.__stillwaterDebug) { document.getElementById('stillwater-help-start').click(); const panel = document.getElementById('stillwater-help-panel'); if (panel && !panel.hidden) return 'help open'; } await new Promise((r) => setTimeout(r, 100)); } throw new Error('capture: the Help panel never opened'); })()" },
+        { "wait": 1500 }
+      ]
+    },
+    {
+      "name": "settings",
+      "sizes": ["desktop"],
+      "steps": [
+        { "eval": "(async () => { const t0 = Date.now(); while (Date.now() - t0 < 15000) { if (window.__stillwaterDebug) { document.getElementById('stillwater-settings-start').click(); const panel = document.getElementById('stillwater-settings-panel'); if (panel && !panel.hidden) return 'settings open'; } await new Promise((r) => setTimeout(r, 100)); } throw new Error('capture: the Settings panel never opened'); })()" },
         { "wait": 1500 }
       ]
     }

@@ -1088,7 +1088,15 @@ const shell = createShell({
 applyTimeSample(sampleTimes(currentTime));
 appliedTime = currentTime;
 
+// The render pause (ticket 290): the gate suite idles the loop between
+// its measurement windows so every CLI call lands on an idle main thread
+// instead of queueing behind a software-rendered frame (measured ~3-5 s
+// of tax per call at tenant load). The loop keeps ticking; the callback
+// returns before update and render. The product flow never touches it;
+// the dt clamp makes the resume gap stepless.
+let renderPaused = false;
 renderer.setAnimationLoop(() => {
+  if (renderPaused) return;
   timer.update();
   const dt = Math.min(timer.getDelta(), 0.1);
   if (!state.reducedMotion) elapsed += dt;
@@ -1275,8 +1283,11 @@ window.__stillwaterDebug = Object.freeze({
     key: { intensity: lastKey.intensity, color: [lastKey.color[0], lastKey.color[1], lastKey.color[2]] },
     sample: lastSample,
     // The walk proof (ticket 284): the walker state, the lock and fallback
-    // flags, the pause-event count and the meadow rebuild phase.
-    walk: { x: walk.x, z: walk.z, yaw: walk.yaw, pitch: walk.pitch },
+    // flags, the pause-event count and the meadow rebuild phase. The
+    // invertY flag rides along (ticket 290): the frame loop syncs it from
+    // the shared state every frame, so a proof reads the applied value of
+    // the restored setting off the walker.
+    walk: { x: walk.x, z: walk.z, yaw: walk.yaw, pitch: walk.pitch, invertY: walk.invertY },
     locked: controls.locked,
     dragLook: controls.dragLook,
     dragging: controls.dragging,
@@ -1315,6 +1326,13 @@ window.__stillwaterDebug = Object.freeze({
   // else: the PRD saves nothing but settings.
   lastPhoto: () => shell.lastPhoto(),
   lastPhotoBlob: () => shell.lastPhotoBlob(),
+  // The capture seam (ticket 290): the shell's phase machine without
+  // arming — no pointer-lock request, no hint timer, no audio call. The
+  // capture plan's pause screen rides it; the product flow never calls it.
+  setPhase: (next) => shell.setPhase(next),
+  // The render pause (ticket 290): idle the loop between measurement
+  // windows; see the loop head for why the gate suite rides it.
+  setRenderPaused: (on) => { renderPaused = !!on; return renderPaused; },
   // The test and capture hook: snaps BOTH the current time and the target
   // to t with no easing, so the agent-browser reads need no easing wait.
   setTime: (t) => {

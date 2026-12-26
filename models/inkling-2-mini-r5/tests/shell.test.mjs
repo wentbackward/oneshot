@@ -62,6 +62,11 @@
 //     (button) refocuses the entry that opened it and restores the panel;
 // 24. (ticket #288) one sub-panel at a time: a second entry while one is
 //     open does nothing.
+// 25. (ticket #290) the setPhase capture seam: the phase machine without
+//     arming — the panels and the pause button follow the phase, the hint
+//     stays disarmed, the slider syncs at paused, and no lock request, no
+//     audio call, no event and no timer is armed; a bogus phase is refused
+//     and a repeat of the current phase is a no-op.
 //
 // Run: node tests/shell.test.mjs
 // ================================================================
@@ -170,11 +175,13 @@ const makeCanvas = (lockMode = "grant") => {
     dispatchEvent: bus.dispatchEvent,
     toBlobCalls: [],
     failBlob: false,
+    lockRequests: 0,
     toBlob(callback, type) {
       this.toBlobCalls.push({ type });
       callback(this.failBlob ? null : { type: "image/png", size: 4321 });
     },
     requestPointerLock() {
+      this.lockRequests += 1;
       if (lockMode === "throw") throw new Error("denied");
       if (lockMode === "reject") return Promise.reject(new Error("denied"));
       return Promise.resolve();
@@ -870,6 +877,63 @@ const makePhotoEnv = () => {
   check("one sub-panel at a time: a second entry while one is open does nothing",
     env.shell.subPanel === "help" && !env.els.helpPanel.hidden
     && env.els.settingsPanel.hidden);
+}
+
+// --- 25. the setPhase capture seam (ticket #290) -------------------------------
+{
+  const env = makeEnv();
+  const seenBefore = env.window.seen.length;
+  const audioBefore = env.audio.log.length;
+  const okPaused = typeof env.shell.setPhase === "function"
+    && env.shell.setPhase("paused") === true
+    && env.shell.phase === "paused"
+    && env.els.start.hidden
+    && !env.els.pause.hidden
+    && env.els.pauseButton.hidden
+    && env.els.hint.hidden
+    && env.els.slider.value === String(env.envState.currentTime); // the openPause sync rule
+  check("setPhase(paused) moves the phase and the panels without arming anything",
+    okPaused
+    && env.canvas.lockRequests === 0
+    && env.audio.log.length === audioBefore
+    && env.window.seen.length === seenBefore,
+    `okPaused=${okPaused} locks=${env.canvas.lockRequests} audio=${env.audio.log.length - audioBefore} events=${env.window.seen.length - seenBefore}`);
+}
+{
+  const env = makeEnv();
+  if (typeof env.shell.setPhase === "function") env.shell.setPhase("paused");
+  // The hint stays disarmed even past the token hold and the fade: the seam
+  // never arms the hint timers (the Walk click's side effect the capture
+  // plan exists to avoid).
+  env.timers.advance(tokens.shell.hintHold * 1000 + tokens.durations.slow + 10);
+  const okWalking = typeof env.shell.setPhase === "function"
+    && env.shell.setPhase("walking") === true
+    && env.shell.phase === "walking"
+    && env.els.start.hidden
+    && env.els.pause.hidden
+    && !env.els.pauseButton.hidden
+    && env.els.hint.hidden;
+  check("setPhase(walking) shows the walk chrome without arming the hint",
+    okWalking && env.els.hint.hidden && env.canvas.lockRequests === 0,
+    `okWalking=${okWalking} hintHidden=${env.els.hint.hidden}`);
+}
+{
+  const env = makeEnv();
+  const refused = typeof env.shell.setPhase === "function"
+    && env.shell.setPhase("bogus") === false
+    && env.shell.phase === "start"
+    && !env.els.start.hidden;
+  const repeat = typeof env.shell.setPhase === "function"
+    && env.shell.setPhase("start") === true
+    && env.shell.phase === "start";
+  if (typeof env.shell.setPhase === "function") env.shell.setPhase("paused");
+  const back = typeof env.shell.setPhase === "function"
+    && env.shell.setPhase("start") === true
+    && env.shell.phase === "start"
+    && !env.els.start.hidden && env.els.pause.hidden;
+  check("setPhase refuses a bogus phase, accepts a repeat and returns to the start screen",
+    refused && repeat && back,
+    `refused=${refused} repeat=${repeat} back=${back}`);
 }
 
 console.log(`\n${failed === 0 ? "all checks passed" : `${failed} check(s) failed`}`);

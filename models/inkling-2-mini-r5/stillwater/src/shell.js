@@ -328,6 +328,29 @@ export function createShell(options) {
     walkButton.focus();
   };
 
+  // The capture seam (ticket 290): the phase machine without arming. The
+  // capture plan's pause screen needs the paused phase over the frozen
+  // boot pose; the Walk click would arm pointer-lock, the hint timers,
+  // the AudioContext and the walker (measured ~90 s across the six
+  // screens on 2026-12-25 — docs/DECISIONS.md). This seam moves the
+  // phase and the panel flags the way the transition would, with none of
+  // those side effects: no lock request, no hint timer, no audio call,
+  // no event, no focus move. The product flow never calls it; the debug
+  // hook exposes it for the capture plan and the proofs.
+  const setPhase = (next) => {
+    if (next !== "start" && next !== "walking" && next !== "paused") return false;
+    if (next === phase) return true;
+    phase = next;
+    startPanel.hidden = next !== "start";
+    pausePanel.hidden = next !== "paused";
+    pauseButton.hidden = next !== "walking";
+    disarmHint();
+    // The menu owns the time slider while it is up (openPause's rule):
+    // sync it so a captured pause menu never disagrees with the engine.
+    if (next === "paused" && slider && getTime) slider.value = String(getTime());
+    return true;
+  };
+
   // --- the controls ----------------------------------------------------------
   walkButton.addEventListener("click", beginWalk);
   resumeButton.addEventListener("click", closeMenu);
@@ -411,6 +434,7 @@ export function createShell(options) {
     openPause,
     closeMenu,
     restart,
+    setPhase,
     toggleFullscreen,
   };
 }
