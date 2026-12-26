@@ -30,6 +30,10 @@
 // 12. hiding the tab releases the held keys, and keys register again after (SF1);
 // 13. an internal resume transition emits the resume seam once per episode;
 //     a closed episode emits nothing (review #285 MF1).
+// 14. (banked #284 on #286, fixed under #287) the stale drag dies with the
+//     gesture: a blur, a pointerleave off the canvas or a hidden tab ends a
+//     drag whose mouseup was lost, and the next move without a button held
+//     no longer turns the look.
 //
 // Run: node tests/controls.test.mjs
 // ================================================================
@@ -341,6 +345,63 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
   key(env, "keydown", "KeyS");
   check("closing an open episode emits exactly one resume, however many gestures follow",
     resumeSeen === 1, `seen=${resumeSeen}`);
+}
+
+// --- 14. the stale drag: blur, pointerleave and a hidden tab end it ------------
+{
+  // A lost mouseup: the pointer was released outside the window, so no
+  // mouseup ever reaches the page. The blur is the signal that ends it.
+  const env = makeEnv("absent");
+  const controls = createWalkControls(env);
+  mouseDown(env);
+  env.window.dispatchEvent({ type: "mousemove", clientX: 40, clientY: 10, movementX: 0, movementY: 0 });
+  env.window.dispatchEvent({ type: "blur" });
+  const dragEnded = !controls.dragging;
+  env.window.dispatchEvent({ type: "mousemove", clientX: 90, clientY: 10, movementX: 0, movementY: 0 });
+  check("a blur ends a drag whose mouseup was lost, and the next move does not turn the look",
+    dragEnded && controls.input.lookX === 30,
+    `dragging=${controls.dragging} lookX=${controls.input.lookX}`);
+}
+{
+  const env = makeEnv("absent");
+  const controls = createWalkControls(env);
+  mouseDown(env);
+  env.window.dispatchEvent({ type: "mousemove", clientX: 40, clientY: 10, movementX: 0, movementY: 0 });
+  env.canvas.dispatchEvent({ type: "pointerleave" });
+  const dragEnded = !controls.dragging;
+  env.window.dispatchEvent({ type: "mousemove", clientX: 90, clientY: 10, movementX: 0, movementY: 0 });
+  check("leaving the canvas ends the drag: the next move does not turn the look",
+    dragEnded && controls.input.lookX === 30,
+    `dragging=${controls.dragging} lookX=${controls.input.lookX}`);
+}
+{
+  const env = makeEnv("absent");
+  const controls = createWalkControls(env);
+  mouseDown(env);
+  env.window.dispatchEvent({ type: "mousemove", clientX: 40, clientY: 10, movementX: 0, movementY: 0 });
+  env.document.visibilityState = "hidden";
+  env.document.dispatchEvent({ type: "visibilitychange" });
+  const dragEnded = !controls.dragging;
+  env.document.visibilityState = "visible";
+  env.document.dispatchEvent({ type: "visibilitychange" });
+  env.window.dispatchEvent({ type: "mousemove", clientX: 90, clientY: 10, movementX: 0, movementY: 0 });
+  check("hiding the tab ends the drag: the next move does not turn the look",
+    dragEnded && controls.input.lookX === 30,
+    `dragging=${controls.dragging} lookX=${controls.input.lookX}`);
+}
+{
+  // The healthy path stands: a drag with its mouseup still turns the look
+  // until the button releases.
+  const env = makeEnv("absent");
+  const controls = createWalkControls(env);
+  mouseDown(env);
+  env.window.dispatchEvent({ type: "mousemove", clientX: 40, clientY: 10, movementX: 0, movementY: 0 });
+  const turning = controls.dragging && controls.input.lookX === 30;
+  mouseUp(env);
+  env.window.dispatchEvent({ type: "mousemove", clientX: 90, clientY: 10, movementX: 0, movementY: 0 });
+  check("a drag with its mouseup turns the look until the button releases",
+    turning && !controls.dragging && controls.input.lookX === 30,
+    `turning=${turning} lookX=${controls.input.lookX}`);
 }
 
 if (failed) console.error(`${failed} check(s) failed`);

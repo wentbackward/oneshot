@@ -850,6 +850,9 @@ const shell = createShell({
   slider,
   getTime: () => targetTime,
   audio: audioBridge,
+  // The photo-save render port (ticket 287): the shell calls this in the
+  // keydown's own task so canvas.toBlob captures the composer's frame.
+  renderFrame: () => composer.render(),
   onRestart: () => {
     resetWalkPose();
     resetTimeToBoot();
@@ -1059,11 +1062,20 @@ window.__stillwaterDebug = Object.freeze({
     // proof reads the last two against the window, the pause and audio
     // proofs read the first two.
     phase: shell.phase,
+    // The photo mode (ticket 287): the shell's flag — true while P hides
+    // the [data-chrome] elements.
+    photoMode: shell.photoMode,
     audio: audioBridge.status(),
     aspect: camera.aspect,
     canvasWidth: renderer.domElement.width,
     canvasHeight: renderer.domElement.height,
   }),
+  // The photo-mode proof (ticket 287): the last save's metadata — type,
+  // size and the download file name — and the retained blob itself, whose
+  // bytes a proof reads through arrayBuffer(). No file is stored anywhere
+  // else: the PRD saves nothing but settings.
+  lastPhoto: () => shell.lastPhoto(),
+  lastPhotoBlob: () => shell.lastPhotoBlob(),
   // The test and capture hook: snaps BOTH the current time and the target
   // to t with no easing, so the agent-browser reads need no easing wait.
   setTime: (t) => {
