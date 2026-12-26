@@ -509,22 +509,148 @@ terrain.castShadow = true;
 terrain.receiveShadow = true;
 scene.add(terrain);
 
+// --- the shared state and the settings store (ticket 288, built early for
+// ticket 289) -----------------------------------------------------------------
+// Reduced motion lives in the shared state module (code review 281 MUST 1):
+// the flag follows the OS media query live, and the frame loop reads it each
+// frame. The listener only updates the flag.
+const state = createProductState();
+// The seven persisted settings: one validation/merge module (settings.js)
+// and one localStorage adapter under the pinned key. Every control in the
+// Settings panel writes its field through the store; the store validates,
+// persists and calls applySettings, which pushes the values into the live
+// systems — the walker's invert-Y, the reduced-motion flag, the camera's
+// reference field of view, the look sensitivity, the sound bed's volume and
+// (ticket 289) the quality tier's scene rebuild. A throwing or missing
+// storage backend degrades to the defaults (the module never throws), so a
+// privacy-mode page still boots. The store is created BEFORE the scene
+// builds its water and grass, so the boot tier is the stored one from the
+// first build: a returning user on "low" never plants a medium meadow.
+const safeStorage = (() => {
+  try {
+    const store = globalThis.localStorage;
+    store.getItem(tokens.settings.key); // the access itself can throw
+    return store;
+  } catch {
+    return null;
+  }
+})();
+let lookSensitivity = tokens.settings.sensitivityDefault;
+
+function applySettings(s) {
+  state.invertY = s.invertY;
+  state.reducedMotion = s.reducedMotion;
+  lookSensitivity = s.mouseSensitivity;
+  // The stored field of view replaces fov.default as the REFERENCE degrees
+  // of the aspect-adaptive formula (fov.js): at the reference aspect the
+  // camera reads the stored value exactly, and every other aspect keeps the
+  // ticket 280/284 adaptation (the held horizontal coverage, the portrait
+  // cap), so no pinned frame moves.
+  camera.fov = verticalFovFor(camera.aspect, { ...fov, default: s.fov });
+  camera.updateProjectionMatrix();
+  // Sound off mutes through the same setVolume seam the slider drives;
+  // switching it back on restores the stored volume (the ticket's pairing).
+  audio.setVolume(s.soundOn ? s.volume : 0);
+  // The quality tier (ticket 289): the one field that rebuilds scene
+  // geometry — the grass batch, the water mirror and the fog scale — so it
+  // rides the same live seam as the other six, applied only when the tier
+  // actually changes.
+  if (s.quality !== qualityTier) applyQualityTier(s.quality);
+}
+
+// The tier rebuild (ticket 289): dispose the old grass batch and the old
+// water mirror, and rebuild both at the new tier's tokens. The new batch
+// plants round the walker's current spot through the grass ticket's staged
+// recentre machinery at that centre, so a player who walked away keeps grass
+// around them; the scene holds the new water as its handle and the live time
+// sample is reapplied in the same tick, so a later time change writes the
+// new object's uniforms — never the disposed one's.
+function disposeGrass(mesh) {
+  mesh.geometry.dispose();
+  mesh.material.dispose();
+  // The renderer releases the instance attribute buffers on the mesh's
+  // dispose event (its onInstancedMeshDispose listener, attached while the
+  // batch renders).
+  mesh.dispatchEvent({ type: "dispose" });
+}
+function disposeWater(mesh) {
+  const u = mesh.material.uniforms;
+  u.normalSampler?.value?.dispose?.();
+  u.shoreMaskSampler?.value?.dispose?.();
+  // The reflection target lives in the add-on's closure; its texture keeps
+  // a renderTarget back-reference, which is the disposal handle.
+  u.mirrorSampler?.value?.renderTarget?.dispose?.();
+  mesh.geometry.dispose();
+  mesh.material.dispose();
+}
+function applyQualityTier(tier) {
+  const q = tokens.quality[tier];
+  qualityTier = tier;
+  fogScale = tokens.quality.medium.drawDistance / q.drawDistance;
+  grassRadius = placementRadiusFor(tier);
+  const oldGrass = grass;
+  grass = buildGrass(q.grassCount, {
+    centre: { x: walk.x, z: walk.z },
+    sunDirection: sunDir,
+    radius: grassRadius,
+  });
+  scene.remove(oldGrass);
+  disposeGrass(oldGrass);
+  scene.add(grass);
+  grassCentreX = walk.x;
+  grassCentreZ = walk.z;
+  const oldWater = water;
+  water = createWater(tier);
+  scene.remove(oldWater);
+  disposeWater(oldWater);
+  scene.add(water);
+  // The new water starts on the dusk palette its constructor seeds; the
+  // live sample reapplies it in the same tick, so the first frame after the
+  // switch already shows the hour's colours.
+  applyTimeSample(lastSample);
+}
+
+const settings = createSettingsStore({
+  storage: safeStorage,
+  // The reduced-motion default is the matchMedia preference at first run:
+  // the shared state already queried it (state.js).
+  fallbacks: defaultSettings(state.reducedMotion),
+  onChange: applySettings,
+});
+
+// --- the quality tiers (ticket 289) -------------------------------------------
+// The tier the scene is built on and the two ratios it drives. The
+// placement radius scales the token radius by the tier draw distance over
+// the medium baseline; the fog scale multiplies the time system's baseline
+// density by the inverse ratio, so the low tier raises density and lowers
+// draw distance — the direction the PRD's Performance row asks for. Both
+// follow the tier through every time rewrite: applyTimeSample reads
+// fogScale each frame the time changes.
+const placementRadiusFor = (tier) =>
+  tokens.grass.radius * (tokens.quality[tier].drawDistance / tokens.quality.medium.drawDistance);
+let qualityTier = settings.get().quality;
+let fogScale = tokens.quality.medium.drawDistance / tokens.quality[qualityTier].drawDistance;
+let grassRadius = placementRadiusFor(qualityTier);
+
 // --- water (SKILL.md §8): the real scene mirror fills the basin, and the
 // shore band carries the exact level-set waterline, so the lake edge reads
 // as one smooth curve instead of the 2 m terrain grid's stairs (design
 // review 281). Both build from the tokens; no water-level number here.
-const water = createWater();
+// The mirror's texture dimensions are the quality tier's (ticket 289).
+let water = createWater(qualityTier);
 scene.add(water);
 scene.add(createShoreBand());
 
 // --- grass (ticket 282): one instanced batch of blades round the player ---
-// The count is the quality tier's; the batch plants through grassAllowedAt,
-// so no blade grows in water or on cliffs, and none plants inside the water
-// mask's feather. The sway runs in the vertex shader; the frame loop below
-// feeds uTime and the reduced-motion wind strength.
-const grass = buildGrass(tokens.quality[tokens.quality.default].grassCount, {
+// The count and the placement radius are the quality tier's (ticket 289);
+// the batch plants through grassAllowedAt, so no blade grows in water or on
+// cliffs, and none plants inside the water mask's feather. The sway runs in
+// the vertex shader; the frame loop below feeds uTime and the reduced-motion
+// wind strength.
+let grass = buildGrass(tokens.quality[qualityTier].grassCount, {
   centre: PLAYER_START,
   sunDirection: sunDir,
+  radius: grassRadius,
 });
 scene.add(grass);
 
@@ -608,55 +734,13 @@ window.addEventListener(RESUME_EVENT, () => {
 
 // --- frame loop (SKILL.md §13): THREE.Timer, dt clamped, no allocation ---
 const timer = new THREE.Timer();
-// Reduced motion lives in the shared state module (code review 281 MUST 1):
-// the flag follows the OS media query live, and the frame loop reads it each
-// frame. The listener only updates the flag.
-const state = createProductState();
 let elapsed = 0;
 
-// --- the settings store (ticket 288) ------------------------------------------
-// The seven persisted settings: one validation/merge module (settings.js)
-// and one localStorage adapter under the pinned key. Every control in the
-// Settings panel writes its field through the store; the store validates,
-// persists and calls applySettings, which pushes the values into the live
-// systems — the walker's invert-Y, the reduced-motion flag, the camera's
-// reference field of view, the look sensitivity and the sound bed's volume.
-// A throwing or missing storage backend degrades to the defaults (the
-// module never throws), so a privacy-mode page still boots.
-const safeStorage = (() => {
-  try {
-    const store = globalThis.localStorage;
-    store.getItem(tokens.settings.key); // the access itself can throw
-    return store;
-  } catch {
-    return null;
-  }
-})();
-let lookSensitivity = tokens.settings.sensitivityDefault;
-
-function applySettings(s) {
-  state.invertY = s.invertY;
-  state.reducedMotion = s.reducedMotion;
-  lookSensitivity = s.mouseSensitivity;
-  // The stored field of view replaces fov.default as the REFERENCE degrees
-  // of the aspect-adaptive formula (fov.js): at the reference aspect the
-  // camera reads the stored value exactly, and every other aspect keeps the
-  // ticket 280/284 adaptation (the held horizontal coverage, the portrait
-  // cap), so no pinned frame moves.
-  camera.fov = verticalFovFor(camera.aspect, { ...fov, default: s.fov });
-  camera.updateProjectionMatrix();
-  // Sound off mutes through the same setVolume seam the slider drives;
-  // switching it back on restores the stored volume (the ticket's pairing).
-  audio.setVolume(s.soundOn ? s.volume : 0);
-}
-
-const settings = createSettingsStore({
-  storage: safeStorage,
-  // The reduced-motion default is the matchMedia preference at first run:
-  // the shared state already queried it (state.js).
-  fallbacks: defaultSettings(state.reducedMotion),
-  onChange: applySettings,
-});
+// The boot applySettings (ticket 288): the stored settings push into the
+// live systems once the audio bed exists — the volume line of applySettings
+// needs it. The store itself was created before the scene built its water
+// and grass, so the boot tier is already the stored one (ticket 289); this
+// call finds the tier unchanged and rebuilds nothing.
 applySettings(settings.get());
 
 // The Settings panel controls: every control reads and writes its field
@@ -777,7 +861,12 @@ function applyTimeSample(s) {
   // SKILL.md §11: the bloom threshold tracks the sampled exposure.
   bloom.threshold = BLOOM_THRESHOLD_NUMERATOR / s.exposure;
   scene.fog.color.setRGB(s.fogColor.r, s.fogColor.g, s.fogColor.b, THREE.SRGBColorSpace);
-  scene.fog.density = 1 / s.fogDistance;
+  // The quality tier's fog scale (ticket 289): the time system's baseline
+  // density times medium drawDistance over the tier's, so the low tier
+  // raises density and lowers draw distance — and the scale survives every
+  // time rewrite, because it is applied here, on the one statement that
+  // writes the density.
+  scene.fog.density = fogScale / s.fogDistance;
   const moonMix = Math.min(1, Math.max(0, -s.sunElevation));
   setSunVec(moonVec, s.moonElevation, s.moonAzimuth);
   keyVec.copy(sunVec).lerp(moonVec, moonMix).normalize();
@@ -1058,8 +1147,9 @@ renderer.setAnimationLoop(() => {
   // The meadow follows the walker: past the token share of the placement
   // radius a staged recentre opens at the walker, and the pump below carries
   // the rebuild across frames (no half-second freeze on respawn or resume).
+  // The radius is the tier's (ticket 289), so the trigger scales with it.
   if (Math.hypot(walk.x - grassCentreX, walk.z - grassCentreZ)
-    > tokens.grass.radius * tokens.grass.recentreShare) {
+    > grassRadius * tokens.grass.recentreShare) {
     grass.recentre(walk.x, walk.z);
     grassCentreX = walk.x;
     grassCentreZ = walk.z;
@@ -1355,12 +1445,56 @@ window.__stillwaterDebug = Object.freeze({
   // The grass budget (ticket 282, skill §14): how many grass batches the
   // scene holds, and the draw calls of one frame rendered with the composer
   // bypassed. The extra render is a measurement frame; the loop resumes.
+  // The tier budget items (ticket 289) ride along: the shadow-casting light
+  // count, its map size and the pixel ratio the renderer holds.
   grassBudget: () => {
     let grassMeshes = 0;
+    let shadowCasters = 0;
+    let shadowMapSize = null;
     scene.traverse((object) => {
       if (object.isInstancedMesh && object.userData.isGrassBatch) grassMeshes++;
+      if (object.isLight && object.castShadow) {
+        shadowCasters++;
+        shadowMapSize = [object.shadow.mapSize.x, object.shadow.mapSize.y];
+      }
     });
     renderer.render(scene, camera);
-    return Object.freeze({ grassMeshes, drawCalls: renderer.info.render.calls });
+    return Object.freeze({
+      grassMeshes,
+      drawCalls: renderer.info.render.calls,
+      shadowCasters,
+      shadowMapSize: shadowMapSize ? Object.freeze(shadowMapSize) : null,
+      pixelRatio: renderer.getPixelRatio(),
+    });
+  },
+  // The quality snapshot (ticket 289): the three tier levers and the two
+  // placement reads in one call — the tier proof reads them through here.
+  // The water colour comes back in sRGB floats (the uniform stores the
+  // working-space linear channels), so a proof compares it against
+  // sampleTimes's colours directly.
+  qualitySnapshot: () => {
+    const mirror = water.material.uniforms.mirrorSampler.value;
+    const wc = water.material.uniforms.waterColor.value.clone().convertLinearToSRGB();
+    // The water count proves the disposed lake left the scene: the add-on
+    // marks itself with isWater, and a stale duplicate would double the
+    // count even while the handle stays live.
+    let waterMeshes = 0;
+    scene.traverse((object) => { if (object.isWater) waterMeshes++; });
+    return Object.freeze({
+      tier: qualityTier,
+      blades: Object.freeze({ planted: grass.count, allocated: grass.instanceMatrix.count }),
+      placement: grass.placement(),
+      reflection: Object.freeze({ width: mirror.image.width, height: mirror.image.height }),
+      fogDensity: scene.fog.density,
+      waterColor: Object.freeze([wc.r, wc.g, wc.b]),
+      waterMeshes,
+    });
+  },
+  // The WebGL renderer string (ticket 289): the frame probe's software
+  // guard reads it — SwiftShader and llvmpipe name themselves here.
+  webglRenderer: () => {
+    const gl = renderer.getContext();
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    return String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
   },
 });

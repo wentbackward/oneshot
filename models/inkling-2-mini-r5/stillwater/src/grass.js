@@ -267,10 +267,12 @@ const FRINGE_PROBES = Object.freeze([0.12, 0.35, 0.7, 1]);
 // placement reads. A bucket the dry margin, the slope ceiling or the batch
 // disc rules out never enters the list, so the sweep cannot stall on ground
 // where no blade may root (a recentre 60 m out sees the ring mostly outside
-// its disc). Ticket ticket 284 stages this sweep: the ring phase of the staging
+// its disc). The disc radius is the batch's placement radius (ticket 289:
+// the quality tiers scale it), passed in rather than read from the tokens.
+// Ticket 284 stages this sweep: the ring phase of the staging
 // machine probes one bucket per step, so a recentre never blocks a frame on
 // the whole sweep (banked debt 3: the 543 ms hitch at product scale).
-function probeFringeBucket(cx, cz, b, out) {
+function probeFringeBucket(cx, cz, b, out, radius) {
   const ring = shoreRingRadii();
   const theta = (b / RING_BUCKETS) * TAU;
   for (const u of FRINGE_PROBES) {
@@ -278,7 +280,7 @@ function probeFringeBucket(cx, cz, b, out) {
       + Math.pow(u, g.shoreFringeBias) * (g.shoreFringeMax - g.shoreFringeMin);
     const x = Math.cos(theta) * rr;
     const z = Math.sin(theta) * rr;
-    if (Math.hypot(x - cx, z - cz) > g.radius) continue;
+    if (Math.hypot(x - cx, z - cz) > radius) continue;
     siteAt(x, z, out);
     if (out.allowed) return true;
   }
@@ -471,6 +473,14 @@ function makeGrassMaterial(sunDirection) {
 export function buildGrass(count, options = {}) {
   const centre = options.centre ?? PLAYER_START;
   const sunDirection = options.sunDirection ?? new THREE.Vector3(0, 1, 0);
+  // The placement radius (ticket 289): the token radius by default; the
+  // quality tiers scale it by their draw distance over the medium baseline
+  // (the scene passes the scaled value). Every disc rule inside the batch
+  // — the main trials, the ring probes, the fringe sweep — reads it.
+  const radius = options.radius ?? g.radius;
+  if (!(radius > 0)) {
+    throw new RangeError(`buildGrass: the placement radius must be positive, got ${radius}`);
+  }
 
   const mesh = new THREE.InstancedMesh(makeBladeGeometry(), makeGrassMaterial(sunDirection), count);
   mesh.name = "grass";
@@ -525,6 +535,11 @@ export function buildGrass(count, options = {}) {
     mainCount: 0,
     fringeCount: 0,
     budget: RETRY_BUDGET,
+    // The centre of the LAST COMMITTED batch (ticket 289): placement()
+    // measures against it, so an in-flight recentre (pending centre) never
+    // pairs a new centre with the old buffer's matrices.
+    committedCx: centre.x,
+    committedCz: centre.z,
   };
 
   // One planted blade into the pending buffer at the staging index.
@@ -585,6 +600,8 @@ export function buildGrass(count, options = {}) {
     shades.array.set(pend.shades);
     shades.needsUpdate = true;
     mesh.count = staging.placed;
+    staging.committedCx = staging.cx;
+    staging.committedCz = staging.cz;
     if (staging.placed < count) {
       console.warn(`[grass] retry budget exhausted: planted ${staging.placed} of ${count} blades`);
     }
@@ -600,7 +617,7 @@ export function buildGrass(count, options = {}) {
   const advanceStep = () => {
     if (staging.phase === "ring") {
       const b = staging.bucketCursor++;
-      if (probeFringeBucket(staging.cx, staging.cz, b, probe)) staging.plantable.push(b);
+      if (probeFringeBucket(staging.cx, staging.cz, b, probe, radius)) staging.plantable.push(b);
       if (staging.bucketCursor >= RING_BUCKETS) {
         staging.phase = "main";
         staging.fringeStartBucket = staging.plantable.length
@@ -618,7 +635,7 @@ export function buildGrass(count, options = {}) {
       // The cheap gate: ONE height sample sheds the wet and the far-uphill
       // samples before the full evaluation (fix round 3 SHOULD G).
       const rng = staging.rng;
-      const r = g.radius * Math.pow(rng(), g.radiusBias);
+      const r = radius * Math.pow(rng(), g.radiusBias);
       const a = rng() * TAU;
       const x = staging.cx + r * Math.cos(a);
       const z = staging.cz + r * Math.sin(a);
@@ -648,7 +665,7 @@ export function buildGrass(count, options = {}) {
         + Math.pow(rng(), g.shoreFringeBias) * (g.shoreFringeMax - g.shoreFringeMin);
       const x = Math.cos(theta) * rr;
       const z = Math.sin(theta) * rr;
-      if (Math.hypot(x - staging.cx, z - staging.cz) > g.radius) return;
+      if (Math.hypot(x - staging.cx, z - staging.cz) > radius) return;
       siteAt(x, z, site);
       if (!site.allowed) return;
       plantInto(x, z, site, true);
@@ -696,6 +713,29 @@ export function buildGrass(count, options = {}) {
     placed: staging.placed,
     total: count,
   });
+
+  // The placement read the debug hook exposes (ticket 289): the committed
+  // centre, the configured radius and the furthest committed instance from
+  // it — the measured spread the tier ratio proof reads. The scan stays
+  // inside the committed count, so the zero-filled slots beyond it (the
+  // retry-budget shortfall, if any) never enter the maximum.
+  mesh.placement = () => {
+    const arr = mesh.instanceMatrix.array;
+    let max = 0;
+    for (let i = 0; i < mesh.count; i++) {
+      const dx = arr[i * 16 + 12] - staging.committedCx;
+      const dz = arr[i * 16 + 14] - staging.committedCz;
+      const d = Math.hypot(dx, dz);
+      if (d > max) max = d;
+    }
+    return Object.freeze({
+      cx: staging.committedCx,
+      cz: staging.committedCz,
+      radius,
+      planted: mesh.count,
+      maxInstanceDistance: max,
+    });
+  };
 
   beginRecentre(centre.x, centre.z);
   while (staging.active) advanceStep();

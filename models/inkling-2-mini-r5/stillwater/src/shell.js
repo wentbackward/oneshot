@@ -319,11 +319,11 @@ export function createShell(options) {
     pauseButton.hidden = true;
     disarmHint();
     // Audio: the port is not touched here — Restart calls neither resume
-    // nor pause. But the episode-close event below is also the sound
-    // ticket's resume seam (scene.js listens for it), so the bed audibly
-    // resumes on the start screen after a restart. That composition is
-    // pinned from both sides and recorded in docs/DECISIONS.md; the
-    // volume binding (ticket 288) owns any future change to it.
+    // nor pause. The episode-close event below is the sound ticket's
+    // resume seam, but scene.js lifts the bed only while the phase is
+    // walking (ticket 288), so after a restart the bed stays down until
+    // the walker starts again; the event still closes the pause episode.
+    // Both halves are pinned and recorded in docs/DECISIONS.md.
     window.dispatchEvent(new window.Event(RESUME_EVENT));
     walkButton.focus();
   };
