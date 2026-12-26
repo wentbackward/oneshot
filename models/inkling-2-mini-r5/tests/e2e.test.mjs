@@ -170,6 +170,31 @@ const evalJson = async (expr) => {
   }
 };
 
+// The click with retry: under renderer contention the agent's pre-click
+// hit test can misreport the covering canvas; poll the panel gate and
+// retry, bounded (the same retry the walk proof carries).
+const clickSel = async (sel) => {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await browser("click", sel);
+    } catch (err) {
+      if (attempt < 2 && /covered by/.test(err.message)) {
+        await evalJson(`(async () => { ${pollHead(8000)}
+          const el = document.querySelector(${JSON.stringify(sel)});
+          if (el && !el.hidden) {
+            const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            if (hit === el || el.contains(hit)) return true;
+          }
+          await new Promise((r) => setTimeout(r, 100));
+        } return false; })()`);
+        continue;
+      }
+      throw err;
+    }
+  }
+};
+
 // The bounded poll the frame-gated claims ride: the loop polls in-page
 // (eval awaits promises — the #286 probe) and returns diagnostics on
 // timeout instead of throwing, so a wrong frame fails with its numbers.
@@ -246,7 +271,7 @@ try {
   note("start screen read");
 
   // ---- 2. the real Walk click, then the baseline -------------------------------
-  await browser("click", "#stillwater-walk");
+  await clickSel("#stillwater-walk");
   const walkOn = await evalJson(`(async () => { ${pollHead(10000)}
     const s = window.__stillwaterDebug.getState();
     const hint = document.getElementById("stillwater-hint");
@@ -414,7 +439,7 @@ try {
   note("persistence and the start exit link proven");
 
   // ---- 7. Walk again, pause, the menu exit link -----------------------------------
-  await browser("click", "#stillwater-walk");
+  await clickSel("#stillwater-walk");
   await browser("press", "Escape");
   const pause2 = await evalJson(`(async () => { ${pollHead(12000)}
     const s = window.__stillwaterDebug.getState();
@@ -435,7 +460,19 @@ try {
   note("the pause exit link proven");
 
   // ---- 8. the marker, Restart and the boot pose ------------------------------------
-  await browser("click", "#stillwater-restart");
+  // The Restart click waits for the menu's own button to be the top
+  // element at its centre: a menu-internal click that lands mid-opening
+  // reads the canvas underneath (measured 2026-12-26 on the proof run).
+  await evalJson(`(async () => { ${pollHead(8000)}
+    const el = document.getElementById("stillwater-restart");
+    if (el && !el.hidden) {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (hit === el || el.contains(hit)) return true;
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  } return false; })()`);
+  await clickSel("#stillwater-restart");
   const restarted = await evalJson(`(async () => { ${pollHead(10000)}
     const s = window.__stillwaterDebug.getState();
     if (s.phase === "start") {
