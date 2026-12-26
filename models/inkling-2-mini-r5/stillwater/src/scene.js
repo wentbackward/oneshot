@@ -1088,7 +1088,15 @@ const shell = createShell({
 applyTimeSample(sampleTimes(currentTime));
 appliedTime = currentTime;
 
+// The render pause (ticket 290): the gate suite idles the loop between
+// its measurement windows so every CLI call lands on an idle main thread
+// instead of queueing behind a software-rendered frame (measured ~3-5 s
+// of tax per call at tenant load). The loop keeps ticking; the callback
+// returns before update and render. The product flow never touches it;
+// the dt clamp makes the resume gap stepless.
+let renderPaused = false;
 renderer.setAnimationLoop(() => {
+  if (renderPaused) return;
   timer.update();
   const dt = Math.min(timer.getDelta(), 0.1);
   if (!state.reducedMotion) elapsed += dt;
@@ -1322,6 +1330,9 @@ window.__stillwaterDebug = Object.freeze({
   // arming — no pointer-lock request, no hint timer, no audio call. The
   // capture plan's pause screen rides it; the product flow never calls it.
   setPhase: (next) => shell.setPhase(next),
+  // The render pause (ticket 290): idle the loop between measurement
+  // windows; see the loop head for why the gate suite rides it.
+  setRenderPaused: (on) => { renderPaused = !!on; return renderPaused; },
   // The test and capture hook: snaps BOTH the current time and the target
   // to t with no easing, so the agent-browser reads need no easing wait.
   setTime: (t) => {
