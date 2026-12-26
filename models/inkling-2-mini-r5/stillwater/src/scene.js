@@ -1275,8 +1275,11 @@ window.__stillwaterDebug = Object.freeze({
     key: { intensity: lastKey.intensity, color: [lastKey.color[0], lastKey.color[1], lastKey.color[2]] },
     sample: lastSample,
     // The walk proof (ticket 284): the walker state, the lock and fallback
-    // flags, the pause-event count and the meadow rebuild phase.
-    walk: { x: walk.x, z: walk.z, yaw: walk.yaw, pitch: walk.pitch },
+    // flags, the pause-event count and the meadow rebuild phase. The
+    // invertY flag rides along (ticket 290): the frame loop syncs it from
+    // the shared state every frame, so a proof reads the applied value of
+    // the restored setting off the walker.
+    walk: { x: walk.x, z: walk.z, yaw: walk.yaw, pitch: walk.pitch, invertY: walk.invertY },
     locked: controls.locked,
     dragLook: controls.dragLook,
     dragging: controls.dragging,
