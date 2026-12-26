@@ -90,11 +90,13 @@ export function sunDirectionFor({ sunElevation, sunAzimuth }) {
 }
 
 // Builds the lake: a 300 x 300 m plane at y = waterLevel, centred (0, 0),
-// rotated flat. The reflection texture follows the quality tier; the
+// rotated flat. The reflection texture follows the quality tier (ticket
+// 289: the scene rebuilds the whole Water when the tier changes, so each
+// instance owns one tier's texture dimensions for its lifetime); the
 // ripple uniforms read the waveSize token; the colours are the dusk
 // palette's; fog is on so the lake fades with the hills.
-export function createWater() {
-  const reflectionSize = quality[quality.default].reflectionSize;
+export function createWater(qualityName = quality.default) {
+  const reflectionSize = quality[qualityName].reflectionSize;
   const water = new Water(new THREE.PlaneGeometry(LAKE_EXTENT_M, LAKE_EXTENT_M), {
     textureWidth: reflectionSize,
     textureHeight: reflectionSize,
