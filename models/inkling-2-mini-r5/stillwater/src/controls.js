@@ -25,6 +25,10 @@
 //    as STANDARDS §4.3 requires.
 //  SF1 — blur and tab-hide release the held keys, so the walker never
 //    self-walks when the window returns.
+// Ticket 287 (banked 284 SHOULD): a stale drag dies with the gesture —
+//    blur, a pointerleave off the canvas and a hidden tab all end a drag
+//    whose mouseup was lost, so the next move without a button held never
+//    turns the look.
 // Plus the fix-round nit: a click that ends a dragged look which moved
 // further than DRAG_LOCK_TOLERANCE_PX does not hijack into pointer lock.
 
@@ -131,6 +135,15 @@ export function createWalkControls({ canvas, document, window }) {
     input.right = false;
   };
 
+  // The stale drag (banked 284, fixed under 287): a mouseup lost outside
+  // the window leaves the drag latched until the next pointer event, and the
+  // walker keeps looking on a move with no button held. Blur, a pointerleave
+  // off the canvas and a hidden tab end the drag alongside releaseKeys.
+  const clearDrag = () => {
+    dragging = false;
+    dragMovedPx = 0;
+  };
+
   window.addEventListener("keydown", (event) => {
     const slot = MOVE_KEYS[event.code];
     if (slot) {
@@ -150,11 +163,18 @@ export function createWalkControls({ canvas, document, window }) {
   });
   window.addEventListener("blur", () => {
     releaseKeys();
+    clearDrag();
     firePause();
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") releaseKeys();
+    if (document.visibilityState === "hidden") {
+      releaseKeys();
+      clearDrag();
+    }
   });
+  // Leaving the canvas ends a drag even when no focus is lost: the pointer
+  // is gone, and a look still turning on the next move would be stale.
+  canvas.addEventListener("pointerleave", clearDrag);
   window.addEventListener(RESUME_EVENT, closePauseEpisode);
 
   canvas.addEventListener("mousedown", (event) => {
@@ -166,6 +186,9 @@ export function createWalkControls({ canvas, document, window }) {
     lastClientX = event.clientX;
     lastClientY = event.clientY;
   });
+  // The dragMovedPx record outlives the mouseup on purpose: the click that
+  // follows reads it (the hijack nit above). The lost-gesture paths use
+  // clearDrag instead.
   window.addEventListener("mouseup", () => { dragging = false; });
   window.addEventListener("mousemove", (event) => {
     if (pointerLocked) {

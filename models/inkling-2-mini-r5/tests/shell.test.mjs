@@ -36,7 +36,20 @@
 //     controls before the shell): one Esc opens the menu, the next closes
 //     it, a third opens it again; an Esc on the start screen arms nothing;
 //     blur during the walk opens the menu; losing pointer lock opens it;
-//     the start screen ignores blur.
+//     the start screen ignores blur;
+// 16. (ticket #287) P toggles photo mode while walking: every [data-chrome]
+//     element hides, P again restores each element's exact hidden state —
+//     a hint that already faded stays hidden;
+// 17. (ticket #287) P never engages while a menu is open (start or pause);
+// 18. (ticket #287) the pause EVENT ends photo mode however the pause
+//     arrived — no keydown required;
+// 19. (banked #286) a held (repeated) Esc keydown does not toggle the menu;
+// 20. (ticket #287) C saves the view in the keydown's own task: renderFrame
+//     runs, canvas.toBlob captures image/png, a temporary <a download>
+//     clicks the object URL, the revoke waits 1000 ms; lastPhoto/lastPhotoBlob
+//     report the metadata and the retained blob; the name increments per save
+//     and the save works outside photo mode; a repeated or modified C does
+//     not save; a failed capture records nothing.
 //
 // Run: node tests/shell.test.mjs
 // ================================================================
@@ -78,20 +91,25 @@ class FakeEvent {
 
 const makeElement = (name, document) => {
   const classes = new Set();
+  const attributes = new Map();
   const bus = makeBus();
   const el = {
     name,
     hidden: false,
     value: "",
     classes,
+    attributes,
     classList: {
       add: (c) => classes.add(c),
       remove: (c) => classes.delete(c),
       contains: (c) => classes.has(c),
     },
+    setAttribute(key, val) { attributes.set(key, val); },
+    hasAttribute(key) { return attributes.has(key); },
     focus() { document.activeElement = el; },
     blur() { if (document.activeElement === el) document.activeElement = null; },
     click() { bus.dispatchEvent({ type: "click", target: el }); },
+    remove() {},
     addEventListener: bus.addEventListener,
     dispatchEvent: bus.dispatchEvent,
   };
@@ -130,12 +148,20 @@ const makeFakeTimers = () => {
 };
 
 // lockMode: "grant" resolves, "reject" rejects the promise (the headless
-// and iframe world), "throw" throws synchronously.
+// and iframe world), "throw" throws synchronously. The toBlob double
+// records the capture type and hands the callback a fake png blob — or
+// null when failBlob is set (the failed-capture edge).
 const makeCanvas = (lockMode = "grant") => {
   const bus = makeBus();
   return {
     addEventListener: bus.addEventListener,
     dispatchEvent: bus.dispatchEvent,
+    toBlobCalls: [],
+    failBlob: false,
+    toBlob(callback, type) {
+      this.toBlobCalls.push({ type });
+      callback(this.failBlob ? null : { type: "image/png", size: 4321 });
+    },
     requestPointerLock() {
       if (lockMode === "throw") throw new Error("denied");
       if (lockMode === "reject") return Promise.reject(new Error("denied"));
@@ -186,15 +212,61 @@ const makeSurfaces = (options = {}) => {
   };
 
   const canvas = makeCanvas(lockMode);
+  // Every element the surfaces own, so the document's querySelectorAll can
+  // find the data-chrome nodes the way the real DOM does.
+  const registry = [];
+  const make = (name) => {
+    const el = makeElement(name, document);
+    registry.push(el);
+    return el;
+  };
   const els = {
-    start: makeElement("start", document),
-    pause: makeElement("pause", document),
-    hint: makeElement("hint", document),
-    pauseButton: makeElement("pauseButton", document),
-    walk: makeElement("walk", document),
-    resume: makeElement("resume", document),
-    restart: makeElement("restart", document),
-    slider: makeElement("slider", document),
+    start: make("start"),
+    pause: make("pause"),
+    hint: make("hint"),
+    pauseButton: make("pauseButton"),
+    walk: make("walk"),
+    resume: make("resume"),
+    restart: make("restart"),
+    slider: make("slider"),
+  };
+  // The markup's photo-mode tags (stillwater/index.html, ticket #287): the
+  // walk's own chrome. The panels carry none — they are menus, not chrome.
+  els.hint.setAttribute("data-chrome", "");
+  els.pauseButton.setAttribute("data-chrome", "");
+
+  // The save surfaces (ticket #287): createElement makes an anchor double
+  // that records every click; body accepts the append; the URL double
+  // records the object URLs created and revoked.
+  document.anchors = [];
+  document.anchorClicks = [];
+  document.createElement = (tag) => {
+    const el = make(tag);
+    el.click = () => { document.anchorClicks.push(el); };
+    document.anchors.push(el);
+    return el;
+  };
+  document.body = make("body");
+  document.body.children = [];
+  document.body.appendChild = (child) => {
+    document.body.children.push(child);
+    return child;
+  };
+  document.querySelectorAll = (selector) => {
+    if (selector !== "[data-chrome]") return [];
+    return registry.filter((el) => el.hasAttribute("data-chrome"));
+  };
+  const urls = {
+    created: [],
+    revoked: [],
+    serial: 0,
+    createObjectURL() {
+      this.serial += 1;
+      const url = `blob:stillwater-${this.serial}`;
+      this.created.push(url);
+      return url;
+    },
+    revokeObjectURL(url) { this.revoked.push(url); },
   };
 
   // The audio port double: it records every call and mimics the sound
@@ -215,7 +287,7 @@ const makeSurfaces = (options = {}) => {
   });
 
   return {
-    timers, window, windowBus, document, canvas, els, audio,
+    timers, window, windowBus, document, canvas, els, audio, urls,
     lockMode,
     pressKey(code, extra = {}) {
       window.dispatchEvent({ type: "keydown", code, ...extra });
@@ -252,9 +324,9 @@ const makeShellOn = (kit, extra = {}) => {
   return { shell, restarts, envState };
 };
 
-const makeEnv = (options = {}) => {
+const makeEnv = (options = {}, shellExtra = {}) => {
   const kit = makeSurfaces(options);
-  const { shell, restarts, envState } = makeShellOn(kit);
+  const { shell, restarts, envState } = makeShellOn(kit, shellExtra);
   return { ...kit, shell, restarts, envState };
 };
 
@@ -554,6 +626,157 @@ const HINT_FADE_MS = tokens.durations.slow;
   env.releaseLock(); // pointer-lock loss arrives as the pause event
   check("losing pointer lock during the walk opens the menu",
     env.shell.phase === "paused" && !env.els.pause.hidden);
+}
+
+// --- 16. photo mode: the toggle and the exact restore (ticket #287) ------------
+{
+  const env = makeEnv();
+  env.els.walk.click();
+  env.pressKey("KeyP");
+  const engaged = env.shell.photoMode === true
+    && env.els.hint.hidden
+    && env.els.pauseButton.hidden;
+  env.pressKey("KeyP");
+  const restored = env.shell.photoMode === false
+    && !env.els.hint.hidden
+    && !env.els.pauseButton.hidden;
+  check("P toggles photo mode while walking: every [data-chrome] element hides, P again restores",
+    engaged && restored,
+    `engaged=${engaged} restored=${restored}`);
+}
+{
+  const env = makeEnv();
+  env.els.walk.click();
+  env.timers.advance(HINT_HOLD_MS + HINT_FADE_MS); // the hint fully fades first
+  const hintWasHidden = env.els.hint.hidden;
+  env.pressKey("KeyP");
+  env.pressKey("KeyP");
+  check("P restores the chrome exactly: a hint that faded before photo mode stays hidden",
+    hintWasHidden && env.shell.photoMode === false
+    && env.els.hint.hidden && !env.els.pauseButton.hidden);
+}
+
+// --- 17. photo mode never engages while a menu is open --------------------------
+{
+  const env = makeEnv();
+  env.pressKey("KeyP"); // the start screen
+  const quietOnStart = env.shell.photoMode === false;
+  env.els.walk.click();
+  env.firePause();
+  env.timers.advance(1);
+  env.pressKey("KeyP"); // the pause menu is up
+  const quietOnPause = env.shell.photoMode === false;
+  check("photo mode never engages while a menu is open (start or pause)",
+    quietOnStart && quietOnPause);
+}
+
+// --- 18. the pause event ends photo mode (ticket #287) --------------------------
+{
+  const env = makeEnv();
+  env.els.walk.click();
+  env.pressKey("KeyP");
+  const wasOn = env.shell.photoMode === true;
+  // The browser can consume Esc to release the pointer lock, so the page may
+  // get no keydown at all: the EVENT is the trigger, not the key.
+  env.firePause();
+  check("the pause event ends photo mode however the pause arrived",
+    wasOn && env.shell.photoMode === false
+    && env.shell.phase === "paused" && !env.els.pause.hidden);
+}
+
+// --- 19. a held Esc does not toggle (banked from #286) --------------------------
+{
+  const env = makeEnv();
+  env.els.walk.click();
+  env.pressKey("Escape", { repeat: true });
+  const heldWhileWalking = env.shell.phase === "walking" && env.els.pause.hidden;
+  env.firePause();
+  env.timers.advance(1); // the open-flag of the press that opened clears
+  env.pressKey("Escape", { repeat: true });
+  const heldWhilePaused = env.shell.phase === "paused" && !env.els.pause.hidden;
+  check("a held (repeated) Esc keydown does not toggle the pause menu",
+    heldWhileWalking && heldWhilePaused,
+    `heldWhileWalking=${heldWhileWalking} heldWhilePaused=${heldWhilePaused}`);
+}
+
+// --- 20. the save (ticket #287) -------------------------------------------------
+// The photo env: the same surfaces plus the render port the scene injects
+// (composer.render) and the URL double.
+const makePhotoEnv = () => {
+  const kit = makeSurfaces();
+  const renders = [];
+  const { shell } = makeShellOn(kit, {
+    renderFrame: () => renders.push(1),
+    urls: kit.urls,
+  });
+  return { ...kit, shell, renders };
+};
+{
+  const env = makePhotoEnv();
+  env.els.walk.click();
+  env.pressKey("KeyC");
+  // The render and the toBlob capture run in the keydown's own task; the
+  // anchor click follows the blob.
+  const renderedInTask = env.renders.length === 1;
+  const captureType = env.canvas.toBlobCalls.at(-1)?.type;
+  const anchor = env.document.anchors.at(-1);
+  const clickedInTask = env.document.anchorClicks.length === 1
+    && anchor?.download === "stillwater-1.png"
+    && anchor?.href === env.urls.created.at(-1);
+  const meta = env.shell.lastPhoto();
+  const blobKept = env.shell.lastPhotoBlob() != null;
+  check("C saves the view in the keydown's task: render, png capture, download anchor, metadata",
+    renderedInTask && captureType === "image/png" && clickedInTask
+    && meta?.type === "image/png" && meta?.size === 4321
+    && meta?.name === "stillwater-1.png" && blobKept,
+    `renders=${env.renders.length} type=${captureType} meta=${JSON.stringify(meta)}`);
+  // The revoke waits until after the click is handled.
+  env.timers.advance(999);
+  const notYetRevoked = env.urls.revoked.length === 0;
+  env.timers.advance(1);
+  const revokedAfter = env.urls.revoked.length === 1
+    && env.urls.revoked[0] === env.urls.created.at(-1);
+  check("the object URL revoke waits 1000 ms, after the click is handled",
+    notYetRevoked && revokedAfter);
+}
+{
+  const env = makePhotoEnv();
+  env.els.walk.click();
+  env.pressKey("KeyP"); // photo mode on
+  env.pressKey("KeyC");
+  const inside = env.shell.lastPhoto()?.name;
+  env.pressKey("KeyP"); // photo mode off
+  env.pressKey("KeyC");
+  const outside = env.shell.lastPhoto()?.name;
+  check("the save works inside and outside photo mode and the name increments per save",
+    inside === "stillwater-1.png" && outside === "stillwater-2.png",
+    `inside=${inside} outside=${outside}`);
+}
+{
+  const env = makePhotoEnv();
+  env.els.walk.click();
+  env.pressKey("KeyC", { repeat: true });
+  env.pressKey("KeyC", { ctrlKey: true });
+  env.pressKey("KeyC", { metaKey: true });
+  env.pressKey("KeyC", { altKey: true });
+  const heldQuiet = env.renders.length === 0 && env.document.anchorClicks.length === 0;
+  env.pressKey("KeyC");
+  const freshWorks = env.renders.length === 1
+    && env.shell.lastPhoto()?.name === "stillwater-1.png";
+  check("a held or modified C does not save; a fresh press does",
+    heldQuiet && freshWorks,
+    `heldQuiet=${heldQuiet} freshWorks=${freshWorks}`);
+}
+{
+  const env = makePhotoEnv();
+  env.els.walk.click();
+  env.pressKey("KeyC");
+  env.canvas.failBlob = true; // the capture hands back no blob
+  env.pressKey("KeyC");
+  const meta = env.shell.lastPhoto();
+  check("a failed capture records nothing and clicks no anchor",
+    meta?.name === "stillwater-1.png" && env.document.anchorClicks.length === 1
+    && env.canvas.toBlobCalls.length === 2);
 }
 
 console.log(`\n${failed === 0 ? "all checks passed" : `${failed} check(s) failed`}`);

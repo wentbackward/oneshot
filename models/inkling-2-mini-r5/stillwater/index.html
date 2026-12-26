@@ -186,11 +186,13 @@
 </head>
 <body>
 <!-- The in-world hint (ticket 286): shown for a moment after Walk, then
-     faded out. Hidden until the shell reveals it. -->
-<p id="stillwater-hint" class="hint" hidden>WASD to walk · mouse to look · Esc for menu</p>
+     faded out. Hidden until the shell reveals it. Photo mode (ticket 287)
+     hides it through the data-chrome tag. -->
+<p id="stillwater-hint" class="hint" hidden data-chrome>WASD to walk · mouse to look · Esc for menu</p>
 <!-- The touch-screen pause button (STANDARDS §4.1.2, ticket 286): visible
-     only during the walk; the exit chip it reuses carries the tap target. -->
-<button id="stillwater-pause-button" class="exit pause-button" type="button" hidden>Pause</button>
+     only during the walk; the exit chip it reuses carries the tap target.
+     Photo mode (ticket 287) hides it through the data-chrome tag. -->
+<button id="stillwater-pause-button" class="exit pause-button" type="button" hidden data-chrome>Pause</button>
 <!-- The start panel (ticket 286): up on load, over the running canvas —
      the valley at dusk stays visible and moving softly behind it. -->
 <div id="stillwater-start" class="overlay" role="group" aria-label="Start screen">
@@ -198,6 +200,9 @@
     <h1 class="title">Stillwater</h1>
     <p class="subtitle">Walk the valley</p>
     <p class="controls">WASD move · mouse look · time slider and [ ] keys · Esc menu · F full screen</p>
+    <!-- The photo-mode and save rows (ticket 287): the summary is the only
+         place a player learns the controls, so both keys are named here. -->
+    <p class="controls">P photo mode · C save a photo</p>
     <button id="stillwater-walk" class="menu-button primary" type="button">Walk</button>
     <!-- The valley ticket's exit link, MOVED into the panel, not copied:
          this one element is the start screen's exit (ticket 286). -->
