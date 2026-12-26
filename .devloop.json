@@ -44,6 +44,7 @@
   "stages": [
     {
       "name": "design",
+      "prepare_seconds": 420,
       "role": "design-reviewer",
       "at": "review",
       "paths": [
@@ -71,6 +72,7 @@
     },
     {
       "name": "look",
+      "prepare_seconds": 420,
       "role": "look-critic",
       "at": "review",
       "paths": [
