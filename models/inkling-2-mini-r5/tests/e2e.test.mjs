@@ -252,6 +252,10 @@ try {
       await new Promise((r) => setTimeout(r, 100));
     }
     window.__bootMarker = true;
+    // Idle the loop from here until the walk window: every CLI call in a
+    // paused main thread lands in ~100 ms instead of queueing behind a
+    // software-rendered frame (the gate-fit lever, ticket 290).
+    window.__stillwaterDebug.setRenderPaused(true);
     const start = document.getElementById("stillwater-start");
     const walkBtn = document.getElementById("stillwater-walk");
     const rect = walkBtn.getBoundingClientRect();
@@ -306,19 +310,21 @@ try {
   await browser("mouse", "up", "left");
   await browser("press", "]");
   await browser("press", "]");
-  const after = await evalJson(`(async () => { ${pollHead(18000)}
+  const after = await evalJson(`(async () => { window.__stillwaterDebug.setRenderPaused(false); ${pollHead(18000)}
     const s = window.__stillwaterDebug.getState();
     const moved = Math.hypot(s.walk.x - ${before.x}, s.walk.z - ${before.z}) > 0.05;
     const looked = Math.abs(s.walk.yaw - ${before.yaw}) > 1e-4;
     const skyChanged = Math.abs(s.sample.sunElevation - ${before.sun}) > 1e-9;
     if (moved && looked && skyChanged) {
       window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyW", key: "w", bubbles: true }));
+      window.__stillwaterDebug.setRenderPaused(true);
       return { moved, looked, skyChanged, target: s.target, time: s.time };
     }
     await new Promise((r) => setTimeout(r, 150));
   }
   const s = window.__stillwaterDebug.getState();
   window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyW", key: "w", bubbles: true }));
+  window.__stillwaterDebug.setRenderPaused(true);
   return { timedOut: true,
     moved: Math.hypot(s.walk.x - ${before.x}, s.walk.z - ${before.z}) > 0.05,
     looked: Math.abs(s.walk.yaw - ${before.yaw}) > 1e-4,
@@ -333,7 +339,7 @@ try {
   // ---- 4. photo mode and the save, in one eval ---------------------------------
   await browser("press", "p");
   await browser("press", "c");
-  const photo = await evalJson(`(async () => { ${pollHead(18000)}
+  const photo = await evalJson(`(async () => { window.__stillwaterDebug.setRenderPaused(false); ${pollHead(18000)}
     const info = window.__stillwaterDebug.lastPhoto();
     if (info) {
       const s = window.__stillwaterDebug.getState();
@@ -341,12 +347,13 @@ try {
       const blob = window.__stillwaterDebug.lastPhotoBlob();
       const buf = new Uint8Array(await blob.arrayBuffer());
       const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+      window.__stillwaterDebug.setRenderPaused(true);
       return { info, blobSize: blob.size, magic: sig.every((b, i) => buf[i] === b),
         photoMode: s.photoMode, chromeCount: nodes.length,
         chromeAllHidden: nodes.every((el) => el.hidden) };
     }
     await new Promise((r) => setTimeout(r, 100));
-  } return { timedOut: true }; })()`);
+  } window.__stillwaterDebug.setRenderPaused(true); return { timedOut: true }; })()`);
   check("P hides every data-chrome element and C saves a PNG blob: image/png, size above zero, PNG magic",
     !!photo.info && photo.info.type === "image/png" && photo.info.size > 0
     && photo.blobSize > 0 && photo.magic === true
@@ -416,6 +423,7 @@ try {
         const link = document.getElementById("stillwater-exit-start");
         const res = await fetch(link.href);
         const text = await res.text();
+        window.__stillwaterDebug.setRenderPaused(true);
         return { bootMarkerGone: window.__bootMarker === undefined,
           checked: document.getElementById("stillwater-inverty").checked,
           stored: s.settings.invertY, applied: s.walk.invertY, phase: s.phase,
@@ -425,6 +433,7 @@ try {
       await new Promise((r) => setTimeout(r, 100));
     }
     const s = window.__stillwaterDebug.getState();
+    window.__stillwaterDebug.setRenderPaused(true);
     return { bootMarkerGone: window.__bootMarker === undefined, timedOut: true,
       checked: document.getElementById("stillwater-inverty").checked,
       stored: s.settings.invertY, applied: s.walk.invertY, phase: s.phase };
@@ -473,7 +482,7 @@ try {
     await new Promise((r) => setTimeout(r, 100));
   } return false; })()`);
   await clickSel("#stillwater-restart");
-  const restarted = await evalJson(`(async () => { ${pollHead(10000)}
+  const restarted = await evalJson(`(async () => { window.__stillwaterDebug.setRenderPaused(false); ${pollHead(10000)}
     const s = window.__stillwaterDebug.getState();
     if (s.phase === "start") {
       return { phase: s.phase,
