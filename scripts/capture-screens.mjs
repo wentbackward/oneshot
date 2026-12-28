@@ -115,11 +115,10 @@ for (let i = 0; i < args.length; i += 1) {
 if (!opt.out) usage("--out is required");
 if (opt.root) root = path.resolve(opt.root);
 if (!opt.sandbox) {
-  try {
-    opt.sandbox = path.join("models", readFileSync(path.join(root, "ACTIVE_MODEL"), "utf8").trim());
-  } catch {
-    usage("no --sandbox and no ACTIVE_MODEL file");
-  }
+  let slug = "";
+  try { slug = readFileSync(path.join(root, "ACTIVE_MODEL"), "utf8").trim(); } catch { /* no file */ }
+  if (!slug) usage("no --sandbox and no ACTIVE_MODEL file");
+  opt.sandbox = path.join("models", slug);
 }
 const sandbox = path.resolve(root, opt.sandbox);
 if (!existsSync(sandbox) || path.relative(root, sandbox).startsWith("..")) usage(`no sandbox at ${opt.sandbox}`);

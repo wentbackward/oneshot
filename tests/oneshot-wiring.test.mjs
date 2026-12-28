@@ -6,7 +6,8 @@
 //
 //   1. Sandboxes — every models/<slug>/ has a valid model.json (slug
 //      equals the folder), an AGENTS.md and a checks.json gate;
-//      ACTIVE_MODEL names one of them.
+//      ACTIVE_MODEL names one of them, or the file is absent (no model
+//      under test).
 //   2. Picker — index.html is the fresh output of
 //      scripts/build-hub.mjs (no hand edits).
 //   3. Dockerfile — serves exactly the packaged tree dist/oneshot/,
@@ -65,7 +66,8 @@ for (const slug of slugs) {
   });
 }
 
-check("ACTIVE_MODEL names an existing sandbox", () => {
+check("ACTIVE_MODEL is absent (no model under test) or names an existing sandbox", () => {
+  if (!existsSync(path.join(root, "ACTIVE_MODEL"))) return;
   const active = read("ACTIVE_MODEL").trim();
   assert(slugs.includes(active), `ACTIVE_MODEL is "${active}", not one of [${slugs.join(", ")}]`);
 });

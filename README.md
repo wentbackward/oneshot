@@ -57,6 +57,11 @@ refresh the picker (the gate fails until you do).
 To return to a model you tested before, run `scripts/use-model.sh <slug>`,
 then `git push`.
 
+To test no model at all, run `scripts/use-model.sh --disable`. It removes
+`ACTIVE_MODEL` and commits the removal. No model is under test: agents pick
+up no model ticket, and the dev loop's design stage refuses to capture a
+sandbox.
+
 ### Start a model's run over
 
 To throw away a run and build again from nothing (for example after the

@@ -10,6 +10,9 @@ so the results can be compared side by side (see `README.md`).
   `models/<slug>/`. Work ONLY inside it, from the first step to the last.
   Then read that folder's own `AGENTS.md`: it holds the sandbox's rules,
   and it wins where it differs from this file.
+- **If `ACTIVE_MODEL` is absent or empty,** no model is under test. Pick up
+  no ticket labelled `model:<slug>` and build no product. Ask the operator
+  (`scripts/use-model.sh --disable` created this state).
 - Other folders under `models/` belong to other models. Ignore them. Never
   read, copy, edit, list or extend another model's sandbox, even when it
   already has the product you are asked to build. Each model must solve the
@@ -76,7 +79,8 @@ sandboxes run all three in their `checks.json`.
   or loses a product.
 - `about.html` — static purpose + credits page.
 - `scripts/new-model.sh <slug> "<Name>"` — create a sandbox (and commit it).
-  `scripts/use-model.sh <slug>` — make it active (and commit `ACTIVE_MODEL`).
+  `scripts/use-model.sh <slug>` — make it active (and commit `ACTIVE_MODEL`);
+  `--disable` removes it (no model under test).
   `scripts/remove-model.sh <slug>` — delete a sandbox that is not active (and
   commit). `scripts/fresh-run.sh --apply` — clear earlier runs' open
   tickets, worktrees and loop reports before a new session. These are for
