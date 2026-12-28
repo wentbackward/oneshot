@@ -4,8 +4,8 @@
   "notes_dir": "~/.multipi/oneshot/notes/{{sandbox}}",
   "reports_dir": "~/.multipi/oneshot/reports/{{sandbox}}",
   "docs": {
-    "prd": "FISHTANK.PRD.md",
-    "ledger": "models/{{sandbox}}/docs/FISHTANK-PROGRESS.md",
+    "prd": "MINEWORLD.PRD.md",
+    "ledger": "models/{{sandbox}}/docs/MINEWORLD-PROGRESS.md",
     "decisions": "models/{{sandbox}}/docs/DECISIONS.md"
   },
   "fast_check": "",
