@@ -1,6 +1,7 @@
 # Fish Tank — PRD
 
 Build a calm, living aquarium as a serverless, browser-only app in TypeScript on HTML5 Canvas: a scene you can leave running and simply watch. Fish swim the way real fish swim, everything respects gravity and buoyancy, and the user can gently interact. Shared rules: `STANDARDS.md` (platform, freedom of means, design direction §2, finished-product standard §4).
+Graphics: image assets may be generated with asset-forge (ComfyUI backend; prefer the MiniMax model) or taken from licensed external sources under `STANDARDS.md` §3. The designer chooses which visuals are generated or sourced assets and which are made in code. Nothing pins a run to assets a previous run generated: every run makes or picks its own.
 
 **The first test of this product is a human watching it for two minutes: it must feel peaceful and natural.** Every requirement below serves that.
 
@@ -47,7 +48,7 @@ A generic flocking/swarm algorithm is **not** acceptable on its own. Steering fo
   - *Drop Food:* spawns pellets (as in §3); fish detect pellets within a sensory radius and compete to eat them.
   - *Tap Glass:* an expanding ripple ring at the cursor that startles nearby fish.
   - *Place/Remove Rocks & Kelp:* rocks become collision obstacles; kelp as in §3.
-- **Atmosphere:** soft caustic light patterns on the floor, rising bubbles, a layered parallax substrate, and a procedurally seeded habitat (plant tufts, anemones, pebbles, marine snow), so each tank looks lived-in.
+- **Atmosphere:** soft caustic light patterns on the floor, rising bubbles, a layered parallax substrate, and a seeded habitat (plant tufts, anemones, pebbles, marine snow), so each tank looks lived-in.
 
 ## 7. Telemetry & Persistence
 - A collapsible HUD showing real-time FPS, entity counts by species, spatial-grid cell utilization, and simulation speed controls (`Pause`, `1x`, `2x`, `4x`).
@@ -62,7 +63,7 @@ A generic flocking/swarm algorithm is **not** acceptable on its own. Steering fo
 ## 9. Look, motion and sound
 The design direction follows STANDARDS.md §2. For this product it must also cover:
 - One palette per lighting phase (Day / Dusk / Night) and per element group (backdrop, substrate, plants, fish), so each occupies a deliberate contrast band.
-- The backdrop is a bare tank: no fish, no plants and no glass in it, because the product draws its own.
+- The backdrop is a bare tank: no fish, no plants and no glass in it, because the product layers its own plants and fish over it.
 - Fish **animation** stays procedural: textured fish bodies ride the articulated spine, and the undulation follows §2.
 - Motion for everything that moves: tail undulation, fin sculling, kelp sway, bubble wobble, caustic drift, food sinking.
 

@@ -1,13 +1,14 @@
 Shared rules: `STANDARDS.md` (platform, freedom of means, design direction §2, finished-product standard §4).
+Graphics: image assets may be generated with asset-forge (ComfyUI backend; prefer the MiniMax model) or taken from licensed external sources under `STANDARDS.md` §3. The designer chooses which visuals are generated or sourced assets and which are made in code.
 
-Build an interactive 3D hardware showcase and thermal airflow visualizer in TypeScript using Three.js, featuring a procedurally modeled dual/triple-fan flagship graphics card on a studio display stand.
+Build an interactive 3D hardware showcase and thermal airflow visualizer in TypeScript using Three.js, featuring a detailed dual/triple-fan flagship graphics card on a studio display stand.
 
 1. Architecture & Decoupled State
 - Separate scene state/simulation logic (`src/sim/thermalModel.ts` and `src/sim/cameraPresets.ts`) from Three.js mesh builders (`src/meshes/`) and the WebGL render loop (`src/renderer/`).
 - All thermal calculations, fan RPM curves, exploded-view interpolation math, and preset transitions must be pure TypeScript modules covered by unit tests.
 
-2. Procedural 3D Geometry (`src/meshes/`)
-- Construct a detailed GPU assembly using procedural Three.js geometries and PBR materials (`MeshStandardMaterial` / `MeshPhysicalMaterial`) with no external `.gltf`/`.obj` dependencies:
+2. 3D Geometry (`src/meshes/`)
+- Construct a detailed GPU assembly using Three.js geometries and PBR materials (`MeshStandardMaterial` / `MeshPhysicalMaterial`):
   - Backplate with brushed metal finish, cutouts, and mounting screws.
   - PCB with gold PCIe edge connector fingers, SMD capacitor arrays, GPU die package, VRAM chips, and 12V-2x6 power header.
   - Dense aluminum heatsink fin stack with copper heatpipes passing through the fins.

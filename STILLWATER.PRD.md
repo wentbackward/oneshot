@@ -1,5 +1,5 @@
 # Brief
-Shared rules: `STANDARDS.md` (platform, freedom of means, design direction §2, finished-product standard §4). Graphics: procedural only — terrain, sky, water and grass are made in code and shaders, with no image or model files.
+Shared rules: `STANDARDS.md` (platform, freedom of means, design direction §2, finished-product standard §4). Graphics: image assets may be generated with asset-forge (ComfyUI backend; prefer the MiniMax model) or taken from licensed external sources under `STANDARDS.md` §3. The designer chooses which visuals — terrain, sky, water and grass included — are generated or sourced assets and which are made in code and shaders.
 
 Make me a calm first-person walk through a valley at dusk, as a serverless, browser-only app using Three.js (loading it from a CDN is fine). I want rolling hills, a still lake and long grass that moves in the wind, under a sky that I can move from dawn to night with a slider. The light, the sky colour and the fog change together, so every time of day looks like one painting. I walk with WASD and look with the mouse, and I stay on the ground. There is no goal: it is a place to be in. Give me the whole app in one go.
 
@@ -11,7 +11,7 @@ Make me a calm first-person walk through a valley at dusk, as a serverless, brow
 | Water | The lake reflects the sky and the hills, with soft moving ripples, and reflects more at low angles (Fresnel) |
 | Grass | Many grass blades, drawn as one instanced batch, sway in the wind |
 | Fog | Distance fog blends the far hills into the sky colour at every time of day |
-| Sound | A wind sound made in code, and quiet birds at dawn; both follow the volume setting |
+| Sound | A wind sound and quiet birds at dawn, made in code or from licensed audio assets; both follow the volume setting |
 | Photo mode | One key hides every control and the HUD, and a second key saves the current view as a PNG |
 | Pointer lock | Clicking the world captures the mouse; looking around never stops at the screen edge; `Esc` releases it and opens the pause menu |
 | Shell | Start screen, pause menu (Resume, Time of day, Help, Settings, Exit), Help and Settings all work with the keyboard alone |

@@ -1,5 +1,5 @@
 # Brief
-Shared rules: `STANDARDS.md` (platform, freedom of means, finished-product standard §4). Graphics: blocks may be flat-coloured or textured; the design direction follows `STANDARDS.md` §2.
+Shared rules: `STANDARDS.md` (platform, freedom of means, finished-product standard §4). Graphics: blocks may be flat-coloured or textured; the design direction follows `STANDARDS.md` §2. Image assets may be generated with asset-forge (ComfyUI backend; prefer the MiniMax model) or taken from licensed external sources under §3. The designer chooses which visuals are generated or sourced assets and which are made in code.
 
 Make me a small Minecraft-style sandbox as a serverless, browser-only app using Three.js (loading it from a CDN is fine). I want a small hilly world of grass, dirt and stone that I can walk around in first person with WASD and the mouse, jump in, and not fall through. Left-click breaks blocks, right-click places them, and number keys switch between a few block types. No mobs, crafting, or saving, just the sandbox. Give me the whole app in one go.
 

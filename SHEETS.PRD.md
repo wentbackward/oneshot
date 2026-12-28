@@ -1,6 +1,7 @@
 # Spreadsheet application
 
 Shared rules: `STANDARDS.md` (platform, freedom of means, look and sound §2, finished-product standard §4).
+Graphics: image assets may be generated with asset-forge (ComfyUI backend; prefer the MiniMax model) or taken from licensed external sources under `STANDARDS.md` §3. The designer chooses which visuals are generated or sourced assets and which are made in code.
 
 Build a spreadsheet application as a serverless, browser-only app. A person who knows Microsoft Excel or Google Sheets can open their files in it and work without help. The product has its own name and its own look: it does not copy the name, logo or look of another product.
 

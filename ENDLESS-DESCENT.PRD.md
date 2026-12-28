@@ -1,4 +1,5 @@
 Shared rules: `STANDARDS.md` (platform, freedom of means, design direction §2, finished-product standard §4).
+Graphics: image assets may be generated with asset-forge (ComfyUI backend; prefer the MiniMax model) or taken from licensed external sources under `STANDARDS.md` §3. The designer chooses which visuals are generated or sourced assets and which are made in code.
 
 # Product Requirements Document: "The Endless Descent"
 
