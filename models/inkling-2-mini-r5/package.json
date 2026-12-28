@@ -1,8 +1,0 @@
-{
-  "name": "inkling-2-mini-r5-sandbox",
-  "private": true,
-  "type": "module",
-  "devDependencies": {
-    "three": "0.187.0"
-  }
-}
