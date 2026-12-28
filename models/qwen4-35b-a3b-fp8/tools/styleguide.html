@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MineWorld styleguide</title>
+<link rel="stylesheet" href="../mineworld/style/tokens.css">
+<style>
+  /* Reference screen for ticket 303. Every design value below is a
+     token reference; the values live only in ../mineworld/style/tokens.css. */
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: var(--space-6);
+    background: var(--color-bg);
+    color: var(--color-text);
+    font-family: var(--font-ui);
+    font-weight: var(--font-weight-regular);
+    line-height: 1.5;
+  }
+  .page { max-inline-size: 46em; display: grid; gap: var(--space-5); }
+  .title { font-size: var(--text-xl); font-weight: var(--font-weight-bold); margin: 0; }
+  .body-text { font-size: var(--text-base); margin: 0; max-inline-size: 60ch; }
+  .caption { font-size: var(--text-sm); color: var(--color-text-quiet); margin: 0; }
+  .panel {
+    background: var(--color-panel);
+    border: var(--border-width) solid var(--color-raised);
+    border-radius: var(--radius-sm);
+    padding: var(--space-5);
+    display: grid;
+    gap: var(--space-5);
+  }
+  .group { display: grid; gap: var(--space-3); }
+  .row { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+  .button {
+    font-family: var(--font-ui);
+    font-size: var(--text-base);
+    font-weight: var(--font-weight-bold);
+    color: var(--color-text);
+    background: var(--color-raised);
+    border: var(--border-width) solid var(--color-raised);
+    border-radius: var(--radius-sm);
+    padding: var(--space-2) var(--space-4);
+    cursor: pointer;
+    transition: background-color var(--duration-fast) var(--ease-out),
+                border-color var(--duration-fast) var(--ease-out),
+                filter var(--duration-fast) var(--ease-out);
+  }
+  .button--primary {
+    background: var(--color-accent);
+    border-color: var(--color-accent);
+    color: var(--color-bg);
+  }
+  /* The state classes let a static capture show all four states; the
+     pseudo-classes give the same look to real interaction. */
+  .button:hover, .button.is-hover { filter: brightness(1.1); }
+  .button:focus-visible, .button.is-focus {
+    outline: var(--border-width) solid var(--color-accent);
+    outline-offset: var(--space-1);
+  }
+  .button:active, .button.is-active { filter: brightness(0.9); }
+  .hotbar { display: flex; gap: var(--space-2); }
+  .slot {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-1);
+    padding: var(--space-2);
+    background: var(--color-panel);
+    border: var(--border-width) solid var(--color-raised);
+    border-radius: var(--radius-sm);
+  }
+  .slot.is-selected { border-color: var(--color-accent); }
+  .slot__block { width: var(--space-6); aspect-ratio: 1; border-radius: var(--radius-sm); }
+  .slot__block--grass { background: var(--color-grass); }
+  .slot__block--dirt { background: var(--color-dirt); }
+  .slot__block--stone { background: var(--color-stone); }
+  .slot__key { font-family: var(--font-ui); font-size: var(--text-sm); color: var(--color-text-quiet); }
+  .swatches { display: flex; flex-wrap: wrap; gap: var(--space-4); }
+  .swatch { display: grid; justify-items: center; gap: var(--space-2); }
+  .swatch__chip {
+    width: var(--space-7);
+    aspect-ratio: 1;
+    border: var(--border-width) solid var(--color-raised);
+    border-radius: var(--radius-sm);
+  }
+  .swatch__chip--grass { background: var(--color-grass); }
+  .swatch__chip--dirt { background: var(--color-dirt); }
+  .swatch__chip--stone { background: var(--color-stone); }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none; animation: none; }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <h1 class="title">MineWorld styleguide</h1>
+  <p class="body-text">A small hilly world of grass, dirt and stone. Explore, break and build. Every value on this page is a token read from mineworld/style/tokens.css.</p>
+  <p class="caption">Reference screen for ticket 303. The world and the menus render with the same tokens.</p>
+  <section class="panel">
+    <div class="group">
+      <p class="caption">Buttons — default, hover, focus, active</p>
+      <div class="row">
+        <button class="button button--primary" type="button">Primary</button>
+        <button class="button is-hover" type="button">Hover</button>
+        <button class="button is-focus" type="button">Focus</button>
+        <button class="button is-active" type="button">Active</button>
+      </div>
+    </div>
+    <div class="group">
+      <p class="caption">Hotbar — digit keys, one selected slot</p>
+      <div class="hotbar">
+        <div class="slot is-selected">
+          <span class="slot__block slot__block--grass"></span>
+          <kbd class="slot__key">1</kbd>
+        </div>
+        <div class="slot">
+          <span class="slot__block slot__block--dirt"></span>
+          <kbd class="slot__key">2</kbd>
+        </div>
+        <div class="slot">
+          <span class="slot__block slot__block--stone"></span>
+          <kbd class="slot__key">3</kbd>
+        </div>
+      </div>
+    </div>
+    <div class="group">
+      <p class="caption">Blocks — the three world materials</p>
+      <div class="swatches">
+        <div class="swatch"><span class="swatch__chip swatch__chip--grass"></span><span class="caption">Grass</span></div>
+        <div class="swatch"><span class="swatch__chip swatch__chip--dirt"></span><span class="caption">Dirt</span></div>
+        <div class="swatch"><span class="swatch__chip swatch__chip--stone"></span><span class="caption">Stone</span></div>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

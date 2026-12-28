@@ -1,0 +1,71 @@
+/* MineWorld design tokens — ticket #303.
+ *
+ * The only file under mineworld/ or tools/ that defines design values.
+ * The direction text is docs/design/mineworld.md; every value below
+ * implements it. CSS uses the names with var(); the scene renderer reads
+ * the scene colours from this same file (getComputedStyle on :root, or by
+ * parsing it), so there is one source, never two lists.
+ */
+
+:root {
+  /* Surfaces: dark blue-tinted panels float over the world. */
+  --color-bg: #141b26; /* background */
+  --color-panel: #1b2432; /* floating panel */
+  --color-raised: #232f42; /* raised panel, buttons, slot frames */
+
+  /* Text: off-white, never pure white. */
+  --color-text: #e9eef5; /* normal */
+  --color-text-quiet: #a7b4c4; /* quiet, secondary */
+
+  /* Accent and aim: the one warm amber that draws the eye. */
+  --color-accent: #f5a83c; /* selected hotbar slot, focus ring, primary button */
+  --color-aim: #fff3d6; /* outline of the aimed block in the world */
+
+  /* Scene: read by the renderer, not only by CSS. */
+  --color-sky: #87b5e0;
+  --color-haze: #cfe0ee; /* horizon and fog */
+  --color-sun: #ffe3b3;
+  --color-fill: #bcd0e4;
+  --color-grass: #5f8f3e;
+  --color-dirt: #7a5a3d;
+  --color-stone: #8b8b90;
+
+  /* Type: one monospace family, the scale 14/16/20/25/31, weights 400/700. */
+  --font-ui: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas,
+    "Liberation Mono", "Courier New", monospace;
+  --text-sm: 14px; /* caption */
+  --text-base: 16px; /* body text sits here */
+  --text-md: 20px;
+  --text-lg: 25px;
+  --text-xl: 31px; /* title */
+  --font-weight-regular: 400;
+  --font-weight-bold: 700;
+
+  /* Space: steps 4..64, the only margins, gaps and paddings. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+
+  /* Shape: square 2 px corners on world-facing UI; 6 px for dialogs
+     and overlays; one border width. */
+  --radius-sm: 2px;
+  --radius-md: 6px;
+  --border-width: 2px;
+
+  /* Motion: one ease-out cubic curve. prefers-reduced-motion removes
+     menu slide and fade (transition: none; animation: none). */
+  --duration-fast: 100ms;
+  --duration-normal: 200ms;
+  --duration-slow: 400ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Sound: the mixer scales every cue by these levels. Cues are short
+     dry clicks and thuds, synthesised in code. */
+  --sound-master: 0.8;
+  --sound-effects: 1.0;
+}
