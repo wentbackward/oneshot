@@ -6,11 +6,11 @@
 
 ## Acceptance Criteria
 - [x] World: Loads into a hilly world with grass on top and dirt and stone below — #304
-- [ ] Movement: WASD walks, mouse looks around in first person — #305
-- [ ] Ground: Space jumps, and you land on blocks without phasing through — #305
+- [x] Movement: WASD walks, mouse looks around in first person — #305
+- [x] Ground: Space jumps, and you land on blocks without phasing through — #305
 - [ ] Break and place: Left-click removes the block you're aiming at, and right-click places one on the face you're aiming at — #309
 - [ ] Block switching: The number keys change the block type — #310
-- [ ] Pointer lock: Clicking the world captures the mouse; looking around never stops at the screen edge — #305
+- [x] Pointer lock: Clicking the world captures the mouse; looking around never stops at the screen edge — #305
 - [ ] Pointer lock: Esc releases it and opens the pause menu — #306
 - [ ] Shell: Start screen, pause menu (Resume, New world, Help, Settings, Exit) open and close — #308
 - [ ] Shell: Help and Settings all work with the keyboard alone — #308
