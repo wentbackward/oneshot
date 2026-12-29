@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MineWorld</title>
+<meta name="description" content="A small hilly world of grass, dirt and stone blocks, rendered in the browser with Three.js.">
+<link rel="stylesheet" href="style/tokens.css">
+<link rel="stylesheet" href="style/mineworld.css">
+<!-- An empty data-URI icon: the browser then never requests /favicon.ico,
+     keeping the console free of 404 errors during normal use. -->
+<link rel="icon" href="data:,">
+<script type="importmap">
+{
+  "imports": {
+    "three": "../vendor/three-0.187.0/build/three.module.js",
+    "three/addons/": "../vendor/three-0.187.0/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="scene" role="img" aria-label="A hilly world of grass, dirt and stone blocks under a soft blue sky"></canvas>
+<p id="fatal" class="notice" hidden></p>
+<noscript><p class="notice">MineWorld needs JavaScript to render its world.</p></noscript>
+<a class="exit-link" href="../../../index.html">Exit to site</a>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

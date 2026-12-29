@@ -2,10 +2,10 @@
 <!-- multipi:ledger prd=MINEWORLD.PRD.md -->
 
 ## Brief
-- [ ] A small Minecraft-style sandbox as a serverless, browser-only app using Three.js — #304
+- [x] A small Minecraft-style sandbox as a serverless, browser-only app using Three.js — #304
 
 ## Acceptance Criteria
-- [ ] World: Loads into a hilly world with grass on top and dirt and stone below — #304
+- [x] World: Loads into a hilly world with grass on top and dirt and stone below — #304
 - [ ] Movement: WASD walks, mouse looks around in first person — #305
 - [ ] Ground: Space jumps, and you land on blocks without phasing through — #305
 - [ ] Break and place: Left-click removes the block you're aiming at, and right-click places one on the face you're aiming at — #309

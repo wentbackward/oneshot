@@ -1,0 +1,37 @@
+{
+  "_comment": "Capture plan for scripts/capture-screens.mjs (ticket #304, look-stage requirement 8): the start overlook plus the walk view and the close-up of blocks the two references name. walk and close-up are desktop-only to keep the picture count down; the phone viewport judges the start screen. The views are set through window.mineworld.setView. The close-up carves a 5x5 pit to y = 8 with a grass floor and a two-block stone corner (review round 3, fix 5: an eye-height cut hillside that exposes grass cap over dirt over stone, like the reference cross-section), then stands at eye height inside the pit.",
+  "screens": [
+    {
+      "name": "start",
+      "steps": []
+    },
+    {
+      "name": "walk",
+      "sizes": [
+        "desktop"
+      ],
+      "steps": [
+        {
+          "eval": "(() => { const mw = window.mineworld; const h = (x, z) => { let y = 0; while (y < 40 && mw.get(x, y, z) !== 'air') y++; return y; }; mw.setView([70, h(70, 70) + 1.8, 70], [35, h(35, 35) + 1.0, 35]); })()"
+        },
+        {
+          "wait": 800
+        }
+      ]
+    },
+    {
+      "name": "closeup",
+      "sizes": [
+        "desktop"
+      ],
+      "steps": [
+        {
+          "eval": "(() => { const mw = window.mineworld; const ch = []; for (let x = 48; x <= 52; x++) { for (let z = 48; z <= 52; z++) { for (let y = 8; y < 13; y++) ch.push([x, y, z, 'air']); ch.push([x, 7, z, 'grass']); } } ch.push([52, 8, 52, 'stone'], [52, 9, 52, 'stone']); mw.setAll(ch); mw.setView([48.5, 8.8, 48.5], [52.5, 9.6, 52.5]); })()"
+        },
+        {
+          "wait": 800
+        }
+      ]
+    }
+  ]
+}
