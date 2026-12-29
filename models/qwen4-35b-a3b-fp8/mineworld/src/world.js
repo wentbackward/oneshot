@@ -1,17 +1,18 @@
 // world.js — the terrain shape and the block store. Ticket 304.
 //
 // One heightAt(x, z, seed) function shapes the terrain; the mesher, the
-// store builder and (later) the movement code all consume it, so the
-// height is never computed a second way. The store is a flat Uint8Array:
-// cell (x, y, z) holds one of four block values. get/set treat y = 0 like
-// any other cell, with no special case; below y = 0, outside the grid and
-// above the top row are air. Floor-crossing containment belongs to the
-// movement ticket.
+// store builder and the movement proofs all consume it, so the height is
+// never computed a second way. The store is a flat Uint8Array: cell
+// (x, y, z) holds one of four block values. get/set treat y = 0 like any
+// other cell, with no special case; below y = 0, outside the grid and
+// above the top row are air. Floor-crossing containment ships with the
+// movement ticket (305): player.js keeps the box inside the grid.
 //
 // The noise is the skill's ImprovedNoise recipe (threejs-oneshot §6): the
 // seed enters as the noise's third coordinate, so the same seed always
-// builds the same world.
-
+// builds the same world. The initial seed is a named constant of the
+// config module (ticket 305): config.js exports WORLD_SEED.
+//
 // The noise recipe is a checkout-local copy of the vendored three file
 // (mineworld/src/improved-noise.js): the vendored jsm file bare-imports
 // "three", which the gate's clean checkout (no node_modules) cannot
@@ -32,10 +33,6 @@ export const STONE = 3;
 
 export const BLOCK_NAMES = ["air", "grass", "dirt", "stone"];
 export const BLOCK_VALUES = Object.freeze({ air: AIR, grass: GRASS, dirt: DIRT, stone: STONE });
-
-// The seed is fixed until the New world ticket (308) reseeds it: a reload
-// rebuilds the identical world, which the determinism test requires.
-export const WORLD_SEED = 20261228;
 
 const perlin = new ImprovedNoise();
 

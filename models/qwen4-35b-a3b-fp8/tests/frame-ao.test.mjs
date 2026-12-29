@@ -66,7 +66,7 @@ test("frame: corner AO reaches the screen per vertex, darkening a join corner of
     mw.setAll(ch);
     // Eye 8 blocks above the sampled top face, tilted a hair so lookAt
     // stays off the up-vector degeneracy.
-    mw.setView([X0 + 2.5, T + 9, Z0 + 1.3], [X0 + 2.5, T + 1, Z0 + 1.5]);
+    mw.setView([X0 + 2.5, T + 9, Z0 + 1.3], [X0 + 2.5, T + 1, Z0 + 1.5], { static: true });
     st.key.castShadow = false;
     st.key.shadow.map?.dispose();
     st.key.shadow.map = null;
@@ -126,7 +126,7 @@ test("frame: every top of a flat plateau renders at the same full brightness", {
     // Eye 12 blocks above the plateau surface; every sample sits at least
     // two columns inside the pad, so its corner AO cells all read the open
     // sky the carve created.
-    mw.setView([X0 + 7, T + 13, Z0 + 6.8], [X0 + 7, T + 1, Z0 + 7]);
+    mw.setView([X0 + 7, T + 13, Z0 + 6.8], [X0 + 7, T + 1, Z0 + 7], { static: true });
     st.key.castShadow = false;
     st.key.shadow.map?.dispose();
     st.key.shadow.map = null;

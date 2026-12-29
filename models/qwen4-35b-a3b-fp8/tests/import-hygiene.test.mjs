@@ -27,12 +27,15 @@ const SANDBOX = path.resolve(import.meta.dirname, "..");
 // node-side module graph.
 const NODE_SIDE_ENTRIES = [
   "tests/atlas.test.mjs",
+  "tests/config.test.mjs",
   "tests/design-foundation.test.mjs",
   "tests/mesher-config.test.mjs",
 ];
 
 // The browser-side gate files: each must carry the skip wiring.
 const BROWSER_FILES = [
+  "tests/movement.test.mjs",
+  "tests/look.test.mjs",
   "tests/world.test.mjs",
   "tests/world-session.test.mjs",
   "tests/frame-ao.test.mjs",

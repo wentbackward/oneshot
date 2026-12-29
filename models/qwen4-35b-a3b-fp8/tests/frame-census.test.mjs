@@ -24,12 +24,13 @@ after(async () => {
   if (session) await session.close();
 });
 
-// The walk pose mirrors docs/design/mineworld.capture.json.
+// The walk pose mirrors docs/design/mineworld.capture.json. Static: the
+// census holds the pose it names until the next evaluate (#305 review r1).
 const setWalk = () =>
   session.page.evaluate(() => {
     const mw = window.mineworld;
     const h = (x, z) => window.__stackAt(x, z).height;
-    mw.setView([70, h(70, 70) + 1.8, 70], [35, h(35, 35) + 1.0, 35]);
+    mw.setView([70, h(70, 70) + 1.8, 70], [35, h(35, 35) + 1.0, 35], { static: true });
   });
 
 
@@ -76,7 +77,7 @@ test("frame: no magenta-family pixels touch any rendered face in start, walk or 
 test("frame: the sky keeps its blue body and the milky burn area collapses", { skip: BROWSER_SKIP_REASON }, async () => {
   // Back to the start overlook: the previous test moved the camera.
   await session.page.evaluate(() => {
-    window.mineworld.setView([86, 34, 86], [40, 10, 40]);
+    window.mineworld.setView([86, 34, 86], [40, 10, 40], { static: true });
   });
   const out = await session.page.evaluate(() => {
     const f = window.__grab(true);

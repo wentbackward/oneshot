@@ -27,12 +27,13 @@ after(async () => {
 // carved to y = 8 with a grass floor and a two-block stone corner, viewed
 // from eye height inside the pit so the grass-over-dirt-over-stone stack
 // shows like the reference cross-section (review round 3, fix 5).
-// The walk pose mirrors docs/design/mineworld.capture.json.
+// The walk pose mirrors docs/design/mineworld.capture.json. Static: the
+// census holds the pose it names until the next evaluate (#305 review r1).
 const setWalk = () =>
   session.page.evaluate(() => {
     const mw = window.mineworld;
     const h = (x, z) => window.__stackAt(x, z).height;
-    mw.setView([70, h(70, 70) + 1.8, 70], [35, h(35, 35) + 1.0, 35]);
+    mw.setView([70, h(70, 70) + 1.8, 70], [35, h(35, 35) + 1.0, 35], { static: true });
   });
 
 const CLOSEUP_PIT = `(() => {
@@ -46,7 +47,7 @@ const CLOSEUP_PIT = `(() => {
   }
   ch.push([52, 8, 52, "stone"], [52, 9, 52, "stone"]);
   mw.setAll(ch);
-  mw.setView([48.5, 8.8, 48.5], [52.5, 9.6, 52.5]);
+  mw.setView([48.5, 8.8, 48.5], [52.5, 9.6, 52.5], { static: true });
 })()`;
 
 // --------------------------------------------------------------------------
@@ -80,7 +81,7 @@ test("frame: no dirt face washes pale or clips in the walk view", { skip: BROWSE
   await session.page.evaluate(() => {
     const mw = window.mineworld;
     const h = (x, z) => window.__stackAt(x, z).height;
-    mw.setView([70, h(70, 70) + 1.8, 70], [35, h(35, 35) + 1.0, 35]);
+    mw.setView([70, h(70, 70) + 1.8, 70], [35, h(35, 35) + 1.0, 35], { static: true });
   });
   const out = await session.page.evaluate(() => {
     const f = window.__grab(true);
@@ -135,7 +136,7 @@ test("frame: lit dirt faces stay brown-orange, never salmon", { skip: BROWSER_SK
   // leaves the walk camera up, and the start sample must really sample the
   // start overlook (review round 4, should-fix 1).
   await session.page.evaluate(() => {
-    window.mineworld.setView([86, 34, 86], [40, 10, 40]);
+    window.mineworld.setView([86, 34, 86], [40, 10, 40], { static: true });
   });
   const startOut = await countSalmon(0.45);
   assert.ok(
@@ -167,7 +168,7 @@ test("frame: lit dirt faces stay brown-orange, never salmon", { skip: BROWSER_SK
 // threshold above the band the two probes beside the old wedge edge agree.
 test("frame: the fogged rim meets the sky without a seam and the sky carries no bloom wedge", { skip: BROWSER_SKIP_REASON }, async () => {
   await session.page.evaluate(() => {
-    window.mineworld.setView([86, 34, 86], [40, 10, 40]);
+    window.mineworld.setView([86, 34, 86], [40, 10, 40], { static: true });
   });
   const out = await session.page.evaluate(() => {
     const f = window.__grab(true);

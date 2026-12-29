@@ -86,11 +86,13 @@ export const SCENE_TUNING = {
   bloomThresholdDivisor: 8, // bloom threshold in HDR radiance, before the rolloff
   vignetteStrength: 0.35,
   vignetteSize: 0.8,
-  // Camera: an overlook from inside the south-east hills, looking across
-  // the world. Standing inside (not past the rim) keeps the outer walls —
-  // which moiré at grazing angles in software GL — out of the frame and
-  // matches the walk-view references; the rim ridge still hides the edge
-  // (review finding 5, decision logged).
+  // Camera: the stage's opening pose, an overlook from inside the
+  // south-east hills, looking across the world. Standing inside (not past
+  // the rim) keeps the outer walls — which moiré at grazing angles in
+  // software GL — out of the frame and matches the walk-view references;
+  // the rim ridge still hides the edge (review finding 5, decision logged).
+  // From the first frame the player body owns the camera (ticket 305); this
+  // pose seeds the fog-colour sample taken at start-up.
   cameraFov: 55,
   cameraNear: 0.1,
   cameraFar: 20000,

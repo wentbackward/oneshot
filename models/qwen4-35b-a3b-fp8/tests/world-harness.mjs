@@ -220,11 +220,19 @@ export async function createWorldSession({ width = 900, height = 540 } = {}) {
     browser,
     consoleErrors,
     pageErrors,
-    async openWorld() {
+    async openWorld({ presentation = true } = {}) {
       await page.goto(baseUrl + PAGE, { waitUntil: "load", timeout: 30_000 });
       await page.waitForFunction("window.mineworld && window.mineworld.ready === true", {
         timeout: READY_TIMEOUT_MS,
       });
+      // Simulation-only suites skip the composer render BEFORE the frame
+      // wait: the frame loop, physics, input and hooks keep running, and
+      // frames() advances at the rAF rate instead of the ~0.3 fps software
+      // GL render rate (ticket #305, review round 1 should-fix 2: the
+      // fixed wait must not eat the gate budget).
+      if (!presentation) {
+        await page.evaluate(() => window.mineworld.setPresentation(false));
+      }
       await page.waitForFunction("window.mineworld.frames() >= 2", { timeout: FRAME_TIMEOUT_MS });
       await page.evaluate(installSamplers);
     },

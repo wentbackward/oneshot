@@ -23,11 +23,12 @@ after(async () => {
   if (session) await session.close();
 });
 
+// Static: the census holds the pose it names (#305 review r1).
 const setWalk = () =>
   session.page.evaluate(() => {
     const mw = window.mineworld;
     const h = (x, z) => window.__stackAt(x, z).height;
-    mw.setView([70, h(70, 70) + 1.8, 70], [35, h(35, 35) + 1.0, 35]);
+    mw.setView([70, h(70, 70) + 1.8, 70], [35, h(35, 35) + 1.0, 35], { static: true });
   });
 
 // --------------------------------------------------------------------------
@@ -99,7 +100,7 @@ test("frame: shadowed flat tops stay readable while the sun still casts", { skip
       }
     }
     mw.setAll(changes);
-    mw.setView([54, top + 5.5, 46], [50.5, top - 3, 50.5]);
+    mw.setView([54, top + 5.5, 46], [50.5, top - 3, 50.5], { static: true });
     const flat = [];
     for (let z = 40; z < 62 && flat.length < 60; z++) {
       for (let x = 40; x < 62; x++) {
@@ -187,7 +188,7 @@ test("frame: a one-block step casts a visible shadow on the lower top", { skip: 
 // terraces ten blocks out must stay saturated.
 test("frame: the start overlook keeps near terraces saturated while the rim fades inside the gradient", { skip: BROWSER_SKIP_REASON }, async () => {
   await session.page.evaluate(() => {
-    window.mineworld.setView([86, 34, 86], [40, 10, 40]);
+    window.mineworld.setView([86, 34, 86], [40, 10, 40], { static: true });
   });
   const out = await session.page.evaluate(() => {
     const mw = window.mineworld;

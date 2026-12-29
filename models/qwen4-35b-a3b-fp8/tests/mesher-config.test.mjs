@@ -26,7 +26,8 @@ import {
   computeBlockAO,
   AO_SHADE,
 } from "../mineworld/src/mesher.js";
-import { createWorld, WORLD_SEED, GRID, ROWS, AIR, GRASS } from "../mineworld/src/world.js";
+import { createWorld, GRID, ROWS, AIR, GRASS } from "../mineworld/src/world.js";
+import { WORLD_SEED } from "../mineworld/src/config.js";
 import { atlasRects } from "../mineworld/src/atlas.js";
 import { SCENE_TUNING } from "../mineworld/src/scene-tuning.js";
 
