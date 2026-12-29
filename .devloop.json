@@ -16,7 +16,7 @@
     "[ \"$(grep -c '<script' index.html)\" -eq 0 ]",
     "test -x scripts/package-oneshot.sh && test -x scripts/check-models.sh",
     "for f in tests/*.test.mjs; do timeout 60 node \"$f\" || exit 1; done",
-    "scripts/check-models.sh"
+    "scripts/check-models.sh \"$(cat ACTIVE_MODEL)\""
   ],
   "heavy": {
     "slots": 2
