@@ -1,0 +1,11 @@
+{
+  "name": "qwen4-35b-a3b-fp8-sandbox",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Build tooling for the qwen4-35b-a3b-fp8 sandbox. Nothing here ships; the product is mineworld/ and vendor/.",
+  "devDependencies": {
+    "puppeteer-core": "26.3.0",
+    "three": "0.187.0"
+  }
+}

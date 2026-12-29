@@ -1,5 +1,6 @@
 {
   "name": "Qwen4 35B A3B FP8",
   "slug": "qwen4-35b-a3b-fp8",
-  "notes": ""
+  "notes": "",
+  "ship": ["mineworld/", "vendor/"]
 }
