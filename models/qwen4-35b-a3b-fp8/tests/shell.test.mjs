@@ -1,0 +1,799 @@
+// shell.test.mjs — ticket #306: the start screen, the pause menu and the
+// frozen world they own. The proofs drive the real product through its
+// controls (the Play button, Escape, Enter, Tab, a window blur, a pointer
+// lock release) and read the state back through the window.mineworld hook.
+//
+// The suite mirrors the ticket's proof list in order: the start screen shows
+// before any simulation moves; Play unfreezes the world and shows the hint;
+// Escape opens the pause menu with the focus on Resume; Tab walks the menu
+// and the focused item's outline is the accent token; the menu stays
+// readable at 390 px; Enter on New world reseeds without a reload; Escape
+// and Resume cycle again; blur and pointer-lock loss open the menu; and a
+// second, reduced-motion run proves the hint appears and hides with zero
+// transition and animation durations while the keyboard path logs no
+// console errors. Two design-review proofs (comment 8205205618) ride along:
+// the overlay scrim reads its opacity from the --scrim-opacity token, and
+// the fixed corner exit link hides while an overlay is open and returns in
+// gameplay. Two hover proofs (design run 4, look round 3 — one root cause)
+// guard the one-amber direction: a hovered secondary button and the corner
+// exit link wear a quiet border cue, never the accent token.
+//
+// Pointer lock in the gate's headless Chrome: the lock IS granted here
+// (measured), so the lock-dependent proofs run; a browser that refuses it
+// drops those proofs through the ticket's skip clause. The suite doubles as
+// that refused run: MW_REFUSE_POINTER_LOCK=1 installs the refusal stub
+// before the first load, so one whole run behaves like the refusing
+// browser. Only the lock proofs drop there; every proof after them must
+// establish its own premise instead of inheriting the skipped proofs'
+// state. shell-isolation.test.mjs spawns the suite through this seam and
+// requires a clean exit (code review round 4, should-fix 1).
+// The Escape-to-menu
+// proof establishes the lock before the press (waits on
+// document.pointerLockElement). Design run 3 measured the locked path in
+// the capture environment: the browser releases the lock first,
+// pointerlockchange opens the menu, and the Escape keydown then arrives
+// at the page and would resume on the same press. The proof asserts the
+// menu is STILL open after the frame settles — the old form passed
+// through the lock-less arrow-key path with a vacuous lockElement ===
+// null premise. A second proof reproduces the capture delivery order
+// (lock loss first, keydown after) with the same real key.
+//
+// Hermetic: a local static server on an ephemeral port, the system Chrome
+// binary, nothing downloaded at run time. Run from the sandbox folder:
+//   node tests/shell.test.mjs
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { createWorldSession, BROWSER_SKIP_REASON, PAGE, READY_TIMEOUT_MS, FRAME_TIMEOUT_MS } from "./world-harness.mjs";
+import { HINT_HOLD_MS, SPAWN_X, SPAWN_Z } from "../mineworld/src/config.js";
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const TAGLINE = "Explore, break and build";
+const HINT_LINE = "W to walk · Space to jump · Esc pauses"; // · is U+00B7
+const EXIT_HREF = "../../../index.html";
+const LOCK_SKIP_REASON =
+  "pointer lock unavailable: the headless browser refused the capture, so the lock-dependent proofs are dropped (docs/DECISIONS.md)";
+
+// The refused-run seam (shell-isolation.test.mjs reads it): one whole run
+// behaves like the browser that refuses the pointer lock. The stub is the
+// one look.test.mjs installs for its arrow-key proof: it goes in before the
+// first load, and the native API rides on window for the restore.
+const REFUSE_LOCK = process.env.MW_REFUSE_POINTER_LOCK === "1";
+
+function refusePointerLock() {
+  window.__nativeRequestPointerLock = HTMLCanvasElement.prototype.requestPointerLock;
+  HTMLCanvasElement.prototype.requestPointerLock = function () {
+    return Promise.reject(new DOMException("refused for the test", "NotAllowedError"));
+  };
+}
+
+let session;
+
+// Parses "rgb(245, 168, 60)" or "#f5a83c" into [r, g, b] channel ints.
+function parseChannels(css) {
+  const text = css.trim();
+  if (text.startsWith("#")) {
+    const hex = text.slice(1);
+    const full = hex.length === 3 ? [...hex].map((c) => c + c).join("") : hex;
+    const n = parseInt(full, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  const m = text.match(/(\d+)[^\d]+(\d+)[^\d]+(\d+)/);
+  assert.ok(m, `cannot parse colour "${text}"`);
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+// A computed duration list ("0.4s", "0s, 0.2s") is zero only when every
+// part parses to 0 — the reduced-motion proof reads it this way.
+function durationsAreZero(value) {
+  const parts = value.split(",").map((part) => parseFloat(part));
+  assert.ok(parts.length > 0, `no durations parsed from "${value}"`);
+  return parts.every((v) => v === 0);
+}
+
+// The computed background of a color-mix() scrim serialises as
+// "color(srgb r g b / a)" in Chrome, and as rgba()/rgb() elsewhere. This
+// reads the alpha channel whatever the form, so the scrim proof compares
+// the resolved opacity against the token instead of pinning one string.
+function parseBackgroundAlpha(css) {
+  const text = css.trim();
+  if (text.startsWith("color(")) {
+    const slash = text.indexOf("/");
+    return slash === -1 ? 1 : parseFloat(text.slice(slash + 1));
+  }
+  const nums = text.match(/[\d.]+/g);
+  assert.ok(nums && nums.length >= 3, `cannot parse background colour "${text}"`);
+  return nums.length >= 4 ? parseFloat(nums[3]) : 1;
+}
+
+// Waits until the pause menu opens (or closes), polling on a timer.
+async function waitForMenu(page, open, timeoutMs = 8000) {
+  await page.waitForFunction(
+    (wantOpen) => document.getElementById("pause").hidden === !wantOpen,
+    { timeout: timeoutMs, polling: 50 },
+    open,
+  );
+}
+
+// Establishes the locked === true premise the Escape proofs need: Play
+// (or Resume) already requested the lock, so wait on
+// document.pointerLockElement first, then re-acquire through the canvas
+// click (the #305 capture path). Returns the locked element's id, or
+// null when the browser refuses the lock; the caller skips the proof
+// then (the ticket's skip clause).
+async function acquireLock(page) {
+  await page.waitForFunction(() => document.pointerLockElement !== null, { timeout: 2500, polling: 50 }).catch(() => {});
+  if ((await page.evaluate(() => document.pointerLockElement)) === null) {
+    await page.mouse.click(450, 300);
+    await page.waitForFunction(() => document.pointerLockElement !== null, { timeout: 2500, polling: 50 }).catch(() => {});
+  }
+  return page.evaluate(() => (document.pointerLockElement ? document.pointerLockElement.id : null));
+}
+
+// Waits for one rendered frame from now: the keydown and the
+// pointerlockchange tasks land around the press, so a frame after them
+// proves the settled outcome, not a transient one.
+async function settleOneFrame(page) {
+  const before = await page.evaluate(() => window.mineworld.frames());
+  await page.waitForFunction((n) => window.mineworld.frames() > n, { timeout: 15_000, polling: 50 }, before);
+}
+
+// Lets an in-flight pointer-lock request land, bounded. A lock task that
+// lands after a later resume re-opens the menu (a stale lock-loss pause)
+// or closes it under the proof's Escape — both shapes measured in this
+// suite under contention. Waiting for the lock state to settle before the
+// caller presses again empties that queue. The refused-mode run has no
+// lock to settle.
+async function settleLockRequest(page) {
+  if (REFUSE_LOCK) return;
+  await page.waitForFunction(() => document.pointerLockElement !== null, { timeout: 400, polling: 25 }).catch(() => {});
+}
+
+// Leaves the pause menu through its own Resume item, so the next proof
+// starts in the playing phase whatever the previous proof left open.
+async function ensurePlaying(page) {
+  const phase = await page.evaluate(() => window.mineworld.phase);
+  if (phase === "paused") {
+    await page.keyboard.press("Enter"); // Resume holds the focus when the menu opens
+    await page.waitForFunction(() => window.mineworld.phase === "playing", { timeout: 8000, polling: 50 });
+    await settleLockRequest(page); // the Resume's lock request is in flight; let it land
+  }
+  assert.equal(await page.evaluate(() => window.mineworld.phase), "playing");
+}
+
+// Establishes the premises the menu proofs need: the playing phase
+// (bridging whatever an earlier, possibly skipped, lock proof left) and
+// the pause menu open. The product focuses Resume whenever it opens the
+// menu, so the open menu also carries the focus premise. Each proof that
+// reads the menu calls this instead of inheriting the state of a proof the
+// ticket's skip clause may have dropped (code review round 4,
+// should-fix 1): on a lock-refusing browser only the lock proofs drop.
+async function ensurePaused(page) {
+  await ensurePlaying(page);
+  await settleLockRequest(page); // covers the already-playing path too
+  await page.keyboard.press("Escape");
+  await waitForMenu(page, true);
+}
+
+async function holdFor(page, code, ms) {
+  await page.keyboard.down(code);
+  await sleep(ms);
+  await page.keyboard.up(code);
+}
+
+before(async () => {
+  if (BROWSER_SKIP_REASON) return; // clean gate checkout: no browser library
+  session = await createWorldSession({ width: 900, height: 600 });
+  if (REFUSE_LOCK) await session.page.evaluateOnNewDocument(refusePointerLock);
+  // Simulation-only run like the movement and look suites: software GL
+  // renders this world below one frame per second and every proof here is
+  // about the shell, not the pixels. The render loop keeps running behind
+  // the start screen (the ticket allows it), so frames() still advances.
+  await session.openWorld({ presentation: false });
+});
+
+after(async () => {
+  if (session) await session.close();
+});
+
+// --- the start screen -------------------------------------------------------
+
+// Criterion: "On load the start screen shows ... The simulation is frozen
+// until Play is chosen." Frozen means the simulation does not advance: the
+// player does not move, not even with W held. The render loop may keep
+// drawing (the ticket allows it), so frames() still advances.
+test("shell: the start screen shows and the frozen world does not move before Play", { skip: BROWSER_SKIP_REASON }, async () => {
+  const page = session.page;
+  const before = await page.evaluate(() => ({
+    phase: window.mineworld.phase,
+    pos: window.mineworld.player,
+    frames: window.mineworld.frames(),
+    startVisible: !document.getElementById("start").hidden,
+    pauseHidden: document.getElementById("pause").hidden,
+  }));
+  assert.equal(before.phase, "start", "the product must open in the start phase");
+  assert.ok(before.startVisible, "the start screen must show on load");
+  assert.ok(before.pauseHidden, "the pause menu must not show before Play");
+  // W held against the frozen world: nothing may move. One frame of wait
+  // suffices: the frozen phase paints nothing, so headless rAF starves to
+  // ~1 Hz and every extra frame costs a second (ticket #306, code review
+  // should-fix 1).
+  await holdFor(page, "KeyW", 400);
+  await page.waitForFunction((n) => window.mineworld.frames() > n, { timeout: 15_000, polling: 50 }, before.frames);
+  const after = await page.evaluate(() => ({
+    pos: window.mineworld.player,
+    phase: window.mineworld.phase,
+  }));
+  assert.equal(after.phase, "start", "the phase must not change without Play");
+  assert.deepEqual(after.pos, before.pos, "the simulation moved while the start screen was up");
+});
+
+// Criterion: "the start screen shows the product name `mineworld`, the line
+// "Explore, break and build", a short control summary, a Play button". The
+// summary covers only the controls that exist after the movement ticket:
+// walk, jump, look and pause — one line each.
+test("shell: the start screen names mineworld, shows the exact tagline, a Play button and one summary line per control", { skip: BROWSER_SKIP_REASON }, async () => {
+  const info = await session.page.evaluate(() => {
+    const start = document.getElementById("start");
+    const text = (el) => (el ? el.textContent.trim() : null);
+    const control = (name) => {
+      const found = start.querySelectorAll('[data-control="' + name + '"]');
+      return { count: found.length, text: text(found[0]) };
+    };
+    return {
+      name: text(start.querySelector("#start-name")),
+      tagline: text(start.querySelector("#tagline")),
+      playTag: start.querySelector("#play")?.tagName ?? null,
+      playText: text(start.querySelector("#play")),
+      walk: control("walk"),
+      jump: control("jump"),
+      look: control("look"),
+      pause: control("pause"),
+    };
+  });
+  assert.equal(info.name, "mineworld", "the start screen must show the product name mineworld");
+  assert.equal(info.tagline, TAGLINE, "the tagline must be the exact line");
+  assert.equal(info.playTag, "BUTTON", "Play must be a button");
+  assert.equal(info.playText, "Play");
+  for (const control of [info.walk, info.jump, info.look, info.pause]) {
+    assert.equal(control.count, 1, `expected exactly one summary line, found ${control.count}`);
+    assert.ok(control.text && control.text.length > 0, "the summary line must carry text");
+  }
+});
+
+// Criterion: "a static exit link to `../../../index.html`" on the start
+// screen, and "Exit is a static link to the site picker" in the menu — the
+// ticket's "Both menu screens contain the exit link".
+test("shell: the start screen and the pause menu each carry a static exit link to the site picker", { skip: BROWSER_SKIP_REASON }, async () => {
+  const links = await session.page.evaluate(() => ({
+    start: document.querySelector("#start a[href]")?.getAttribute("href") ?? null,
+    pause: document.querySelector("#pause a[href]")?.getAttribute("href") ?? null,
+    startResolves: (() => {
+      const a = document.querySelector("#start a[href]");
+      return a ? new URL(a.getAttribute("href"), location.href).pathname : null;
+    })(),
+  }));
+  assert.equal(links.start, EXIT_HREF, "the start screen exit link must be the static site-picker href");
+  assert.equal(links.pause, EXIT_HREF, "the pause menu exit link must be the static site-picker href");
+  assert.equal(links.startResolves, "/index.html", "the exit href must resolve to the site picker at the repo root");
+});
+
+// Criterion (design finding, comment 8205205618 item 2): the scrim is a
+// design value, so the overlay reads its opacity from the --scrim-opacity
+// token and the computed background resolves to that same opacity. A raw
+// percentage in the CSS file would break the design-values rule (every
+// visual value named in tokens.css).
+test("shell: the overlay scrim opacity resolves from the --scrim-opacity token", { skip: BROWSER_SKIP_REASON }, async () => {
+  const scrim = await session.page.evaluate(() => {
+    const start = document.getElementById("start"); // the start screen is up before Play
+    return {
+      startVisible: !start.hidden,
+      token: getComputedStyle(document.documentElement).getPropertyValue("--scrim-opacity"),
+      background: getComputedStyle(start).backgroundColor,
+    };
+  });
+  assert.ok(scrim.startVisible, "this proof reads the scrim while the start screen is up");
+  const token = scrim.token.trim();
+  assert.match(token, /^[\d.]+%$/, `--scrim-opacity must be a percentage token, got "${scrim.token}"`);
+  const tokenPercent = parseFloat(token);
+  const alpha = parseBackgroundAlpha(scrim.background);
+  assert.ok(Math.abs(alpha * 100 - tokenPercent) <= 1,
+    `the scrim resolves to alpha ${alpha} but --scrim-opacity is ${token} (background ${scrim.background})`);
+});
+
+// Criterion (design finding, comment 8205205618 item 1): the fixed corner
+// exit link sits under the modal scrim, which dims it to about 2:1. While an
+// overlay is open the corner link hides, so the in-panel Exit stays the only
+// readable copy. This proof reads the start screen; the pause-menu and
+// gameplay halves ride in the proof below.
+test("shell: the corner exit link hides while the start screen is open", { skip: BROWSER_SKIP_REASON }, async () => {
+  const state = await session.page.evaluate(() => {
+    const cs = getComputedStyle(document.querySelector(".exit-link"));
+    return {
+      startVisible: !document.getElementById("start").hidden,
+      visible: cs.display !== "none" && cs.visibility !== "hidden",
+      display: cs.display,
+    };
+  });
+  assert.ok(state.startVisible, "this proof reads the corner link while the start screen is up");
+  assert.equal(state.visible, false,
+    `the corner exit link must hide under the start overlay (display ${state.display}); the in-panel Exit is the only readable copy`);
+});
+
+// --- Play, the hint, the freeze lifting --------------------------------------
+
+// Criterion: "Play enters the world ... The simulation is frozen until Play
+// is chosen" (inverted) and "After Play, a hint element with the exact line
+// ... appears in the DOM". The hint check rides here because it must happen
+// right after the click, inside the hint's hold window.
+test("shell: Play unfreezes the world and shows the hint with the exact line", { skip: BROWSER_SKIP_REASON }, async () => {
+  const page = session.page;
+  await session.play();
+  const state = await page.evaluate(() => ({
+    phase: window.mineworld.phase,
+    startHidden: document.getElementById("start").hidden,
+    hintHidden: document.getElementById("hint").hidden,
+    hintText: document.getElementById("hint").textContent.trim(),
+  }));
+  assert.equal(state.phase, "playing");
+  assert.ok(state.startHidden, "the start screen must hide after Play");
+  assert.ok(!state.hintHidden, "the hint must appear in the DOM after Play");
+  assert.equal(state.hintText, HINT_LINE, "the hint must carry the exact line");
+});
+
+// Criterion: "The hint fades out ... It is gone or hidden once the fade
+// completes." The wait budget is the hold plus the fade plus a margin; the
+// fade length itself is read from the computed style by the product, so
+// this side only waits for the end state.
+test("shell: the hint is gone or hidden once the fade completes", { skip: BROWSER_SKIP_REASON }, async () => {
+  const page = session.page;
+  await page.waitForFunction(
+    () => {
+      const hint = document.getElementById("hint");
+      return hint.hidden || getComputedStyle(hint).opacity === "0";
+    },
+    { timeout: HINT_HOLD_MS + 4000, polling: 100 },
+  );
+});
+
+// --- the pause menu -----------------------------------------------------------
+
+// Criterion: "Esc ... pause the game and open the pause menu ... The menu
+// shows the normal cursor" — the pointer lock is released, so the cursor
+// is the normal one again — "and ... Escape opens the menu with focus on
+// Resume".
+// Design run 3 (finding 1, must fix): one Escape press while the pointer
+// lock is held can open the menu and close it on the same press. The old
+// form of this proof passed through the lock-less arrow-key path with a
+// vacuous lockElement === null premise. The proof now establishes
+// locked === true before the press and asserts the menu is STILL open
+// after the frame settles. The harness delivers the real press
+// keydown-first (measured); the capture environment delivered it the
+// other way round — the proof below reproduces that delivery too.
+test("shell: one Escape while pointer-locked opens the pause menu and it stays open after the frame settles", { skip: BROWSER_SKIP_REASON }, async (t) => {
+  const page = session.page;
+  await ensurePlaying(page);
+  const lockId = await acquireLock(page);
+  if (lockId === null) {
+    t.skip(LOCK_SKIP_REASON);
+    return;
+  }
+  assert.equal(lockId, "scene", "the locked premise must be the product's own canvas");
+  await page.keyboard.press("Escape");
+  await settleOneFrame(page);
+  const state = await page.evaluate(() => ({
+    phase: window.mineworld.phase,
+    pauseHidden: document.getElementById("pause").hidden,
+    active: document.activeElement ? document.activeElement.id : null,
+    lockElement: document.pointerLockElement ? document.pointerLockElement.id : null,
+    cursor: getComputedStyle(document.getElementById("pause")).cursor,
+  }));
+  assert.equal(state.phase, "paused",
+    "one Escape while locked must pause the game: the menu may not open and close on the same press (design run 3, finding 1)");
+  assert.ok(!state.pauseHidden, "the pause menu must stay open after the Escape press settles");
+  assert.equal(state.active, "resume", "the focus must land on Resume");
+  assert.equal(state.lockElement, null, "the pause menu must give the cursor back: the pointer lock must be released");
+  assert.notEqual(state.cursor, "none", "the menu must show the normal cursor");
+});
+
+// Criterion (design run 3, finding 1): the capture environment delivered
+// the press the other way round — the browser released the pointer lock
+// first, pointerlockchange opened the menu, and the Escape keydown
+// arrived after it and resumed on the same press (4 of 4 runs). This
+// proof reproduces that delivery with the product's own triggers and the
+// same real key: release the lock, wait for the menu the lock loss
+// opened, press Escape once inside the product's grace window, and
+// assert the menu is STILL open after the frame settles. It is the red
+// proof on the pre-fix content: the late keydown resumes the game the
+// lock loss just paused.
+test("shell: an Escape keydown delivered after the pointer-lock loss leaves the pause menu open", { skip: BROWSER_SKIP_REASON }, async (t) => {
+  const page = session.page;
+  await ensurePlaying(page);
+  const lockId = await acquireLock(page);
+  if (lockId === null) {
+    t.skip(LOCK_SKIP_REASON);
+    return;
+  }
+  assert.equal(lockId, "scene", "the locked premise must be the product's own canvas");
+  // The browser's move on Esc: release the lock. pointerlockchange turns
+  // the loss into the pause — the product's own trigger, no synthetic keys.
+  await page.evaluate(() => document.exitPointerLock());
+  await page.waitForFunction(() => window.mineworld.phase === "paused", { timeout: 8000, polling: 25 });
+  // The keydown that follows the lock loss in the capture environment,
+  // delivered as a real press inside the product's grace window.
+  await page.keyboard.press("Escape");
+  await settleOneFrame(page);
+  const state = await page.evaluate(() => ({
+    phase: window.mineworld.phase,
+    pauseHidden: document.getElementById("pause").hidden,
+    active: document.activeElement ? document.activeElement.id : null,
+    lockElement: document.pointerLockElement ? document.pointerLockElement.id : null,
+  }));
+  assert.equal(state.phase, "paused",
+    "the Escape keydown after a lock loss must not resume the game the loss just paused (design run 3, finding 1)");
+  assert.ok(!state.pauseHidden, "the pause menu must stay open after the late keydown");
+  assert.equal(state.active, "resume", "the focus must stay on Resume");
+  assert.equal(state.lockElement, null, "the pointer lock stays released while the menu is open");
+});
+
+// Criterion: "Every menu item is reachable and activates with the keyboard
+// alone. ... Tab from Resume reaches New world and Exit."
+test("shell: Tab from Resume reaches New world and Exit, and wraps at the end", { skip: BROWSER_SKIP_REASON }, async () => {
+  const page = session.page;
+  await ensurePaused(page); // the lock proofs above may have dropped; the premise is established here
+  const focusedId = () => page.evaluate(() => document.activeElement ? document.activeElement.id : null);
+  assert.equal(await focusedId(), "resume", "the menu opens with the focus on Resume");
+  await page.keyboard.press("Tab");
+  assert.equal(await focusedId(), "new-world", "Tab from Resume must reach New world");
+  await page.keyboard.press("Tab");
+  assert.equal(await focusedId(), "exit-menu", "Tab from New world must reach Exit");
+  await page.keyboard.press("Tab");
+  assert.equal(await focusedId(), "resume", "Tab past the last item must wrap to Resume: the menu stays keyboard-usable");
+});
+
+// Criterion: "The focus ring uses the accent token." The focused item's
+// computed outline colour must equal the --color-accent token value.
+test("shell: the focused menu item's outline colour equals the accent token", { skip: BROWSER_SKIP_REASON }, async () => {
+  const page = session.page;
+  await ensurePaused(page); // the Tab proof above may have dropped; the premise is established here
+  const colours = await page.evaluate(() => {
+    const accent = getComputedStyle(document.documentElement).getPropertyValue("--color-accent");
+    const focused = document.activeElement;
+    const cs = getComputedStyle(focused);
+    return { accent, outlineColor: cs.outlineColor, outlineStyle: cs.outlineStyle, outlineWidth: cs.outlineWidth, id: focused.id };
+  });
+  assert.equal(colours.id, "resume", "the proof reads the focused menu item");
+  assert.notEqual(colours.outlineStyle, "none", "the focused item must show a focus ring");
+  assert.ok(parseFloat(colours.outlineWidth) > 0, "the focus ring must have a width");
+  assert.deepEqual(parseChannels(colours.outlineColor), parseChannels(colours.accent),
+    `the focus ring is ${colours.outlineColor}, the accent token is ${colours.accent}`);
+});
+
+// Criterion: "Menus stay readable at 390 px width" — the ticket's test
+// wording: at a 390 px viewport the pause menu text computes to at least
+// 14 px and the page has no horizontal overflow.
+test("shell: at 390 px the pause menu text is at least 14 px and the page has no horizontal overflow", { skip: BROWSER_SKIP_REASON }, async () => {
+  const page = session.page;
+  await page.setViewport({ width: 390, height: 844 });
+  await ensurePaused(page); // the menu proofs above may have dropped; the premise is established here
+  const report = await page.evaluate(() => {
+    const sizes = [];
+    for (const el of document.querySelectorAll("#pause, #pause *")) {
+      sizes.push({ tag: el.tagName, fontSize: parseFloat(getComputedStyle(el).fontSize) });
+    }
+    return {
+      sizes,
+      docScrollWidth: document.documentElement.scrollWidth,
+      bodyScrollWidth: document.body.scrollWidth,
+      innerWidth: window.innerWidth,
+    };
+  });
+  const small = report.sizes.filter((s) => s.fontSize < 14);
+  assert.deepEqual(small, [], `menu text below 14 px at 390 px width: ${JSON.stringify(small)}`);
+  assert.ok(report.docScrollWidth <= report.innerWidth,
+    `the page overflows horizontally: scrollWidth ${report.docScrollWidth} > ${report.innerWidth}`);
+  assert.ok(report.bodyScrollWidth <= report.innerWidth,
+    `the body overflows horizontally: scrollWidth ${report.bodyScrollWidth} > ${report.innerWidth}`);
+  await page.setViewport({ width: 900, height: 600 });
+});
+
+// Criterion: "New world regenerates the terrain from a fresh random seed
+// and respawns the player with no page reload" — the ticket's test wording:
+// Enter on New world changes the seed reported by the hook while a load
+// marker stamped on window stays unchanged.
+test("shell: Enter on New world changes the seed and keeps the load marker, with no page reload", { skip: BROWSER_SKIP_REASON }, async () => {
+  const page = session.page;
+  await ensurePaused(page); // the menu proofs above may have dropped; the premise is established here
+  const seedBefore = await page.evaluate(() => window.mineworld.seed);
+  const markerBefore = await page.evaluate(() => {
+    // The load marker: performance.timeOrigin is stamped once per page
+    // load. A reload would replace it; New world must not.
+    window.__shellLoadMarker = { timeOrigin: performance.timeOrigin };
+    document.getElementById("new-world").focus();
+    return window.__shellLoadMarker;
+  });
+  await page.keyboard.press("Enter");
+  await page.waitForFunction((seed) => window.mineworld.seed !== seed, { timeout: 15_000, polling: 50 }, seedBefore);
+  const state = await page.evaluate(() => ({
+    seed: window.mineworld.seed,
+    marker: window.__shellLoadMarker,
+    phase: window.mineworld.phase,
+    pauseHidden: document.getElementById("pause").hidden,
+    pos: window.mineworld.player,
+  }));
+  assert.notEqual(state.seed, seedBefore, "New world must report a fresh seed");
+  assert.deepEqual(state.marker, markerBefore, "the load marker must survive New world untouched");
+  assert.ok(Number.isFinite(state.marker?.timeOrigin), "the load marker must be intact");
+  assert.equal(state.phase, "playing", "New world must close the menu and resume play");
+  assert.ok(state.pauseHidden, "the pause menu must hide after New world");
+  // The player respawned at the spawn column of the new world.
+  await page.waitForFunction(() => window.mineworld.grounded === true, { timeout: 10_000, polling: 50 });
+  const pos = await page.evaluate(() => window.mineworld.player);
+  assert.ok(Math.abs(pos.x - (SPAWN_X + 0.5)) < 0.01, `respawn x is ${pos.x}, want ${SPAWN_X + 0.5}`);
+  assert.ok(Math.abs(pos.z - (SPAWN_Z + 0.5)) < 0.01, `respawn z is ${pos.z}, want ${SPAWN_Z + 0.5}`);
+});
+
+// Criterion: "Escape opens the menu again. Resume hides the menu. Holding W
+// moves the player again afterwards."
+test("shell: Escape opens the menu again, Resume hides it and holding W moves the player", { skip: BROWSER_SKIP_REASON }, async () => {
+  const page = session.page;
+  await ensurePlaying(page); // the New world proof left play; the premise is established here
+  await page.keyboard.press("Escape");
+  await waitForMenu(page, true);
+  assert.equal(await page.evaluate(() => window.mineworld.phase), "paused");
+  await page.keyboard.press("Enter"); // Resume holds the focus when the menu opens
+  await waitForMenu(page, false);
+  assert.equal(await page.evaluate(() => window.mineworld.phase), "playing");
+  await page.waitForFunction(() => window.mineworld.grounded === true, { timeout: 10_000, polling: 50 });
+  const p0 = await page.evaluate(() => window.mineworld.player);
+  await holdFor(page, "KeyW", 800);
+  const p1 = await page.evaluate(() => window.mineworld.player);
+  const travelled = Math.hypot(p1.x - p0.x, p1.z - p0.z);
+  assert.ok(travelled >= 1, `the player travelled ${travelled.toFixed(2)} blocks after Resume, want at least 1`);
+});
+
+// Criterion: "window blur ... pause the game and open the pause menu".
+test("shell: a window blur event opens the pause menu", { skip: BROWSER_SKIP_REASON }, async () => {
+  const page = session.page;
+  await ensurePlaying(page);
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await waitForMenu(page, true);
+  assert.equal(await page.evaluate(() => window.mineworld.phase), "paused");
+});
+
+// Criterion: "pointer-lock loss ... pause the game and open the pause menu".
+// The gate's headless Chrome grants the lock (measured), so the proof runs;
+// a browser that refuses it drops this proof through the ticket's clause.
+test("shell: leaving the pointer lock opens the pause menu", { skip: BROWSER_SKIP_REASON }, async (t) => {
+  const page = session.page;
+  await ensurePlaying(page);
+  let locked = await page.evaluate(() => window.mineworld.locked);
+  if (!locked) {
+    // Re-acquire through the canvas click, the #305 capture path.
+    await page.mouse.click(450, 300);
+    await page.waitForFunction(() => window.mineworld.locked === true, { timeout: 2500, polling: 50 }).catch(() => {});
+    locked = await page.evaluate(() => window.mineworld.locked);
+  }
+  if (!locked) {
+    t.skip(LOCK_SKIP_REASON);
+    return;
+  }
+  await page.evaluate(() => document.exitPointerLock());
+  await waitForMenu(page, true);
+  assert.equal(await page.evaluate(() => window.mineworld.phase), "paused",
+    "losing the pointer lock must pause the game and open the menu");
+});
+
+// Criterion (design finding, comment 8205205618 item 1): the corner exit
+// link is visible again in gameplay (no overlay open) and hides while the
+// pause menu is open. ensurePlaying bridges whatever phase the lock proof
+// left, and the proof ends back in play so the error guard below is clean.
+test("shell: the corner exit link shows in gameplay and hides while the pause menu is open", { skip: BROWSER_SKIP_REASON }, async () => {
+  const page = session.page;
+  const cornerVisible = () => page.evaluate(() => {
+    const cs = getComputedStyle(document.querySelector(".exit-link"));
+    return cs.display !== "none" && cs.visibility !== "hidden";
+  });
+  await ensurePlaying(page); // the lock proof above may leave the menu open
+  assert.equal(await cornerVisible(), true, "the corner exit link must show in gameplay with no overlay");
+  await page.keyboard.press("Escape");
+  await waitForMenu(page, true);
+  assert.equal(await cornerVisible(), false, "the corner exit link must hide while the pause menu is open");
+  await page.keyboard.press("Enter"); // Resume holds the focus; back to play for the next proof
+  await waitForMenu(page, false);
+  assert.equal(await page.evaluate(() => window.mineworld.phase), "playing");
+});
+
+// --- the hover cue: one amber, three places (design run 4 + look round 3) ----
+
+// Design run 4 on e5aebda and the look stage's ring finding share one root
+// cause: .button:hover and .exit-link:hover painted the border with
+// --color-accent, so the pause captures showed amber on the hovered Exit
+// beside Resume's focus ring — two amber items where the direction (docs/
+// design/mineworld.md) allows one. The direction reserves the single amber
+// for the hotbar slot, the focus ring and the primary button. The hover cue
+// is now a quiet border (--color-text-quiet); the accent stays for the ring
+// and the primary fill. This proof hovers the pause menu's Exit, the exact
+// element the capture cursor rested on; the :hover premise keeps the proof
+// from passing vacuously.
+test("shell: hovering a secondary menu button keeps the accent off its border", { skip: BROWSER_SKIP_REASON }, async () => {
+  const page = session.page;
+  await ensurePlaying(page); // an earlier proof may leave the menu open
+  await page.keyboard.press("Escape");
+  await waitForMenu(page, true);
+  // Park the cursor away from the panel AFTER the menu opens: while the
+  // lock is held the move is swallowed by the lock, and the capture cursor
+  // rested at the old click point, so a menu item can open under a still
+  // cursor and read as hovered before this proof touches it.
+  await page.mouse.move(10, 590);
+  await sleep(250); // let the border transition settle back to the resting colour
+  const readState = () => page.evaluate(() => {
+    const el = document.getElementById("exit-menu");
+    return {
+      hovered: el.matches(":hover"),
+      border: getComputedStyle(el).borderTopColor,
+      accent: getComputedStyle(document.documentElement).getPropertyValue("--color-accent"),
+    };
+  });
+  const resting = await readState();
+  await page.hover("#exit-menu");
+  await sleep(250); // the border transition runs the --duration-fast token
+  const state = await readState();
+  assert.ok(state.hovered, "the Exit button must be hovered for this proof to mean anything");
+  assert.notDeepEqual(parseChannels(state.border), parseChannels(resting.border),
+    `hover must still give a visible cue; the border stayed ${state.border}`);
+  assert.notDeepEqual(parseChannels(state.border), parseChannels(state.accent),
+    `hovering Exit painted ${state.border}; the accent token ${state.accent.trim()} belongs to the hotbar slot, the focus ring and the primary button only`);
+  await page.keyboard.press("Enter"); // Resume holds the focus; back to play
+  await waitForMenu(page, false);
+});
+
+// The same one look holds for the corner exit link (design run 4: "apply
+// the same hover cue to .exit-link"). Under a held pointer lock the cursor
+// is captured and :hover never lands, so the proof rides the documented
+// lock-refusal path (main.js: "a refusal is silent, the arrow keys still
+// look around"): the pre-load stub refuses the lock, exactly as look.test.
+// mjs does for its arrow-key proof. The stub rides every navigation of the
+// page it is installed on, so the proof runs on a dedicated page that
+// closes with it (code review round 4, should-fix 2): the main page never
+// sees the stub, and the reduced-motion run reloads a clean page. Errors
+// on the dedicated page join the run's collectors, so the error guard
+// below still sees them.
+test("shell: hovering the corner exit link keeps the accent off its border", { skip: BROWSER_SKIP_REASON }, async () => {
+  const page = await session.browser.newPage();
+  page.on("console", (msg) => { if (msg.type() === "error") session.consoleErrors.push(msg.text()); });
+  page.on("pageerror", (err) => session.pageErrors.push(String(err)));
+  try {
+    await page.setViewport({ width: 900, height: 600 });
+    await page.evaluateOnNewDocument(refusePointerLock);
+    await page.goto(session.baseUrl + PAGE, { waitUntil: "load", timeout: 30_000 });
+    await page.waitForFunction("window.mineworld && window.mineworld.ready === true", { timeout: READY_TIMEOUT_MS });
+    await page.evaluate(() => window.mineworld.setPresentation(false));
+    await page.waitForFunction("window.mineworld.frames() >= 2", { timeout: FRAME_TIMEOUT_MS });
+    await page.waitForSelector("#play", { visible: true, timeout: 10_000 });
+    await page.click("#play"); // the stubbed lock keeps the game in arrow-key mode
+    await page.waitForFunction(() => window.mineworld.phase === "playing", { timeout: 10_000, polling: 50 });
+    assert.equal(await page.evaluate(() => document.pointerLockElement), null,
+      "the hover proof needs the lock-free path: under a lock the cursor is captured");
+    const readState = () => page.evaluate(() => {
+      const el = document.querySelector(".exit-link");
+      return {
+        hovered: el.matches(":hover"),
+        border: getComputedStyle(el).borderTopColor,
+        accent: getComputedStyle(document.documentElement).getPropertyValue("--color-accent"),
+      };
+    });
+    const resting = await readState();
+    await page.hover(".exit-link");
+    await sleep(250); // the border transition runs the --duration-fast token
+    const state = await readState();
+    assert.ok(state.hovered, "the corner exit link must be hovered for this proof to mean anything");
+    assert.notDeepEqual(parseChannels(state.border), parseChannels(resting.border),
+      `hover must still give a visible cue; the border stayed ${state.border}`);
+    assert.notDeepEqual(parseChannels(state.border), parseChannels(state.accent),
+      `hovering the corner link painted ${state.border}; the one amber stays reserved for the ring and the primary fill`);
+    // No restore needed: the page closes with the stub on it, and the main
+    // page never saw it.
+  } finally {
+    await page.close();
+  }
+});
+
+// Capture hygiene (look round 4, folded into the fix round): the capture
+// plan parks the virtual mouse off the menu controls before every menu
+// screenshot — a click on the panel title (a non-control element with no
+// click handler) moves the cursor away from the buttons, and Tab puts the
+// keyboard focus back on Resume so the picture keeps its focus ring. The
+// pause captures once caught the hover cue on Exit because the cursor
+// rested at the Play click point. This proof drives the same two steps
+// through the real controls: the park click must leave the menu open with
+// the cursor off every control, and the Tab must restore the focus.
+test("shell: the capture plan's park steps leave the pause menu open, unhovered and focused on Resume", { skip: BROWSER_SKIP_REASON }, async () => {
+  const page = session.page;
+  await ensurePaused(page);
+  await page.click("#pause .menu-title"); // the plan's park step: the title is not a control
+  await page.keyboard.press("Tab"); // the plan's focus restore: Resume takes the ring back
+  await sleep(250); // let the border transitions settle
+  const state = await page.evaluate(() => ({
+    phase: window.mineworld.phase,
+    menuOpen: !document.getElementById("pause").hidden,
+    active: document.activeElement ? document.activeElement.id : null,
+    hoveredControls: ["resume", "new-world", "exit-menu"].filter(
+      (id) => document.getElementById(id).matches(":hover"),
+    ),
+    titleHovered: document.querySelector("#pause .menu-title").matches(":hover"),
+  }));
+  assert.equal(state.phase, "paused", "the park click must not change the phase");
+  assert.ok(state.menuOpen, "the park click must not close the menu");
+  assert.equal(state.active, "resume", "Tab must restore the focus to Resume after the park click blurs it");
+  assert.deepEqual(state.hoveredControls, [],
+    `no menu control may sit under the parked cursor; hovered: ${state.hoveredControls.join(", ")}`);
+  assert.ok(state.titleHovered, "the cursor must rest on the panel title, the park target");
+  await page.keyboard.press("Enter"); // Resume holds the focus; back to play for the next proof
+  await waitForMenu(page, false);
+});
+
+// Criterion: the regression guard — "nothing logs a console error" during
+// the whole first run, the start screen, the menu cycle and the lock proofs
+// included.
+test("shell: the first run stays free of console and page errors", { skip: BROWSER_SKIP_REASON }, () => {
+  assert.deepEqual(session.pageErrors, [], `page errors: ${session.pageErrors.join("; ")}`);
+  assert.deepEqual(session.consoleErrors, [], `console errors: ${session.consoleErrors.join("; ")}`);
+});
+
+// --- the reduced-motion second run --------------------------------------------
+
+// Criterion: "In a second run, set ... reduced-motion, press Play, and
+// assert the hint still appears and hides with no transition: its computed
+// transition and animation durations are 0. It presses Escape, activates
+// Resume with the keyboard and asserts zero console errors." The ticket
+// names the agent-browser media command; the puppeteer equivalent is
+// emulateMediaFeatures, set on the page before the reload.
+test("shell: under reduced motion the hint appears and hides with zero durations and the keyboard path logs no errors", { skip: BROWSER_SKIP_REASON }, async () => {
+  const page = session.page;
+  await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+  // Simulation-only like the first run: this proof reads the hint element
+  // and computed styles, not pixels, so the composer stays off (ticket
+  // #306, code review should-fix 1).
+  await session.reloadWorld({ presentation: false });
+  // The hover proof's lock-refusal stub must not ride a reload into this
+  // run (code review round 4, should-fix 2): the page boots clean and the
+  // prototype is native again. The refused-mode run stubs every page by
+  // design, so the seam waives the check there.
+  if (!REFUSE_LOCK) {
+    const native = await page.evaluate(() =>
+      HTMLCanvasElement.prototype.requestPointerLock.toString().includes("[native code]"));
+    assert.ok(native,
+      "the reduced-motion run must boot on a clean page: the hover proof's lock-refusal stub rode the reload into it; scope the stub to the run that needs it");
+  }
+  assert.equal(await page.evaluate(() => window.mineworld.phase), "start",
+    "the reduced-motion run must open on the start screen");
+  await session.play();
+  const hint = await page.evaluate(() => {
+    const el = document.getElementById("hint");
+    const cs = getComputedStyle(el);
+    return { hidden: el.hidden, text: el.textContent.trim(), transition: cs.transitionDuration, animation: cs.animationDuration };
+  });
+  assert.ok(!hint.hidden, "the hint must appear under reduced motion");
+  assert.equal(hint.text, HINT_LINE, "the hint must carry the exact line under reduced motion");
+  assert.ok(durationsAreZero(hint.transition), `the hint transition must be 0 under reduced motion, got "${hint.transition}"`);
+  assert.ok(durationsAreZero(hint.animation), `the hint animation must be 0 under reduced motion, got "${hint.animation}"`);
+  await page.waitForFunction(
+    () => {
+      const el = document.getElementById("hint");
+      return el.hidden || getComputedStyle(el).opacity === "0";
+    },
+    { timeout: HINT_HOLD_MS + 4000, polling: 100 },
+  );
+  // The keyboard path: Escape opens the menu, Enter activates Resume, and
+  // nothing logs a console error on the way.
+  const errorsBefore = session.consoleErrors.length + session.pageErrors.length;
+  await page.keyboard.press("Escape");
+  await waitForMenu(page, true);
+  await page.keyboard.press("Enter");
+  await waitForMenu(page, false);
+  assert.equal(await page.evaluate(() => window.mineworld.phase), "playing");
+  const errorsAfter = session.consoleErrors.length + session.pageErrors.length;
+  assert.equal(errorsAfter, errorsBefore,
+    `the reduced-motion keyboard path logged: ${session.consoleErrors.slice(errorsBefore).join("; ")}`);
+});

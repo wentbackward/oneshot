@@ -57,6 +57,11 @@
   --radius-md: 6px;
   --border-width: 2px;
 
+  /* Overlay: the scrim that dims the frozen world behind the start and
+     pause panels. A named token so the color-mix() in mineworld.css reads
+     a value, never a raw percentage (the design-values rule). */
+  --scrim-opacity: 82%;
+
   /* Motion: one ease-out cubic curve. prefers-reduced-motion removes
      menu slide and fade (transition: none; animation: none). */
   --duration-fast: 100ms;

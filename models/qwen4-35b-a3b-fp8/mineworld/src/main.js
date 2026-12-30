@@ -1,6 +1,12 @@
-// main.js — MineWorld entry point (tickets 304 and 305): builds the world,
-// starts the frame loop and exposes the window.mineworld hook the tests
-// read.
+// main.js — MineWorld entry point (tickets 304, 305 and 306): builds the
+// world, starts the frame loop and exposes the window.mineworld hook the
+// tests read.
+//
+// Ticket 306 adds the shell the hook and the tests name: the phase (start,
+// playing, paused) owns what runs — the frozen world renders behind the
+// start screen, physics, look and input wait for Play, and Esc, pointer-
+// lock loss and window blur open the pause menu. The seed follows New
+// world inside the session (a reload still rebuilds the fixed WORLD_SEED).
 //
 // The hook: block get/set, the seed, a ready flag, drawCalls() (the true
 // per-frame total of renderer.info.render.calls, scene + shadow + post
@@ -10,15 +16,16 @@
 // stats() (instance counts per block type), setView() (place the view for
 // captures and inspection — ticket 305 moves the player body, writes the
 // camera pose synchronously and, with { static: true }, holds the body
-// until physics is re-enabled), setAll() (many block writes, one rebuild), respawn()
-// (ticket 305: return the player to the spawn column), setPresentation()
-// (ticket 305: skip the composer render for simulation-only runs) and the
-// first-person state of ticket 305: yaw, pitch, grounded, locked and the
-// player position (x, y, z), plus stage (the renderer/scene/camera handles
-// for tuning and debugging). The draw-call count deviates from skill §14 on
-// purpose: the product ships the §11 composer chain, so the loop keeps
-// renderer.info.autoReset off and resets info by hand at the start of each
-// frame (recorded in docs/DECISIONS.md).
+// until physics is re-enabled), setAll() (many block writes, one rebuild),
+// respawn() (ticket 305: return the player to the spawn column),
+// setPresentation() (ticket 305: skip the composer render for
+// simulation-only runs), the phase and the first-person state of ticket
+// 305: yaw, pitch, grounded, locked and the player position (x, y, z),
+// plus stage (the renderer/scene/camera handles for tuning and debugging).
+// The draw-call count deviates from skill §14 on purpose: the product
+// ships the §11 composer chain, so the loop keeps renderer.info.autoReset
+// off and resets info by hand at the start of each frame (recorded in
+// docs/DECISIONS.md).
 
 import * as THREE from "three";
 import { loadTokens } from "./tokens.js";
@@ -34,6 +41,9 @@ import {
   LOOK_SENSITIVITY,
   LOOK_SETTINGS,
   PLAYER_HALF_WIDTH,
+  HINT_HOLD_MS,
+  HINT_HIDE_MARGIN_MS,
+  PAUSE_LOCK_LOSS_GRACE_MS,
 } from "./config.js";
 import { createPlayer, applyLook } from "./player.js";
 import { buildAtlas } from "./atlas.js";
@@ -42,7 +52,11 @@ import { createStage } from "./scene.js";
 
 async function main() {
   const tokens = await loadTokens();
-  const world = createWorld(WORLD_SEED);
+  // The seed the world is built with: the fixed constant until New world
+  // (ticket 306) reseeds it inside the session. A reload always rebuilds
+  // WORLD_SEED, which the determinism test requires.
+  let currentSeed = WORLD_SEED;
+  let world = createWorld(currentSeed);
 
   // The spawn stands on the spawn column top, facing the named direction
   // (config.js). The box is contained inside the grid whatever the path.
@@ -108,29 +122,51 @@ async function main() {
 
   addEventListener("keydown", (event) => {
     if (!GAME_KEYS.has(event.code)) return;
+    // The frozen world owns no keys: physics, look and movement wait for
+    // Play (ticket 306), and the menu buttons keep their own keys.
+    if (phase !== "playing") return;
     if (event.target instanceof Element && event.target.closest("input, textarea, select")) return;
     event.preventDefault(); // no page scroll, no re-triggered buttons
     keys.add(event.code);
   });
   addEventListener("keyup", (event) => keys.delete(event.code));
-  // A blurred window releases every key: no stuck movement after a tab
-  // switch (the pause menu of ticket 306 owns the pause itself).
-  addEventListener("blur", () => keys.clear());
 
-  // Pointer lock (STANDARDS.md §4.3): a click on the canvas captures the
-  // mouse; the lock flag follows the browser. Esc releases it natively;
-  // the pause menu of ticket 306 reacts to the lock loss.
+  // Pointer lock (STANDARDS.md §4.3): entering the world captures the
+  // mouse — the Play and Resume buttons and a canvas click all request it;
+  // the lock flag follows the browser. A refusal is silent: the arrow keys
+  // still look around. Losing the lock during play pauses the game and
+  // opens the pause menu (ticket 306).
   let locked = false;
-  canvas.addEventListener("click", () => {
+  // The moment a lock-loss pause opened (performance.now(), 0 when no
+  // lock-loss pause is recent). The Escape that released the lock can
+  // still reach the page as a keydown right after pointerlockchange
+  // (design run 3, finding 1, measured 4 of 4 in the capture
+  // environment); the keydown handler reads this stamp to swallow that
+  // late resume inside PAUSE_LOCK_LOSS_GRACE_MS.
+  let pauseStartedAtLockLossMs = 0;
+  function requestLock() {
     try {
       const request = canvas.requestPointerLock();
       if (request && typeof request.catch === "function") request.catch(() => {});
     } catch {
       // The browser refused the lock: the arrow keys still look around.
     }
+  }
+  canvas.addEventListener("click", () => {
+    if (phase === "playing") requestLock();
   });
   document.addEventListener("pointerlockchange", () => {
     locked = document.pointerLockElement === canvas;
+    // Lock loss during play is the pause trigger (ticket 306). On Esc the
+    // browser releases the lock itself and the same key's keydown can
+    // still arrive at the page afterwards (design run 3, finding 1): the
+    // stamp times the loss so the keydown handler swallows that late
+    // resume. Both paths land on the same menu; the phase guard makes
+    // openPause idempotent.
+    if (!locked && phase === "playing") {
+      pauseStartedAtLockLossMs = performance.now();
+      openPause();
+    }
   });
   // Mouse-look only while locked; without the lock the arrow keys are the
   // fallback. Yaw accumulates without limit; pitch clamps in applyLook.
@@ -157,9 +193,164 @@ async function main() {
     stage.camera.rotation.y = body.yaw;
   }
 
+  // Return the player to the spawn column top of the current world: the
+  // hook's respawn() (ticket 305) and New world (ticket 306) share it.
+  // Teleport, resume physics and write the camera pose synchronously.
+  function respawnAtSpawn() {
+    staticPose = false;
+    player.teleport(
+      SPAWN_X + 0.5,
+      columnTopFeet(SPAWN_X, SPAWN_Z),
+      SPAWN_Z + 0.5,
+      (SPAWN_YAW_DEGREES * Math.PI) / 180,
+      0,
+    );
+    syncCameraFromBody();
+  }
+
+  // --- the shell: start screen, pause menu, hint (ticket 306) ---------------
+  //
+  // The phase owns what runs: "start" freezes the world behind the start
+  // screen (the render loop keeps drawing — the ticket allows it),
+  // "playing" runs physics, look and input, "paused" freezes them again
+  // with the menu open and the normal cursor back. STANDARDS.md §4.1:
+  // nothing runs before Start; Esc, pointer-lock loss and window blur
+  // pause; the menu carries Resume, New world and Exit (Help and Settings
+  // arrive with their own tickets, and dead items are forbidden).
+  const startScreen = document.getElementById("start");
+  const pauseScreen = document.getElementById("pause");
+  const playButton = document.getElementById("play");
+  const resumeButton = document.getElementById("resume");
+  const newWorldButton = document.getElementById("new-world");
+  const hint = document.getElementById("hint");
+  let phase = "start";
+
+  function startGame() {
+    if (phase !== "start") return;
+    phase = "playing";
+    keys.clear();
+    startScreen.hidden = true;
+    showHint();
+    requestLock(); // best effort: a refusal leaves the arrow-key mode
+  }
+
+  function openPause() {
+    if (phase !== "playing") return;
+    phase = "paused";
+    keys.clear();
+    // The menu shows the normal cursor: give the lock back if it is held.
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    pauseScreen.hidden = false;
+    resumeButton.focus(); // the menu opens with the focus on Resume
+  }
+
+  function resumeGame() {
+    if (phase !== "paused") return;
+    // The grace window belongs to the press that opened the menu: any
+    // resume clears it, so a later manual Escape closes plainly.
+    pauseStartedAtLockLossMs = 0;
+    phase = "playing";
+    keys.clear();
+    pauseScreen.hidden = true;
+    requestLock(); // best effort: on refusal the arrow-key mode takes over
+  }
+
+  // The hint: shown for HINT_HOLD_MS, then faded over the --duration-slow
+  // token. The fade length is read from the computed style at run time, so
+  // the code never copies the token value; reduced motion computes 0 and
+  // the hint hides right after the hold (the ticket's second run proves it).
+  function showHint() {
+    hint.hidden = false;
+    setTimeout(() => {
+      hint.classList.add("hint-fading");
+      const seconds = parseFloat(getComputedStyle(hint).transitionDuration) || 0;
+      setTimeout(() => {
+        hint.hidden = true;
+        hint.classList.remove("hint-fading");
+      }, seconds * 1000 + HINT_HIDE_MARGIN_MS);
+    }, HINT_HOLD_MS);
+  }
+
+  // New world (ticket 306): a fresh random seed rebuilds the terrain and
+  // respawns the player, with no page reload. The seed the hook reports
+  // follows; a reload still rebuilds the fixed WORLD_SEED world, so the
+  // determinism criterion survives. The menu closes and play resumes —
+  // the ticket's proof order (Escape opens the menu again, then Resume,
+  // then W moves) reads that way.
+  function newWorld() {
+    let seed;
+    do {
+      seed = Math.floor(Math.random() * 0x7fffffff);
+    } while (seed === currentSeed);
+    currentSeed = seed;
+    world = createWorld(seed);
+    rebuild();
+    respawnAtSpawn();
+    resumeGame();
+  }
+
+  playButton.addEventListener("click", startGame);
+  resumeButton.addEventListener("click", resumeGame);
+  newWorldButton.addEventListener("click", newWorld);
+
+  // Esc pauses and resumes (STANDARDS.md §4.1 item 2). On Esc the browser
+  // releases the pointer lock and opens the menu through the handler
+  // above; the same key's keydown can then still arrive at the page —
+  // the delivery order differs between browsers (design run 3, finding 1,
+  // measured: the capture environment delivered pointerlockchange first,
+  // this harness keydown first). A pause that began from a lock loss
+  // inside the grace window swallows the late keydown: the press already
+  // spent itself opening the menu. Elsewhere — the unlocked arrow-key
+  // mode and a plain second press — this handler owns the key: Escape
+  // opens while playing and resumes while paused.
+  addEventListener("keydown", (event) => {
+    if (event.code !== "Escape") return;
+    if (phase === "playing") openPause();
+    else if (phase === "paused") {
+      if (performance.now() - pauseStartedAtLockLossMs < PAUSE_LOCK_LOSS_GRACE_MS) return;
+      resumeGame();
+    }
+  });
+
+  // A blurred window pauses the game (STANDARDS.md §4.3): no stuck keys,
+  // the menu opens, the cursor is the normal one.
+  addEventListener("blur", () => {
+    keys.clear();
+    if (phase === "playing") openPause();
+  });
+
+  // The menus work with the keyboard alone (STANDARDS.md §4.3): Tab walks
+  // the items in order and wraps at the ends, so focus never escapes an
+  // open menu. Enter and Space activate the focused item natively.
+  function trapTab(overlay, items) {
+    overlay.addEventListener("keydown", (event) => {
+      if (event.key !== "Tab") return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    });
+  }
+  trapTab(startScreen, [playButton, document.getElementById("start-exit")]);
+  trapTab(pauseScreen, [resumeButton, newWorldButton, document.getElementById("exit-menu")]);
+
   const hook = {
     ready: false,
-    seed: WORLD_SEED,
+    // The seed the world was built with (ticket 306): New world reseeds it
+    // inside the session; a reload rebuilds the fixed WORLD_SEED.
+    get seed() {
+      return currentSeed;
+    },
+    // The shell phase (ticket 306): "start", "playing" or "paused". The
+    // tests and the capture plan read it to know what runs.
+    get phase() {
+      return phase;
+    },
     get: (x, y, z) => world.get(x, y, z),
     set(x, y, z, type) {
       const changed = world.set(x, y, z, type);
@@ -208,17 +399,9 @@ async function main() {
     },
     // Return the player to the spawn column (ticket 305): the tests and
     // the capture plan re-position with it. It also resumes physics after
-    // a static pose.
+    // a static pose. New world shares the same respawn (ticket 306).
     respawn() {
-      staticPose = false;
-      player.teleport(
-        SPAWN_X + 0.5,
-        columnTopFeet(SPAWN_X, SPAWN_Z),
-        SPAWN_Z + 0.5,
-        (SPAWN_YAW_DEGREES * Math.PI) / 180,
-        0,
-      );
-      syncCameraFromBody();
+      respawnAtSpawn();
     },
     // Place the view for captures and inspection (the capture plan in
     // docs/design/mineworld.capture.json uses it for the walk view and the
@@ -252,27 +435,42 @@ async function main() {
   };
   window.mineworld = hook;
 
+  // The start screen opens with the focus on Play (STANDARDS.md §4.3):
+  // Enter or Space starts the world without the mouse.
+  playButton.focus();
+
+  // The sky's clock: it advances only while the world runs, so the clouds
+  // freeze with the pause and resume smoothly (timer.getElapsed() would
+  // jump across the paused time).
+  let skyTime = 0;
+
   stage.renderer.setAnimationLoop(() => {
     timer.update();
     const dt = Math.min(timer.getDelta(), MAX_FRAME_DT);
+    // The phase owns what runs (ticket 306): the frozen phases render the
+    // scene — the ticket allows it — while physics, look and input wait.
+    const playing = phase === "playing";
     // Clouds drift with the sky's time uniform; reduced motion freezes them.
-    if (!reducedMotion.matches) {
-      stage.sky.material.uniforms.time.value = timer.getElapsed();
+    if (playing && !reducedMotion.matches) {
+      skyTime += dt;
+      stage.sky.material.uniforms.time.value = skyTime;
     }
     // Arrow-key look: the fallback for when the pointer lock is inactive
     // (it also works while locked; mouse and keys never fight).
     let turnYaw = 0;
     let turnPitch = 0;
-    if (keys.has("ArrowLeft")) turnYaw += ARROW_TURN_SPEED * dt;
-    if (keys.has("ArrowRight")) turnYaw -= ARROW_TURN_SPEED * dt;
-    if (keys.has("ArrowUp")) turnPitch += ARROW_TURN_SPEED * dt;
-    if (keys.has("ArrowDown")) turnPitch -= ARROW_TURN_SPEED * dt;
+    if (playing) {
+      if (keys.has("ArrowLeft")) turnYaw += ARROW_TURN_SPEED * dt;
+      if (keys.has("ArrowRight")) turnYaw -= ARROW_TURN_SPEED * dt;
+      if (keys.has("ArrowUp")) turnPitch += ARROW_TURN_SPEED * dt;
+      if (keys.has("ArrowDown")) turnPitch -= ARROW_TURN_SPEED * dt;
+    }
     if (turnYaw !== 0 || turnPitch !== 0) applyLook(player.state, turnYaw, turnPitch);
     // The body: walk relative to yaw, jump, gravity, collision. A static
     // pose holds the body still — the loop keeps rendering and looking,
     // physics waits for respawn() or a plain setView() (the aerial-pose
-    // contract, DECISIONS.md).
-    if (!staticPose) {
+    // contract, DECISIONS.md). The frozen phases hold it too.
+    if (playing && !staticPose) {
       input.forward = keys.has("KeyW");
       input.back = keys.has("KeyS");
       input.left = keys.has("KeyA");

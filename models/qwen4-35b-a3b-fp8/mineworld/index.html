@@ -23,6 +23,44 @@
 <canvas id="scene" role="img" aria-label="A hilly world of grass, dirt and stone blocks under a soft blue sky"></canvas>
 <p id="fatal" class="notice" hidden></p>
 <noscript><p class="notice">MineWorld needs JavaScript to render its world.</p></noscript>
+
+<!-- The start screen (ticket 306, STANDARDS.md §4.1 item 1): the name, the
+     tagline, the controls that exist so far, Play and the static exit link.
+     Nothing runs until Play is chosen; the world renders, frozen, behind it. -->
+<div id="start" class="overlay" role="dialog" aria-modal="true" aria-labelledby="start-name">
+  <div class="panel">
+    <h1 id="start-name" class="product-name">mineworld</h1>
+    <p id="tagline" class="tagline">Explore, break and build</p>
+    <!-- One line per control that exists after the movement ticket: walk,
+         jump, look and pause. Help lists every control in its own ticket. -->
+    <ul class="controls">
+      <li data-control="walk">Walk: W A S D</li>
+      <li data-control="jump">Jump: Space</li>
+      <li data-control="look">Look: mouse or arrow keys</li>
+      <li data-control="pause">Pause: Esc</li>
+    </ul>
+    <button id="play" class="button button-primary" type="button">Play</button>
+    <a id="start-exit" class="button" href="../../../index.html">Exit to site</a>
+  </div>
+</div>
+
+<!-- The pause menu (ticket 306): Resume, New world and Exit. Help and
+     Settings arrive with their own tickets; dead items are forbidden. -->
+<div id="pause" class="overlay" role="dialog" aria-modal="true" aria-label="Pause menu" hidden>
+  <div class="panel">
+    <h2 class="menu-title">Paused</h2>
+    <div>
+      <button id="resume" class="button" type="button">Resume</button>
+      <button id="new-world" class="button" type="button">New world</button>
+      <a id="exit-menu" class="button" href="../../../index.html">Exit</a>
+    </div>
+  </div>
+</div>
+
+<!-- The one hint line after Play (ticket 306): it shows, then fades out.
+     Reduced motion removes the fade; the hide still lands. -->
+<p id="hint" class="hint" hidden>W to walk · Space to jump · Esc pauses</p>
+
 <a class="exit-link" href="../../../index.html">Exit to site</a>
 <script type="module" src="src/main.js"></script>
 </body>

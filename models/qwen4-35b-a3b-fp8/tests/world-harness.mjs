@@ -33,7 +33,7 @@ export const BROWSER_SKIP_REASON = puppeteer
   : `puppeteer-core unavailable (${puppeteerLoadError?.code ?? "unknown"}): browser tests run in the dev worktree only; the gate checkout installs nothing`;
 
 const SANDBOX = path.resolve(import.meta.dirname, "..");
-const PAGE = "/mineworld/index.html";
+export const PAGE = "/mineworld/index.html";
 export const READY_TIMEOUT_MS = 45_000;
 export const FRAME_TIMEOUT_MS = 20_000;
 
@@ -236,11 +236,32 @@ export async function createWorldSession({ width = 900, height = 540 } = {}) {
       await page.waitForFunction("window.mineworld.frames() >= 2", { timeout: FRAME_TIMEOUT_MS });
       await page.evaluate(installSamplers);
     },
-    async reloadWorld() {
+    // Enters the world through the real start screen (ticket 306): clicks
+    // the Play button and waits for the phase flip. Suites that drive the
+    // simulation call this before any input proof: frozen means physics,
+    // input and look wait for Play (the render loop keeps drawing behind
+    // the start screen, which the ticket allows).
+    async play() {
+      await page.waitForSelector("#play", { visible: true, timeout: 10_000 });
+      await page.click("#play");
+      await page.waitForFunction(
+        () => window.mineworld && window.mineworld.phase === "playing",
+        { timeout: 10_000, polling: 50 },
+      );
+    },
+    async reloadWorld({ presentation = true } = {}) {
       await page.reload({ waitUntil: "load", timeout: 30_000 });
       await page.waitForFunction("window.mineworld && window.mineworld.ready === true", {
         timeout: READY_TIMEOUT_MS,
       });
+      // Same deal as openWorld: shell-only suites reload with the
+      // composer off, so the frame wait runs at the rAF rate instead of
+      // the ~0.3 fps software GL render rate (ticket #306, code review
+      // should-fix 1: the reduced-motion second run was paying composer
+      // frames for shell-only proofs).
+      if (!presentation) {
+        await page.evaluate(() => window.mineworld.setPresentation(false));
+      }
       await page.waitForFunction("window.mineworld.frames() >= 2", { timeout: FRAME_TIMEOUT_MS });
       await page.evaluate(installSamplers);
     },
