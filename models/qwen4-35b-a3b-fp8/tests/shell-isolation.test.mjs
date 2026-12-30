@@ -8,6 +8,24 @@
 // the skipped Escape proofs left no open menu, and the proof inherited the
 // premise instead of establishing it.
 //
+// Ticket #323 rebuilt the child wait. The old form was one fixed 55 s
+// wall-clock cap: on a loaded machine the refused suite legitimately runs
+// past it (measured 91 s at load 40+, 122.8 s at load ~50, ~137 s at load
+// 61 and past 140 s at load 70+ on this machine) and the cap reddened a
+// healthy child. A fixed total cap can only ever fire before the gate's own
+// 150 s per-file timeout, so it trades recovered runs for no protection:
+// the gate is the absolute backstop for a child that overruns everything.
+// The replacement is interval-based and watches the one signal a child
+// actually controls — output. node:test streams one TAP line per finished
+// proof, so a child that goes silent for longer than the idle cap is hung
+// (a deadlocked renderer, a zombie browser) and is killed with an "idle"
+// reason, while a merely slow child runs to completion. The idle cap is
+// sized from measurement on this machine: the widest legitimate silence is
+// a 32.3 s proof at load ~50, ~71 s at load 90+, plus the startup silence
+// of the before hook and the first proof (ready wait up to its 45 s budget
+// plus the first proof) — 90 s keeps margin over both. Recorded in
+// docs/DECISIONS.md (#323).
+//
 // Hermetic like the suites it spawns: local static server, system Chrome,
 // nothing downloaded at run time. Run from the sandbox folder:
 //   node tests/shell-isolation.test.mjs
@@ -19,10 +37,7 @@ import { BROWSER_SKIP_REASON } from "./world-harness.mjs";
 
 const SUITE = path.resolve(import.meta.dirname, "shell.test.mjs");
 const SANDBOX = path.resolve(import.meta.dirname, "..");
-// The refused run burns the lock proofs' acquire timeouts (~5 s each) on
-// top of the normal suite. 55 s keeps the child inside the gate's 60 s
-// per-file cap with margin for the parent's own startup.
-const CHILD_TIMEOUT_MS = 55_000;
+const CHILD_IDLE_TIMEOUT_MS = 90_000;
 
 test("shell: the whole suite passes on a lock-refusing browser, so only the lock proofs drop", { skip: BROWSER_SKIP_REASON }, async () => {
   const child = spawn(process.execPath, [SUITE], {
@@ -31,14 +46,33 @@ test("shell: the whole suite passes on a lock-refusing browser, so only the lock
     stdio: ["ignore", "pipe", "pipe"],
   });
   let out = "";
-  child.stdout.on("data", (chunk) => { out += chunk; });
-  child.stderr.on("data", (chunk) => { out += chunk; });
   const result = await new Promise((resolve) => {
-    const timer = setTimeout(() => { child.kill("SIGKILL"); resolve({ timedOut: true, code: null }); }, CHILD_TIMEOUT_MS);
-    child.on("close", (code) => { clearTimeout(timer); resolve({ timedOut: false, code }); });
+    let idleTimer;
+    const finish = (outcome) => {
+      clearTimeout(idleTimer);
+      resolve(outcome);
+    };
+    // Any output is progress: node:test streams one TAP line per finished
+    // proof, so silence is the only reliable hang signal a child gives.
+    const armIdle = () => {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        child.kill("SIGKILL");
+        finish({ timedOut: true, reason: `no output for ${CHILD_IDLE_TIMEOUT_MS} ms (hung child)`, code: null });
+      }, CHILD_IDLE_TIMEOUT_MS);
+    };
+    const onData = (chunk) => {
+      out += chunk;
+      armIdle();
+    };
+    child.stdout.on("data", onData);
+    child.stderr.on("data", onData);
+    child.on("close", (code) => finish({ timedOut: false, code }));
+    // Arm the first idle window: a child that never prints anything.
+    armIdle();
   });
   const tail = out.slice(-4000);
-  assert.ok(!result.timedOut, `the refused-lock suite run did not finish within ${CHILD_TIMEOUT_MS} ms`);
+  assert.ok(!result.timedOut, `the refused-lock suite run was killed: ${result.reason}. Tail:\n${tail}`);
   assert.equal(result.code, 0, `the refused-lock suite run exited ${result.code}. Tail:\n${tail}`);
   // Anti-vacuity: the seam must actually have refused the lock, so the lock
   // proofs dropped through the skip clause. A child that ignored the seam
