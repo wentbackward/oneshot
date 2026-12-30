@@ -14,9 +14,10 @@
 
 // --- world -----------------------------------------------------------------
 
-// The initial seed is fixed until the New world ticket 308 reseeds it:
-// a reload rebuilds the identical world, which the determinism test and the
-// movement proofs require. Owned here since ticket 305; world.js builds from it.
+// The initial seed is fixed: a reload rebuilds the identical world, which
+// the determinism test and the movement proofs require. The New world menu
+// item (shipped in ticket 306) reseeds inside the session only.
+// Owned here since ticket 305; world.js builds from it.
 export const WORLD_SEED = 20261228;
 
 // The spawn: column (SPAWN_X, SPAWN_Z), facing SPAWN_YAW_DEGREES. The feet
@@ -65,6 +66,25 @@ export const FIELD_OF_VIEW = 55; // the default until settings ticket 308 change
 // The aim reach for breaking and placing blocks, named here per the ticket
 // and consumed by ticket 309.
 export const REACH = 5; // blocks from the eye
+
+// --- shell (ticket 306) ---------------------------------------------------------
+
+// The hint's life after Play: it shows for HINT_HOLD_MS, then fades over
+// the --duration-slow token. The fade length is read from the computed
+// style at run time (the JS never copies the token value), and reduced
+// motion computes 0, so the hint hides right after the hold there.
+export const HINT_HOLD_MS = 1800;
+// Timer slack past the computed fade, so the hide lands after the last
+// painted frame of the transition on a starved machine.
+export const HINT_HIDE_MARGIN_MS = 120;
+
+// The Escape grace period (ticket 306, design run 3 finding 1): when the
+// browser releases the pointer lock on Escape, pointerlockchange opens
+// the pause menu and the same key's keydown can still arrive at the page
+// afterwards. A pause that began from a lock loss within this span
+// swallows the keydown handler's resume branch — the press already spent
+// itself opening the menu. Resume and Enter stay the plain close paths.
+export const PAUSE_LOCK_LOSS_GRACE_MS = 500;
 
 // --- settings surface -------------------------------------------------------------
 

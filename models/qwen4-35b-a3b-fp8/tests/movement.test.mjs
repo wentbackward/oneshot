@@ -96,6 +96,10 @@ before(async () => {
   // frame loop, physics, input and hooks keep running; only the composer
   // render is skipped (main.js setPresentation, recorded in DECISIONS).
   await session.openWorld({ presentation: false });
+  // Ticket 306: the simulation is frozen until Play. Every proof below
+  // drives the body, so the suite enters the world through the real start
+  // screen first (the harness clicks #play and waits for the phase flip).
+  await session.play();
   await session.page.evaluate(installMovementWatchers, {
     halfWidth: PLAYER_HALF_WIDTH,
     grid: GRID,

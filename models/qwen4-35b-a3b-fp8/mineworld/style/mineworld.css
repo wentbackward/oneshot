@@ -1,8 +1,9 @@
-/* mineworld.css — page chrome for the world (ticket 304).
+/* mineworld.css — page chrome for the world (tickets 304 and 306).
  *
  * Every value is a token from style/tokens.css; this file names none of
  * its own. The world canvas fills the window; the exit link and the
  * notice sit on it as dark panels with the one amber reserved for focus.
+ * The start screen and the pause menu are overlays on the same panels.
  */
 
 html,
@@ -48,14 +49,26 @@ body {
     border-color var(--duration-fast) var(--ease-out);
 }
 
+/* The hover cue is quiet, never the accent: the one amber stays reserved
+   for the hotbar slot, the focus ring and the primary button (design run
+   4 + look round 3 — the same cue the .button:hover rule below follows). */
 .exit-link:hover {
   background: var(--color-raised);
-  border-color: var(--color-accent);
+  border-color: var(--color-text-quiet);
 }
 
 .exit-link:focus-visible {
   outline: var(--border-width) solid var(--color-accent);
   outline-offset: var(--space-1);
+}
+
+/* The modal scrim (.overlay, ticket 306) dims whatever sits under it, and
+   that drops this fixed corner link to about 2:1 contrast. While an overlay
+   is open the corner link hides and the in-panel Exit is the only readable
+   copy; in gameplay (no overlay open) it returns. Pure state coupling via
+   :has(), so no script has to track the phase for the badge. */
+body:has(.overlay:not([hidden])) .exit-link {
+  display: none;
 }
 
 /* The start-failure notice and the no-JavaScript note. Hidden until the
@@ -89,4 +102,158 @@ body {
     transition: none !important;
     animation: none !important;
   }
+}
+
+/* --- the shell: start screen, pause menu, hint (ticket 306) ----------------
+ *
+ * The overlays float over the frozen world on the same dark panels the
+ * notice uses. The scrim dims the world behind; the panel carries the
+ * content. One amber accent marks the primary button and the focus ring.
+ * Every value is a token.
+ */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: var(--space-4);
+  background: color-mix(in srgb, var(--color-bg) var(--scrim-opacity), transparent);
+  cursor: default; /* the menu shows the normal cursor (STANDARDS.md §4.3) */
+}
+
+/* The hidden attribute must win over display: grid, as for the notice. */
+.overlay[hidden] {
+  display: none;
+}
+
+.panel {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--space-8) * 7); /* 448 px: the one panel width */
+  padding: var(--space-6);
+  background: var(--color-panel);
+  border: var(--border-width) solid var(--color-raised);
+  border-radius: var(--radius-md);
+  text-align: center;
+}
+
+.product-name {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-xl);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text);
+}
+
+.tagline {
+  margin: 0 0 var(--space-5);
+  font-size: var(--text-md);
+  color: var(--color-text-quiet);
+}
+
+.controls {
+  margin: 0 0 var(--space-5);
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-base);
+  color: var(--color-text);
+}
+
+.controls li {
+  padding: var(--space-1) 0;
+}
+
+.menu-title {
+  margin: 0 0 var(--space-5);
+  font-size: var(--text-lg);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text);
+}
+
+/* One button or link shape for every menu item; the amber primary marks
+   Play. Stacked items keep one spacing step between them. */
+.button {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-raised);
+  border: var(--border-width) solid var(--color-raised);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-bold);
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+
+.button + .button {
+  margin-top: var(--space-3);
+}
+
+/* Hover paints a quiet border cue, not the accent: an amber border read as
+   a second focused item beside the focus ring (design run 4 + look round
+   3). The amber stays for the hotbar slot, the focus ring and the primary
+   fill; the styleguide shows the same neutral hover idea. */
+.button:hover {
+  background: var(--color-panel);
+  border-color: var(--color-text-quiet);
+}
+
+/* The focus ring is the accent token (ticket 306; STANDARDS.md §4.3).
+   The exit link above carries the same ring from ticket 304. */
+.button:focus-visible {
+  outline: var(--border-width) solid var(--color-accent);
+  outline-offset: var(--space-1);
+}
+
+.button-primary {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-bg);
+}
+
+.button-primary:hover {
+  background: var(--color-accent);
+  border-color: var(--color-text);
+}
+
+/* The one hint line after Play: it shows for the hold, then fades over
+   the slow duration token. The hide timing is read from this computed
+   transition by main.js, so no duration is copied into the code, and
+   reduced motion (transition: none above) computes 0. */
+.hint {
+  position: fixed;
+  left: 50%;
+  bottom: var(--space-6);
+  transform: translateX(-50%);
+  z-index: 5;
+  box-sizing: border-box;
+  max-width: calc(100% - 2 * var(--space-4));
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-panel);
+  border: var(--border-width) solid var(--color-raised);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  font-size: var(--text-base);
+  text-align: center;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity var(--duration-slow) var(--ease-out);
+}
+
+.hint[hidden] {
+  display: none;
+}
+
+.hint-fading {
+  opacity: 0;
 }

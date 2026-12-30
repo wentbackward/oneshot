@@ -15,11 +15,19 @@
 // evaluate sees the requested view, and { static: true } holds the body at
 // an aerial pose until physics is re-enabled.
 //
-// The arrow-key proof runs before the canvas click, so the lock is
-// provably inactive there — the fallback STANDARDS.md §4.3 requires
-// (recorded in docs/DECISIONS.md). If the headless browser refuses the
-// lock, the three lock-dependent proofs drop through the skip reason (the
-// ticket's fallback clause); the arrow-key proof still runs.
+// The arrow-key proof names the lock-inactive state — the fallback
+// STANDARDS.md §4.3 requires (recorded in docs/DECISIONS.md). Ticket 306
+// moved the first pointer capture to the Play button, and the gate's
+// headless Chrome grants it (measured), so the suite installs a lock
+// refusal on the page BEFORE the product loads: every requestPointerLock
+// rejects, Play leaves the game in arrow-key mode, and the lock stays
+// inactive for the whole proof — the deterministic route to the state. The
+// proof restores the native API at its end, so the lock proofs below run
+// as before. If a browser refuses the lock everywhere, the lock-dependent
+// proofs drop through the skip reason (the ticket's fallback clause); the
+// arrow-key proof still runs. A second tab is not an option: headless
+// Chrome blurs and throttles the background tab (measured), which would
+// pause the main page and starve its frame loop.
 //
 // Hermetic: a local static server on an ephemeral port, the system Chrome
 // binary, nothing downloaded at run time. Run from the sandbox folder:
@@ -58,16 +66,32 @@ let lockAcquired = false;
 const LOCK_SKIP_REASON =
   "pointer lock unavailable: the headless browser refused the capture, so the lock-dependent proofs are dropped (docs/DECISIONS.md)";
 
+// Installed before the product loads (header note): the canvas refuses the
+// pointer lock, so Play leaves the game in the arrow-key fallback mode. The
+// native function is kept on window for the arrow-key proof to restore.
+function refusePointerLock() {
+  window.__nativeRequestPointerLock = HTMLCanvasElement.prototype.requestPointerLock;
+  HTMLCanvasElement.prototype.requestPointerLock = function () {
+    return Promise.reject(new DOMException("refused for the test", "NotAllowedError"));
+  };
+}
+
 before(async () => {
   if (BROWSER_SKIP_REASON) return; // clean gate checkout: no browser library
   features = deriveDirections();
   assert.ok(features.opens.length >= 1, "the spawn must offer at least one open walking direction");
   session = await createWorldSession({ width: 800, height: 500 });
+  await session.page.evaluateOnNewDocument(refusePointerLock);
   // Simulation-only run, like movement.test.mjs: software GL renders this
   // world below one frame per second and every proof here is time-based.
   // The frame loop, physics, input and hooks keep running; only the
   // composer render is skipped (main.js setPresentation, DECISIONS).
   await session.openWorld({ presentation: false });
+  // Ticket 306: the simulation is frozen until Play. This suite drives the
+  // body, so it enters through the real start screen first. With the lock
+  // refused above, the game runs in arrow-key mode and the lock stays
+  // inactive for the arrow-key proof that follows.
+  await session.play();
   await session.page.evaluate(installMovementWatchers, {
     halfWidth: PLAYER_HALF_WIDTH,
     grid: GRID,
@@ -160,7 +184,12 @@ test("hook: a static setView holds the aerial pose until physics is re-enabled",
 
 // Criterion: "With lock inactive, an arrow key press changes the hook yaw.
 // Holding W after that turn makes the travelled displacement follow the new
-// yaw." Runs before any click, so the lock is provably inactive here.
+// yaw." The page refuses the pointer lock from load (header note), so the
+// lock is provably inactive and the game runs in the arrow-key fallback
+// mode. The proof restores the native lock API at its end: the lock proofs
+// below capture through it. If the proofs are ever reordered before the
+// restore, the capture proof degrades to its skip reason instead of
+// failing wrongly.
 test("look: arrow keys turn the view with the lock inactive and walking follows the new yaw", { skip: BROWSER_SKIP_REASON }, async () => {
   const page = session.page;
   await respawn(page);
@@ -198,6 +227,14 @@ test("look: arrow keys turn the view with the lock inactive and walking follows 
   const alignment = (d.x * fx + d.z * fz) / len;
   assert.ok(alignment >= 0.9, `displacement follows the yaw by cos ${alignment.toFixed(2)}, want >= 0.9`);
   assert.deepEqual(await readFlags(page), { phased: false, escaped: false });
+  // The fallback is proved: hand the native lock API back so the capture
+  // proof below acquires through the real requestPointerLock (header note).
+  await page.evaluate(() => {
+    if (window.__nativeRequestPointerLock) {
+      HTMLCanvasElement.prototype.requestPointerLock = window.__nativeRequestPointerLock;
+      delete window.__nativeRequestPointerLock;
+    }
+  });
 });
 
 // Criterion: "Ten seconds of standing on a slope keeps the player above the
@@ -230,15 +267,25 @@ test("stand: ten seconds on a slope keep the player above the terrain", { skip: 
 });
 
 // Criterion: "Clicking the canvas sets document.pointerLockElement to the
-// canvas and the hook's locked flag to true." The first click of the
-// session: the tests above proved the arrow-key fallback with the lock
-// inactive. If the headless browser refuses the lock, the three
-// lock-dependent proofs below drop through the skip reason (the ticket's
-// fallback clause).
+// canvas and the hook's locked flag to true." The arrow-key proof restored
+// the native lock API, so the canvas click captures through the real
+// requestPointerLock as before. Ticket 306 moved the first capture to the
+// Play button; where that entry already holds the lock (a run without the
+// refusal), the proof reads it there instead. If neither path acquires the
+// lock, the lock-dependent proofs below drop through the skip reason (the
+// ticket's fallback clause).
 test("lock: clicking the canvas captures the pointer and reports locked", { skip: BROWSER_SKIP_REASON }, async (t) => {
   const page = session.page;
   const pre = await readState(page);
-  assert.equal(pre.locked, false, "no click happened yet: the lock must still be inactive");
+  if (pre.locked) {
+    // Play captured the pointer on entry (ticket 306).
+    const held = await page.evaluate(
+      () => document.pointerLockElement === document.getElementById("scene"),
+    );
+    assert.equal(held, true, "the hook reports locked but the canvas does not hold the lock");
+    lockAcquired = true;
+    return;
+  }
   await page.mouse.click(400, 250);
   await page.waitForFunction(() => window.mineworld.locked === true, { timeout: 2500 }).catch(() => {});
   lockAcquired = await page.evaluate(

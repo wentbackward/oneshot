@@ -38,6 +38,7 @@ const BROWSER_FILES = [
   "tests/look.test.mjs",
   "tests/world.test.mjs",
   "tests/world-session.test.mjs",
+  "tests/shell.test.mjs",
   "tests/frame-ao.test.mjs",
   "tests/frame-census.test.mjs",
   "tests/frame-closeup.test.mjs",
