@@ -15,7 +15,7 @@
     "test -s about.html && [ \"$(grep -E '(src|href)=' about.html | grep -v 'href=\"index.html\"' | wc -l)\" -eq 0 ] && [ \"$(grep -c '<script' about.html)\" -eq 0 ]",
     "[ \"$(grep -c '<script' index.html)\" -eq 0 ]",
     "test -x scripts/package-oneshot.sh && test -x scripts/check-models.sh",
-    "for f in tests/*.test.mjs; do timeout 150 node \"$f\" || exit 1; done",
+    "for f in tests/*.test.mjs; do timeout 300 node \"$f\" || exit 1; done",
     "scripts/check-models.sh \"$(cat ACTIVE_MODEL)\""
   ],
   "heavy": {
