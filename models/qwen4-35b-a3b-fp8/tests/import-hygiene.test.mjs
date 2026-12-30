@@ -48,6 +48,7 @@ const BROWSER_FILES = [
   "tests/frame-closeup.test.mjs",
   "tests/frame-distance.test.mjs",
   "tests/frame-look-309.test.mjs",
+  "tests/help.test.mjs",
 ];
 
 // Strip comments first, with a small tokenizer: a specifier quoted inside

@@ -236,6 +236,39 @@ body:has(.overlay:not([hidden])) .hud {
   border-color: var(--color-text);
 }
 
+/* --- the help screen (ticket 307) -----------------------------------------
+ *
+ * The panel reuses the shell surfaces (the .panel, .tagline, .menu-title
+ * and .controls rules above); these are the additions: the how-to-begin
+ * line in the quiet text tone, the section headings, and the gate that
+ * hides the touch-only rows and their heading on fine pointers — the same
+ * coarse-pointer media query the touch pause button uses (STANDARDS.md
+ * §4.1.2). Every value is a token.
+ */
+
+.help-begin {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-base);
+  color: var(--color-text-quiet);
+}
+
+.help-heading {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-quiet);
+}
+
+.help-touch {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .help-touch {
+    display: block;
+  }
+}
+
 /* The one hint line after Play: it shows for the hold, then fades over
    the slow duration token. The hide timing is read from this computed
    transition by main.js, so no duration is copied into the code, and

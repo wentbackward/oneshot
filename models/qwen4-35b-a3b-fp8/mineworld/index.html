@@ -34,23 +34,54 @@
     <!-- One line per control that exists. The list renders from
          src/controls.js (ticket 319): the product declares its controls
          once, and the hook hands the same declaration to Help (ticket
-         307). The touch-only rows stay out of the desktop summary. -->
+         307), which lists every row — the touch rows behind their own
+         gate. The touch-only rows stay out of the desktop summary. -->
     <ul id="controls-list" class="controls"></ul>
     <button id="play" class="button button-primary" type="button">Play</button>
+    <button id="start-help" class="button" type="button">Help</button>
     <a id="start-exit" class="button" href="../../../index.html">Exit to site</a>
   </div>
 </div>
 
-<!-- The pause menu (ticket 306): Resume, New world and Exit. Help and
-     Settings arrive with their own tickets; dead items are forbidden. -->
+<!-- The pause menu (ticket 306): Resume, New world, Help and Exit. Help
+     rides ticket 307; Settings arrives with ticket 308. Dead items are
+     forbidden. -->
 <div id="pause" class="overlay" role="dialog" aria-modal="true" aria-label="Pause menu" hidden>
   <div class="panel">
     <h2 class="menu-title">Paused</h2>
     <div>
       <button id="resume" class="button" type="button">Resume</button>
       <button id="new-world" class="button" type="button">New world</button>
+      <button id="pause-help" class="button" type="button">Help</button>
       <a id="exit-menu" class="button" href="../../../index.html">Exit</a>
     </div>
+  </div>
+</div>
+
+<!-- The Help screen (ticket 307, STANDARDS.md §4.1 item 3): the tagline,
+     the how-to-begin line, every control the registry declares (the lists
+     render from src/controls.js through the hook — no second list to
+     drift) and one line per block type. The touch-only rows ride the same
+     coarse-pointer gate as the pause button. The Close button and the
+     static exit link are the only focusable items; the list lines stay
+     plain text. Esc or Close returns to the screen Help came from. -->
+<div id="help" class="overlay" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
+  <div class="panel">
+    <h2 id="help-title" class="menu-title">Help</h2>
+    <p class="tagline">Explore, break and build</p>
+    <p id="help-begin" class="help-begin">Press Play to enter the world, then walk, jump and build with the keys listed below.</p>
+    <h3 class="help-heading">Controls</h3>
+    <ul id="help-controls" class="controls"></ul>
+    <h3 class="help-heading help-touch">Touch controls</h3>
+    <ul id="help-touch" class="controls help-touch"></ul>
+    <h3 class="help-heading">Blocks</h3>
+    <ul id="help-blocks" class="controls">
+      <li data-block="grass">Grass: the green surface layer of the hills</li>
+      <li data-block="dirt">Dirt: the brown soil layer under the grass</li>
+      <li data-block="stone">Stone: the grey rock layer under the dirt</li>
+    </ul>
+    <button id="help-close" class="button button-primary" type="button">Close</button>
+    <a id="help-exit" class="button" href="../../../index.html">Exit to site</a>
   </div>
 </div>
 

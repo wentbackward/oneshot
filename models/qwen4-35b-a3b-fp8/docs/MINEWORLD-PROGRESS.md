@@ -29,7 +29,7 @@
 - [x] The start screen says "Explore, break and build", shows the controls and has Play; after Play, a short hint shows in the world — #306
 - [x] Mouse-look uses the Pointer Lock API; losing pointer lock or focus pauses the game and opens the pause menu — #306
 - [ ] The pause menu has Resume, New world (a fresh seeded world), Help, Settings, Exit — #308
-- [ ] Help lists every control (WASD, mouse, Space, left/right click, number keys, Esc, full screen) and what each block type is — #307
+- [x] Help lists every control (WASD, mouse, Space, left/right click, number keys, Esc, full screen) and what each block type is — #307
 - [ ] Settings covers mouse sensitivity, invert-Y, field of view, sound; the settings persist across a reload — #308
 - [ ] Feedback: a break and a place sound play on break and place — #311
 - [x] Feedback: the aimed block is outlined — #309

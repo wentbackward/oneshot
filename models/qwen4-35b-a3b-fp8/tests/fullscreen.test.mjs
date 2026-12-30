@@ -175,10 +175,10 @@ test("fullscreen: the controls hook declares every control and the start screen 
 // playing phase must hold through it.
 test("fullscreen: F toggles full screen in play and entering never pauses the game", { skip: BROWSER_SKIP_REASON }, async (t) => {
   const page = session.page;
-  // The frozen world owns no keys: F does nothing before Play.
-  await page.keyboard.press("KeyF");
-  assert.equal(await page.evaluate(() => Boolean(document.fullscreenElement)), false,
-    "F must not act while the start screen is up");
+  // Ticket #307 widened the F route: the F key toggles full screen from the
+  // start screen too (the Help screen's criterion presses it there), and
+  // help.test.mjs owns that proof. This suite's premise is the playing
+  // phase, so no pre-Play press rides here any more.
   await session.play();
   // The locked premise of the "never pauses" half: wait for the lock Play
   // requested to land; a refusing browser drops the proof (the ticket's
