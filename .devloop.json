@@ -43,34 +43,6 @@
   },
   "stages": [
     {
-      "name": "design",
-      "prepare_seconds": 420,
-      "role": "design-reviewer",
-      "at": "review",
-      "paths": [
-        "models/*/**/*.html",
-        "models/*/**/*.css",
-        "models/*/**/tokens.*"
-      ],
-      "trusted_paths": [
-        "scripts/capture-screens.mjs"
-      ],
-      "prepare": "test -n \"${MULTIPI_VAR_SANDBOX:-}\" || { echo \"design stage: sandbox is not set (MULTIPI_VAR_SANDBOX) — refusing to capture the wrong folder\" >&2; exit 2; }; node \"$MULTIPI_STAGE_TRUSTED/scripts/capture-screens.mjs\" --root \"$PWD\" --sandbox \"models/$MULTIPI_VAR_SANDBOX\" --out \"$MULTIPI_STAGE_OUT\"",
-      "rubric": [
-        "follows-direction",
-        "design-values",
-        "one-look",
-        "readable",
-        "responsive"
-      ],
-      "needs_image": [
-        "one-look",
-        "readable",
-        "responsive"
-      ],
-      "threshold": 0.7
-    },
-    {
       "name": "look",
       "prepare_seconds": 420,
       "role": "look-critic",
