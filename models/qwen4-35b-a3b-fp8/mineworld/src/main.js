@@ -1,6 +1,6 @@
-// main.js — MineWorld entry point (tickets 304, 305 and 306): builds the
-// world, starts the frame loop and exposes the window.mineworld hook the
-// tests read.
+// main.js — MineWorld entry point (tickets 304, 305, 306 and 309): builds
+// the world, starts the frame loop and exposes the window.mineworld hook
+// the tests read.
 //
 // Ticket 306 adds the shell the hook and the tests name: the phase (start,
 // playing, paused) owns what runs — the frozen world renders behind the
@@ -25,6 +25,19 @@
 // Ticket 319 adds the controls hook — the product's declared control list
 // the start screen renders from and Help (ticket 307) documents — and the
 // full-screen and touch-pause furniture of STANDARDS.md §4.3 and §4.1.2.
+//
+// Ticket 309 adds the break/place surface: aim() (the first solid cell the
+// camera-centre ray meets within REACH, its entered face and the aim token
+// colour, or null when nothing is aimed at), counts() (per-type counts of
+// the grid cells that earn a draw), renderedCounts() (the same totals read
+// back from the rendered meshes — the tie that reddens a stale mesh),
+// pose({ x, y, z, yaw, pitch }) (place the player body and camera; physics
+// keeps running), and newWorld(seed) (regenerate the terrain from the seed,
+// clear every edit, respawn; a missing seed means a fresh random seed).
+// Left click breaks the aimed block, right click places the selected type
+// on the entered face; both act only during active play and write the grid
+// synchronously inside the click handler.
+//
 // The draw-call count deviates from skill §14 on purpose: the product
 // ships the §11 composer chain, so the loop keeps renderer.info.autoReset
 // off and resets info by hand at the start of each frame (recorded in
@@ -32,7 +45,7 @@
 
 import * as THREE from "three";
 import { loadTokens } from "./tokens.js";
-import { createWorld, GRID, ROWS, AIR } from "./world.js";
+import { createWorld, GRID, ROWS, AIR, BLOCK_NAMES } from "./world.js";
 import {
   WORLD_SEED,
   SPAWN_X,
@@ -47,12 +60,31 @@ import {
   HINT_HOLD_MS,
   HINT_HIDE_MARGIN_MS,
   PAUSE_LOCK_LOSS_GRACE_MS,
+  REACH,
 } from "./config.js";
 import { createPlayer, applyLook } from "./player.js";
 import { CONTROLS } from "./controls.js";
 import { buildAtlas } from "./atlas.js";
 import { buildBlockMeshes, createBlockMaterials } from "./mesher.js";
 import { createStage } from "./scene.js";
+import { raycastCells } from "./aim.js";
+import {
+  edgeFrameGeometry,
+  OUTLINE_CORE_WIDTH,
+  OUTLINE_BACKING_WIDTH,
+  OUTLINE_CORE_OVERHANG,
+  OUTLINE_BACKING_OVERHANG,
+  OUTLINE_CORE_LIFT,
+  OUTLINE_BACKING_LIFT,
+} from "./outline.js";
+import { selectedBlock } from "./block-state.js";
+
+// Vertices per block in the merged meshes: the mesher stacks one
+// BoxGeometry per drawn cell, and a box carries 24 vertices (6 faces x 4).
+// renderedCounts() divides the position count by it; the tie proof
+// (break-place.test.mjs) reddens loudly if the mesher ever changes the
+// layout, so the constant only names the divisor (review 309 nit 5).
+const VERTICES_PER_BLOCK = 24;
 
 async function main() {
   const tokens = await loadTokens();
@@ -103,6 +135,43 @@ async function main() {
     blocks.dispose();
     blocks = buildBlockMeshes(stage.scene, world, atlas, materialByType);
   }
+
+  // The aim outline (ticket 309; look rounds 1, 3 and 4): round 1 replaced
+  // the 1 px pale hairline with twelve edge tubes; round 3 sent the tubes
+  // back — stretched and group-scaled, their dark backing spiked outside
+  // the block silhouette at the corners. Round 4 sent the fat casing back:
+  // a near-black second stroke nested inside the pale line. The outline now
+  // lays flat frame ribbons on the six cell faces: a token-colour core
+  // stripe (the one crisp line) with a hairline dark halo hugging its
+  // face-side margin, tucked inside the core's silhouette overhang so the
+  // pale tip stays outermost, a hair's lift above the face so it never
+  // z-fights, and a few thousandths of a cell of overhang past the edge
+  // line so the two faces' stripes meet without a seam. The spill stays
+  // inside the hull tolerance, so the line hugs the block edges from every
+  // view. One group: one extra draw pair only while something is aimed at.
+  // Frame ribbons of the given width and lift, merged into one geometry by
+  // outline.js; the plain arrays become a buffer geometry for the renderer.
+  function buildEdgeRibbons(width, overhang, lift) {
+    const { positions, indices } = edgeFrameGeometry(width, overhang, lift);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setIndex(indices);
+    return geometry;
+  }
+  const aimOutline = new THREE.Group();
+  const aimBacking = new THREE.Mesh(
+    buildEdgeRibbons(OUTLINE_BACKING_WIDTH, OUTLINE_BACKING_OVERHANG, OUTLINE_BACKING_LIFT),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(tokens["--color-aim-backing"]) }),
+  );
+  const aimCore = new THREE.Mesh(
+    buildEdgeRibbons(OUTLINE_CORE_WIDTH, OUTLINE_CORE_OVERHANG, OUTLINE_CORE_LIFT),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(tokens["--color-aim"]) }),
+  );
+  aimBacking.renderOrder = 1;
+  aimCore.renderOrder = 2;
+  aimOutline.add(aimBacking, aimCore);
+  aimOutline.visible = false;
+  stage.scene.add(aimOutline);
 
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const timer = new THREE.Timer();
@@ -216,6 +285,82 @@ async function main() {
     syncCameraFromBody();
   }
 
+  // --- break and place (ticket 309) --------------------------------------
+  //
+  // The aim ray: a ray from the camera centre — the literal centre of the
+  // view — walks the block grid up to REACH and stops at the first solid
+  // cell (aim.js). Only active play aims: the frozen phases and the open
+  // menus read as null. The result carries the cell, the face the ray
+  // entered and the aim token colour the outline wears. The frame loop,
+  // the click handlers and the hook's aim() all read this one raycast; the
+  // hook recomputes it on demand, so a same-task reader never sees a stale
+  // aim. The returned object is one small allocation per call — the frame
+  // loop makes one per frame, never per block.
+  const aimDirection = new THREE.Vector3();
+  function computeAim() {
+    if (phase !== "playing") return null;
+    stage.camera.updateMatrixWorld();
+    stage.camera.getWorldDirection(aimDirection);
+    const p = stage.camera.position;
+    const hit = raycastCells(
+      world, p.x, p.y, p.z, aimDirection.x, aimDirection.y, aimDirection.z, REACH,
+    );
+    if (!hit) return null;
+    return {
+      visible: true,
+      x: hit.x,
+      y: hit.y,
+      z: hit.z,
+      nx: hit.nx,
+      ny: hit.ny,
+      nz: hit.nz,
+      color: tokens["--color-aim"],
+    };
+  }
+
+  // The handlers recompute the ray at click time: gravity has settled
+  // before the press, so the ray never acts on a stale cell. The grid
+  // write and the mesh rebuild happen synchronously inside the handler,
+  // before the next animation frame — the ticket's same-turn proof reads
+  // them there.
+  function breakAimedBlock() {
+    const aim = computeAim();
+    if (!aim) return;
+    if (world.set(aim.x, aim.y, aim.z, BLOCK_NAMES[AIR])) rebuild();
+  }
+
+  function placeOnAimedFace() {
+    const aim = computeAim();
+    if (!aim) return;
+    // The face-anchored cell: the aimed cell stepped one along the face
+    // normal the ray entered through. A start-cell hit carries the zero
+    // normal and reads back as the aimed cell itself — never air, so the
+    // emptiness check declines it.
+    const px = aim.x + aim.nx;
+    const py = aim.y + aim.ny;
+    const pz = aim.z + aim.nz;
+    // A placement never overwrites a block, and never lands inside the
+    // player box (the ticket's refusal).
+    if (world.cell(px, py, pz) !== AIR) return;
+    if (player.overlapsCell(px, py, pz)) return;
+    if (world.set(px, py, pz, selectedBlock())) rebuild();
+  }
+
+  // The gate is the phase, not the pointer lock: the frozen start screen
+  // and the open pause menu swallow the click, and the unlocked
+  // arrow-key mode plays exactly the same (docs/DECISIONS.md records the
+  // limit for a browser that refuses the lock).
+  canvas.addEventListener("mousedown", (event) => {
+    if (phase !== "playing") return;
+    if (event.button === 0) breakAimedBlock();
+    else if (event.button === 2) placeOnAimedFace();
+  });
+  // Right click never opens the browser context menu — always, in every
+  // phase (ticket 309).
+  canvas.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+  });
+
   // --- the shell: start screen, pause menu, hint (ticket 306) ---------------
   //
   // The phase owns what runs: "start" freezes the world behind the start
@@ -293,27 +438,33 @@ async function main() {
     }, HINT_HOLD_MS);
   }
 
-  // New world (ticket 306): a fresh random seed rebuilds the terrain and
-  // respawns the player, with no page reload. The seed the hook reports
-  // follows; a reload still rebuilds the fixed WORLD_SEED world, so the
-  // determinism criterion survives. The menu closes and play resumes —
-  // the ticket's proof order (Escape opens the menu again, then Resume,
-  // then W moves) reads that way.
-  function newWorld() {
-    let seed;
-    do {
-      seed = Math.floor(Math.random() * 0x7fffffff);
-    } while (seed === currentSeed);
-    currentSeed = seed;
-    world = createWorld(seed);
+  // New world (tickets 306 and 309): terrain regeneration with ONE owner.
+  // A missing seed means a fresh random seed (different from the current
+  // one); the given seed builds that world. Every edit dies with the old
+  // grid — createWorld rebuilds from the terrain — and the player
+  // respawns. The pause-menu handler delegates here with no argument and
+  // resumes play; the hook's newWorld(seed) calls the same function and
+  // leaves the phase alone. A reload still rebuilds the fixed WORLD_SEED
+  // world, so the determinism criterion survives.
+  function regenerateWorld(seed) {
+    let next = seed;
+    if (next === undefined || next === null) {
+      do {
+        next = Math.floor(Math.random() * 0x7fffffff);
+      } while (next === currentSeed);
+    }
+    currentSeed = next;
+    world = createWorld(next);
     rebuild();
     respawnAtSpawn();
-    resumeGame();
   }
 
   playButton.addEventListener("click", startGame);
   resumeButton.addEventListener("click", resumeGame);
-  newWorldButton.addEventListener("click", newWorld);
+  newWorldButton.addEventListener("click", () => {
+    regenerateWorld(); // no argument: a fresh random seed
+    resumeGame();
+  });
 
   // Esc pauses and resumes (STANDARDS.md §4.1 item 2). On Esc the browser
   // releases the pointer lock and opens the menu through the handler
@@ -414,6 +565,46 @@ async function main() {
       if (changed) rebuild();
       return changed;
     },
+    // The aim read-out (ticket 309): the first solid cell the camera-
+    // centre ray meets within REACH — the cell, the face the ray entered
+    // and the aim token colour the outline wears — or null when nothing
+    // is aimed at, including while the world is frozen (no aiming happens
+    // outside active play).
+    aim() {
+      return computeAim();
+    },
+    // Per-type counts of the block grid: every cell that earns a draw (at
+    // least one face open to air, the mesher's own culling rule) counted
+    // by type. The recount reads the grid itself, never the meshes, so a
+    // stale mesh cannot hide here (ticket 309).
+    counts() {
+      const counts = { grass: 0, dirt: 0, stone: 0 };
+      for (let y = 0; y < ROWS; y++) {
+        for (let z = 0; z < GRID; z++) {
+          for (let x = 0; x < GRID; x++) {
+            const type = world.cell(x, y, z);
+            if (type === AIR) continue;
+            const open =
+              world.cell(x + 1, y, z) === AIR || world.cell(x - 1, y, z) === AIR ||
+              world.cell(x, y + 1, z) === AIR || world.cell(x, y - 1, z) === AIR ||
+              world.cell(x, y, z + 1) === AIR || world.cell(x, y, z - 1) === AIR;
+            if (open) counts[BLOCK_NAMES[type]]++;
+          }
+        }
+      }
+      return counts;
+    },
+    // Per-type totals of the rendered meshes: the instance counts read
+    // back from the merged geometry (24 vertices per block). renderedCounts()
+    // equal to counts() ties the render to the grid; a mesh left stale by
+    // a missing rebuild fails the tie (ticket 309).
+    renderedCounts() {
+      const counts = { grass: 0, dirt: 0, stone: 0 };
+      for (const [type, mesh] of blocks.meshes) {
+        counts[BLOCK_NAMES[type]] = mesh.geometry.getAttribute("position").count / VERTICES_PER_BLOCK;
+      }
+      return counts;
+    },
     // Many writes, one rebuild: the capture plan and the tests carve shafts
     // of blocks, and a rebuild per write costs a second each on software GL.
     setAll(changes) {
@@ -459,6 +650,27 @@ async function main() {
     // a static pose. New world shares the same respawn (ticket 306).
     respawn() {
       respawnAtSpawn();
+    },
+    // Place the player body and camera (ticket 309): the feet at (x, y, z),
+    // the look angles in radians. The camera pose is written synchronously,
+    // so a same-task reader sees the requested view; physics keeps running
+    // afterwards and a held static pose releases — gravity settles on the
+    // posed spot before the first click (the break/place proofs wait on
+    // grounded).
+    pose({ x, y, z, yaw, pitch }) {
+      if (![x, y, z, yaw, pitch].every(Number.isFinite)) {
+        throw new Error("pose needs five finite numbers: x, y, z, yaw, pitch");
+      }
+      player.teleport(x, y, z, yaw, pitch);
+      syncCameraFromBody();
+      staticPose = false;
+    },
+    // Regenerate the terrain from the given seed, clear every edit and
+    // respawn the player (ticket 309). A missing seed means a fresh random
+    // seed. The phase stays as it is; the pause menu's New world button
+    // shares this function (regenerateWorld) and resumes play.
+    newWorld(seed) {
+      regenerateWorld(seed);
     },
     // Place the view for captures and inspection (the capture plan in
     // docs/design/mineworld.capture.json uses it for the walk view and the
@@ -548,6 +760,16 @@ async function main() {
     if (stage.camera.fov !== LOOK_SETTINGS.fieldOfView) {
       stage.camera.fov = LOOK_SETTINGS.fieldOfView;
       stage.camera.updateProjectionMatrix();
+    }
+    // The aim outline (ticket 309): while the world runs, the aimed cell
+    // wears the aim-token outline. The frozen phases hide it — nothing is
+    // aimed at before Play or behind a menu.
+    if (playing) {
+      const aim = computeAim();
+      aimOutline.visible = Boolean(aim);
+      if (aim) aimOutline.position.set(aim.x + 0.5, aim.y + 0.5, aim.z + 0.5);
+    } else {
+      aimOutline.visible = false;
     }
     // True per-frame draw-call total: reset by hand, then everything this
     // frame draws (scene, shadow and post passes) accumulates (§14 note).

@@ -123,6 +123,14 @@ body:has(.overlay:not([hidden])) .hud {
   place-items: center;
   box-sizing: border-box;
   padding: var(--space-4);
+  /* A short viewport scrolls the panel instead of cutting it: the start
+     panel outgrew 300 px when the control summary grew (ticket 319), and
+     the aim proofs drive the real start screen at 480x300 (ticket 309).
+     "safe" keeps the panel whole when it fits and start-aligns it when it
+     overflows, so the title stays reachable and the rest scrolls into
+     view. With the panel fitting, the rule is inert. */
+  place-items: safe center;
+  overflow-y: auto;
   background: color-mix(in srgb, var(--color-bg) var(--scrim-opacity), transparent);
   cursor: default; /* the menu shows the normal cursor (STANDARDS.md §4.3) */
 }

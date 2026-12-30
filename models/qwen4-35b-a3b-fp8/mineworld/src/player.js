@@ -208,7 +208,23 @@ export function createPlayer({ isSolid, spawn, bounds }) {
     state.grounded = false;
   }
 
-  return { state, update, teleport };
+  // True when the unit cell (x, y, z) overlaps this box — the break/place
+  // ticket's refusal (ticket 309): a placement never lands inside the
+  // player. The same EPS slack as overlap() keeps exact face contacts
+  // (feet flush on a block top, box flush against a wall) from reading as
+  // overlap: a cell the box merely touches stays placeable, a cell the
+  // box enters is refused.
+  function overlapsCell(x, y, z) {
+    const x0 = state.x - HALF + EPS;
+    const x1 = state.x + HALF - EPS;
+    const y0 = state.y + EPS;
+    const y1 = state.y + HEIGHT - EPS;
+    const z0 = state.z - HALF + EPS;
+    const z1 = state.z + HALF - EPS;
+    return x0 < x + 1 && x1 > x && y0 < y + 1 && y1 > y && z0 < z + 1 && z1 > z;
+  }
+
+  return { state, update, teleport, overlapsCell };
 }
 
 // Apply a look delta: yaw accumulates without limit (looking around never

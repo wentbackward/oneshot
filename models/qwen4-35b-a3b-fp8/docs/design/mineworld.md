@@ -15,7 +15,7 @@ the same family.
   property here. Script code reads the scene colours from the same file.
 - Surfaces: background `#141b26`, panel `#1b2432`, raised `#232f42`.
 - Text: normal `#e9eef5`, quiet `#a7b4c4`. Accent `#f5a83c`. Aim outline
-  `#fff3d6`.
+  `#fff3d6` with a dark backing `#221a12`.
 - Scene: sky `#87b5e0`, horizon and fog `#cfe0ee`, sun `#ffe3b3`, fill
   `#bcd0e4`. Grass `#5f8f3e`, dirt `#7a5a3d`, stone `#8b8b90`.
 - Type scale 14, 16, 20, 25, 31 px. Weights 400 and 700.
