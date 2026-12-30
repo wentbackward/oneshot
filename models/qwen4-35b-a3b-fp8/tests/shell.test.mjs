@@ -41,6 +41,16 @@
 // Hermetic: a local static server on an ephemeral port, the system Chrome
 // binary, nothing downloaded at run time. Run from the sandbox folder:
 //   node tests/shell.test.mjs
+//
+// Timing stability under shared-machine load (ticket #323): every wait in
+// this suite is a bounded interval wait on a signal the product or the
+// browser exposes — frames(), phase, the menu's hidden flag, the lock
+// subsystem's pending-promise count, the border colour a hover owns — and
+// no fixed wall-clock gamble. The measured flake family on a loaded machine
+// was the gamble: a 400 ms lock settle that expired into a stale grant, a
+// 500 ms grace window that input latency overshot, and 250 ms sleeps that
+// starved with the border transition. The proofs assert the same behaviour;
+// only the wait for it changed.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createWorldSession, BROWSER_SKIP_REASON, PAGE, READY_TIMEOUT_MS, FRAME_TIMEOUT_MS } from "./world-harness.mjs";
@@ -64,6 +74,34 @@ function refusePointerLock() {
   window.__nativeRequestPointerLock = HTMLCanvasElement.prototype.requestPointerLock;
   HTMLCanvasElement.prototype.requestPointerLock = function () {
     return Promise.reject(new DOMException("refused for the test", "NotAllowedError"));
+  };
+}
+
+// Counts the pointer-lock requests in flight (ticket #323). The product
+// requests the lock on Play, Resume, New world and canvas click; a request
+// whose grant lands after the caller's next action is the stale-lock-task
+// family that reddened this suite under load (the two shapes #306 measured,
+// plus the New world "paused after a resume" shape #319 reproduced on base).
+// Chrome settles every request with a promise (the grant resolves, a refusal
+// rejects), so counting the unsettled promises is the exact "no lock task in
+// flight" signal — no wall-clock guess. The wrapper calls straight through to
+// the native API and returns its promise untouched, so the product observes
+// no difference. It rides only the page it is installed on and dies with a
+// reload: the reduced-motion run still boots on the native prototype.
+function trackPointerLockRequests() {
+  if (window.__mwLockTracking) return;
+  window.__mwLockTracking = true;
+  window.__mwLockPending = 0;
+  const native = HTMLCanvasElement.prototype.requestPointerLock;
+  HTMLCanvasElement.prototype.requestPointerLock = function () {
+    const request = native.apply(this, arguments);
+    // An engine without the promise returns undefined: nothing to settle.
+    if (request && typeof request.then === "function") {
+      window.__mwLockPending++;
+      const done = () => { window.__mwLockPending--; };
+      request.then(done, done);
+    }
+    return request;
   };
 }
 
@@ -138,15 +176,61 @@ async function settleOneFrame(page) {
   await page.waitForFunction((n) => window.mineworld.frames() > n, { timeout: 15_000, polling: 50 }, before);
 }
 
-// Lets an in-flight pointer-lock request land, bounded. A lock task that
-// lands after a later resume re-opens the menu (a stale lock-loss pause)
-// or closes it under the proof's Escape — both shapes measured in this
-// suite under contention. Waiting for the lock state to settle before the
-// caller presses again empties that queue. The refused-mode run has no
-// lock to settle.
+// Holds a key across exactly one rendered frame (ticket #323): the key goes
+// DOWN before the frame wait and UP after it, so every frame the wait admits
+// ran with the key in the input set. The finally arm releases the key even
+// when the wait times out, so a page that stops rendering cannot leak a held
+// key into the proofs that follow (review-323 SHOULD FIX 2). The budget is
+// the caller's argument; the freeze proof passes the harness's worst-case
+// ready budget, because a frozen-phase frame can take seconds apiece under
+// load.
+async function holdKeyAcrossFrame(page, code, framesBefore, timeoutMs = READY_TIMEOUT_MS) {
+  await page.keyboard.down(code);
+  try {
+    await page.waitForFunction((n) => window.mineworld.frames() > n, { timeout: timeoutMs, polling: 50 }, framesBefore);
+  } finally {
+    await page.keyboard.up(code);
+  }
+}
+
+// Drains the pointer-lock queue before the caller acts. It waits on the
+// exact signal — no requestPointerLock promise unsettled (the tracker
+// installed in before()) — instead of a wall-clock window. The old form
+// waited a fixed 400 ms and proceeded on expiry, a load-dependent gamble:
+// a grant slower than the cap landed after the caller's Escape and re-paused
+// the game the caller had just resumed (#306 flake shapes; ticket #323).
+// The bounded timeout is a last resort against a promise that never settles;
+// it expires only under a pathological stall, where the old form failed too.
 async function settleLockRequest(page) {
   if (REFUSE_LOCK) return;
-  await page.waitForFunction(() => document.pointerLockElement !== null, { timeout: 400, polling: 25 }).catch(() => {});
+  await page.waitForFunction(
+    () => window.__mwLockPending === 0,
+    { timeout: 8000, polling: 25 },
+  ).catch(() => {});
+}
+
+// Waits until an element's top border colour equals a design token's colour:
+// the resting-premise signal for the hover proofs (ticket #323). The token is
+// read as authored (hex) and normalised to the rgb() form the computed border
+// serialises in, so the comparison needs no colour library.
+async function waitForBorderAtToken(page, selector, tokenName, timeoutMs = 15_000) {
+  await page.waitForFunction(
+    ([sel, token]) => {
+      const toRgb = (css) => {
+        const text = css.trim();
+        if (!text.startsWith("#")) return text;
+        let hex = text.slice(1);
+        if (hex.length === 3) hex = [...hex].map((c) => c + c).join("");
+        const n = parseInt(hex, 16);
+        return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+      };
+      const border = getComputedStyle(document.querySelector(sel)).borderTopColor;
+      const raw = getComputedStyle(document.documentElement).getPropertyValue(token);
+      return border === toRgb(raw);
+    },
+    { timeout: timeoutMs, polling: 50 },
+    [selector, tokenName],
+  );
 }
 
 // Leaves the pause menu through its own Resume item, so the next proof
@@ -190,6 +274,11 @@ before(async () => {
   // about the shell, not the pixels. The render loop keeps running behind
   // the start screen (the ticket allows it), so frames() still advances.
   await session.openWorld({ presentation: false });
+  // The lock-request tracker goes in AFTER the first load: navigation wipes
+  // it, and the reduced-motion proof's native-prototype assertion reads the
+  // reload (code review round 4, should-fix 2). The refused mode has no lock
+  // to track — settleLockRequest returns there without reading the counter.
+  if (!REFUSE_LOCK) await session.page.evaluate(trackPointerLockRequests);
 });
 
 after(async () => {
@@ -214,18 +303,56 @@ test("shell: the start screen shows and the frozen world does not move before Pl
   assert.equal(before.phase, "start", "the product must open in the start phase");
   assert.ok(before.startVisible, "the start screen must show on load");
   assert.ok(before.pauseHidden, "the pause menu must not show before Play");
-  // W held against the frozen world: nothing may move. One frame of wait
-  // suffices: the frozen phase paints nothing, so headless rAF starves to
-  // ~1 Hz and every extra frame costs a second (ticket #306, code review
-  // should-fix 1).
-  await holdFor(page, "KeyW", 400);
-  await page.waitForFunction((n) => window.mineworld.frames() > n, { timeout: 15_000, polling: 50 }, before.frames);
+  // W held against the frozen world: nothing may move. The key goes DOWN
+  // before the frame wait and UP after it, so every frame the wait admits
+  // ran with W in the input set — the freeze claim never rides on the hold
+  // overlapping a frame by luck. The old form held for a fixed 400 ms and
+  // waited afterwards: at the ~1 Hz frozen-phase rAF rate the admitted
+  // frame could land after the release, and under load a single frame took
+  // over 15 s and the wait timed out (ticket #323, captured three times).
+  // The wait budget is the harness's worst-case ready budget: a
+  // frozen-phase frame can take seconds apiece on a loaded machine. The
+  // helper's finally arm releases W even when the wait times out, so a
+  // stalled page cannot leak a held key into the proofs that follow
+  // (review-323 SHOULD FIX 2). The assertions below are unchanged.
+  await holdKeyAcrossFrame(page, "KeyW", before.frames);
   const after = await page.evaluate(() => ({
     pos: window.mineworld.player,
     phase: window.mineworld.phase,
   }));
   assert.equal(after.phase, "start", "the phase must not change without Play");
   assert.deepEqual(after.pos, before.pos, "the simulation moved while the start screen was up");
+});
+
+// Hermetic guards for holdKeyAcrossFrame — no browser, no session. They pin
+// the two regressions the helper prevents: a held key leaking when the frame
+// wait times out (review-323 SHOULD FIX 2), and the release landing before
+// the admitted frame (the original #323 flake shape, where the hold only
+// overlapped a frame by luck).
+test("harness: the held-key frame wait releases the key when the frame wait times out", async () => {
+  const events = [];
+  const fakePage = {
+    keyboard: {
+      down: async (code) => { events.push(`down ${code}`); },
+      up: async (code) => { events.push(`up ${code}`); },
+    },
+    waitForFunction: async () => { throw new Error("TimeoutError"); },
+  };
+  await assert.rejects(() => holdKeyAcrossFrame(fakePage, "KeyW", 0, 10));
+  assert.deepEqual(events, ["down KeyW", "up KeyW"]);
+});
+
+test("harness: the held-key frame wait presses before the admitted frame and releases after it", async () => {
+  const events = [];
+  const fakePage = {
+    keyboard: {
+      down: async (code) => { events.push(`down ${code}`); },
+      up: async (code) => { events.push(`up ${code}`); },
+    },
+    waitForFunction: async () => { events.push("frame admitted"); },
+  };
+  await holdKeyAcrossFrame(fakePage, "KeyW", 0, 10);
+  assert.deepEqual(events, ["down KeyW", "frame admitted", "up KeyW"]);
 });
 
 // Criterion: "the start screen shows the product name `mineworld`, the line
@@ -415,13 +542,31 @@ test("shell: an Escape keydown delivered after the pointer-lock loss leaves the 
     return;
   }
   assert.equal(lockId, "scene", "the locked premise must be the product's own canvas");
-  // The browser's move on Esc: release the lock. pointerlockchange turns
-  // the loss into the pause — the product's own trigger, no synthetic keys.
-  await page.evaluate(() => document.exitPointerLock());
+  // The browser's move on Esc: release the lock, and stage the keydown that
+  // follows the loss in the capture environment. The staging rides the
+  // product's own handler chain: the one-shot listener below is registered
+  // after the product's pointerlockchange handler (page load), so on the
+  // same event the product runs first — it stamps the loss and opens the
+  // pause — and the listener then dispatches the Escape keydown inside that
+  // same task. The delivery lands inside the product's grace window by
+  // construction, whatever the machine load does to input latency. A real
+  // CDP press cannot promise that: under load its round trips plus the
+  // render backlog pushed the delivery outside the 500 ms grace and the
+  // product resumed correctly (ticket #323, captured base failure). The
+  // suite's blur proof stages its event the same way; the real-key delivery
+  // order stays proven by the locked-premise Escape proof above.
+  await page.evaluate(() => {
+    const onLockChange = () => {
+      if (document.pointerLockElement !== null) return; // only the loss stages
+      document.removeEventListener("pointerlockchange", onLockChange);
+      window.dispatchEvent(new KeyboardEvent("keydown", {
+        code: "Escape", key: "Escape", bubbles: true, cancelable: true,
+      }));
+    };
+    document.addEventListener("pointerlockchange", onLockChange);
+    document.exitPointerLock();
+  });
   await page.waitForFunction(() => window.mineworld.phase === "paused", { timeout: 8000, polling: 25 });
-  // The keydown that follows the lock loss in the capture environment,
-  // delivered as a real press inside the product's grace window.
-  await page.keyboard.press("Escape");
   await settleOneFrame(page);
   const state = await page.evaluate(() => ({
     phase: window.mineworld.phase,
@@ -626,7 +771,12 @@ test("shell: hovering a secondary menu button keeps the accent off its border", 
   // rested at the old click point, so a menu item can open under a still
   // cursor and read as hovered before this proof touches it.
   await page.mouse.move(10, 590);
-  await sleep(250); // let the border transition settle back to the resting colour
+  // Wait for the border to converge on the resting token instead of a fixed
+  // sleep: the --duration-fast transition advances only when a frame runs,
+  // and under load a frame can take seconds (ticket #323). The resting
+  // premise must be clean: a mid-transition read poisoned the resting colour
+  // and made the cue assert below compare quiet against quiet.
+  await waitForBorderAtToken(page, "#exit-menu", "--color-raised");
   const readState = () => page.evaluate(() => {
     const el = document.getElementById("exit-menu");
     return {
@@ -637,7 +787,14 @@ test("shell: hovering a secondary menu button keeps the accent off its border", 
   });
   const resting = await readState();
   await page.hover("#exit-menu");
-  await sleep(250); // the border transition runs the --duration-fast token
+  // Wait for the cue the hover owns — the border leaving the resting colour
+  // once the transition has run — bounded, instead of a 250 ms sleep that
+  // lost to frame starvation on the base (ticket #323).
+  await page.waitForFunction(
+    (restingBorder) => getComputedStyle(document.getElementById("exit-menu")).borderTopColor !== restingBorder,
+    { timeout: 15_000, polling: 50 },
+    resting.border,
+  );
   const state = await readState();
   assert.ok(state.hovered, "the Exit button must be hovered for this proof to mean anything");
   assert.notDeepEqual(parseChannels(state.border), parseChannels(resting.border),
@@ -685,7 +842,16 @@ test("shell: hovering the corner exit link keeps the accent off its border", { s
     });
     const resting = await readState();
     await page.hover(".exit-link");
-    await sleep(250); // the border transition runs the --duration-fast token
+    // Wait for the cue instead of a fixed sleep: the --duration-fast
+    // transition advances only when a frame runs, and under load a frame can
+    // take seconds (ticket #323, captured base failure: the border sat at the
+    // resting token for the whole 250 ms and the proof failed on a starved
+    // frame, not a missing cue).
+    await page.waitForFunction(
+      (restingBorder) => getComputedStyle(document.querySelector(".exit-link")).borderTopColor !== restingBorder,
+      { timeout: 15_000, polling: 50 },
+      resting.border,
+    );
     const state = await readState();
     assert.ok(state.hovered, "the corner exit link must be hovered for this proof to mean anything");
     assert.notDeepEqual(parseChannels(state.border), parseChannels(resting.border),
