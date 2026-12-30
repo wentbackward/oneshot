@@ -20,6 +20,7 @@
   /* Accent and aim: the one warm amber that draws the eye. */
   --color-accent: #f5a83c; /* selected hotbar slot, focus ring, primary button */
   --color-aim: #fff3d6; /* outline of the aimed block in the world */
+  --color-aim-backing: #221a12; /* dark rim hugging the aim outline (look r1) */
 
   /* Scene: read by the renderer, not only by CSS. */
   --color-sky: #87b5e0;

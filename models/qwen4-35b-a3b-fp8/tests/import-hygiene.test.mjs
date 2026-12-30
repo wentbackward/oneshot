@@ -26,10 +26,12 @@ const SANDBOX = path.resolve(import.meta.dirname, "..");
 // The gate test files that need no browser. Their import closures are the
 // node-side module graph.
 const NODE_SIDE_ENTRIES = [
+  "tests/aim.test.mjs",
   "tests/atlas.test.mjs",
   "tests/config.test.mjs",
   "tests/design-foundation.test.mjs",
   "tests/mesher-config.test.mjs",
+  "tests/outline.test.mjs",
 ];
 
 // The browser-side gate files: each must carry the skip wiring.
@@ -38,12 +40,14 @@ const BROWSER_FILES = [
   "tests/look.test.mjs",
   "tests/world.test.mjs",
   "tests/world-session.test.mjs",
+  "tests/break-place.test.mjs",
   "tests/shell.test.mjs",
   "tests/fullscreen.test.mjs",
   "tests/frame-ao.test.mjs",
   "tests/frame-census.test.mjs",
   "tests/frame-closeup.test.mjs",
   "tests/frame-distance.test.mjs",
+  "tests/frame-look-309.test.mjs",
 ];
 
 // Strip comments first, with a small tokenizer: a specifier quoted inside

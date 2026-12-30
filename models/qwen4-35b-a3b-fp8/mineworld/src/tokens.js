@@ -11,6 +11,10 @@ const SCENE_TOKENS = [
   "--color-haze",
   "--color-sun",
   "--color-fill",
+  // The aim outline colour (ticket 309): the aimed block wears it while
+  // the player looks at it.
+  "--color-aim",
+  "--color-aim-backing",
   "--color-grass",
   "--color-dirt",
   "--color-stone",
