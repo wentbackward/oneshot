@@ -22,6 +22,9 @@
 // simulation-only runs), the phase and the first-person state of ticket
 // 305: yaw, pitch, grounded, locked and the player position (x, y, z),
 // plus stage (the renderer/scene/camera handles for tuning and debugging).
+// Ticket 319 adds the controls hook — the product's declared control list
+// the start screen renders from and Help (ticket 307) documents — and the
+// full-screen and touch-pause furniture of STANDARDS.md §4.3 and §4.1.2.
 // The draw-call count deviates from skill §14 on purpose: the product
 // ships the §11 composer chain, so the loop keeps renderer.info.autoReset
 // off and resets info by hand at the start of each frame (recorded in
@@ -46,6 +49,7 @@ import {
   PAUSE_LOCK_LOSS_GRACE_MS,
 } from "./config.js";
 import { createPlayer, applyLook } from "./player.js";
+import { CONTROLS } from "./controls.js";
 import { buildAtlas } from "./atlas.js";
 import { buildBlockMeshes, createBlockMaterials } from "./mesher.js";
 import { createStage } from "./scene.js";
@@ -137,13 +141,17 @@ async function main() {
   // still look around. Losing the lock during play pauses the game and
   // opens the pause menu (ticket 306).
   let locked = false;
-  // The moment a lock-loss pause opened (performance.now(), 0 when no
-  // lock-loss pause is recent). The Escape that released the lock can
-  // still reach the page as a keydown right after pointerlockchange
+  // The moment a lock-loss pause opened (performance.now()). -Infinity
+  // means "no lock-loss pause is recent": a 0 stamp read as "paused at
+  // time zero", and a lock-less pause (blur, or Escape in the unlocked
+  // mode) opening within PAUSE_LOCK_LOSS_GRACE_MS of a fresh page load
+  // swallowed the next Escape resume (ticket 319, carried nit from the
+  // 306 review round 5; DECISIONS.md). The Escape that released the lock
+  // can still reach the page as a keydown right after pointerlockchange
   // (design run 3, finding 1, measured 4 of 4 in the capture
   // environment); the keydown handler reads this stamp to swallow that
   // late resume inside PAUSE_LOCK_LOSS_GRACE_MS.
-  let pauseStartedAtLockLossMs = 0;
+  let pauseStartedAtLockLossMs = -Infinity;
   function requestLock() {
     try {
       const request = canvas.requestPointerLock();
@@ -225,6 +233,19 @@ async function main() {
   const hint = document.getElementById("hint");
   let phase = "start";
 
+  // The start screen's control summary renders from the registry
+  // (src/controls.js, ticket 319): the product declares its controls
+  // once, and the hook hands the same list to Help (ticket 307). The
+  // touch-only rows stay out of the desktop summary.
+  const controlsList = document.getElementById("controls-list");
+  for (const control of CONTROLS) {
+    if (control.touch) continue;
+    const row = document.createElement("li");
+    row.dataset.control = control.id;
+    row.textContent = control.label;
+    controlsList.appendChild(row);
+  }
+
   function startGame() {
     if (phase !== "start") return;
     phase = "playing";
@@ -247,8 +268,9 @@ async function main() {
   function resumeGame() {
     if (phase !== "paused") return;
     // The grace window belongs to the press that opened the menu: any
-    // resume clears it, so a later manual Escape closes plainly.
-    pauseStartedAtLockLossMs = 0;
+    // resume clears it back to "no recent lock loss", so a later manual
+    // Escape closes plainly.
+    pauseStartedAtLockLossMs = -Infinity;
     phase = "playing";
     keys.clear();
     pauseScreen.hidden = true;
@@ -318,6 +340,41 @@ async function main() {
     keys.clear();
     if (phase === "playing") openPause();
   });
+
+  // Full screen (STANDARDS.md §4.3): the F key and the corner HUD button
+  // are the two routes the standard names. Like every game key the F
+  // handler waits for Play and stays out of text fields. A refusal is
+  // silent, like the pointer lock: the windowed view keeps working. The
+  // browser fires fullscreenchange on the transition; scene.js resizes
+  // the stage on it (ticket 305's handler covers both events).
+  function toggleFullScreen() {
+    try {
+      const request = document.fullscreenElement
+        ? document.exitFullscreen()
+        : document.documentElement.requestFullscreen();
+      if (request && typeof request.catch === "function") request.catch(() => {});
+    } catch {
+      // The browser refused the full screen: nothing breaks.
+    }
+  }
+  addEventListener("keydown", (event) => {
+    if (event.code !== "KeyF") return;
+    if (phase !== "playing") return;
+    if (event.target instanceof Element && event.target.closest("input, textarea, select")) return;
+    toggleFullScreen();
+  });
+  const fullScreenButton = document.getElementById("fullscreen");
+  fullScreenButton.addEventListener("click", toggleFullScreen);
+  // The pressed state rides aria-pressed; the label stays put.
+  document.addEventListener("fullscreenchange", () => {
+    fullScreenButton.setAttribute("aria-pressed", String(Boolean(document.fullscreenElement)));
+  });
+
+  // The touch pause button (STANDARDS.md §4.1.2): the visible counterpart
+  // of Escape on screens without a key. It opens the same menu through the
+  // same openPause, so the menu behaves exactly as the keyboard route; the
+  // CSS gate shows it only on coarse pointers (mineworld.css).
+  document.getElementById("touch-pause").addEventListener("click", openPause);
 
   // The menus work with the keyboard alone (STANDARDS.md §4.3): Tab walks
   // the items in order and wraps at the ends, so focus never escapes an
@@ -432,6 +489,13 @@ async function main() {
     // Renderer, scene, camera, sky, lights and composer: the tuning and
     // debugging surface the stage captures and the tests may read.
     stage,
+    // The declared controls (ticket 319): one entry per control, the same
+    // list the start screen summary renders from. Help (ticket 307) reads
+    // it through this hook instead of hardcoding around the product. A
+    // copy leaves per call; only tests and Help-building read it.
+    get controls() {
+      return CONTROLS.map((control) => ({ ...control }));
+    },
   };
   window.mineworld = hook;
 

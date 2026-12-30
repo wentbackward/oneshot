@@ -31,14 +31,11 @@
   <div class="panel">
     <h1 id="start-name" class="product-name">mineworld</h1>
     <p id="tagline" class="tagline">Explore, break and build</p>
-    <!-- One line per control that exists after the movement ticket: walk,
-         jump, look and pause. Help lists every control in its own ticket. -->
-    <ul class="controls">
-      <li data-control="walk">Walk: W A S D</li>
-      <li data-control="jump">Jump: Space</li>
-      <li data-control="look">Look: mouse or arrow keys</li>
-      <li data-control="pause">Pause: Esc</li>
-    </ul>
+    <!-- One line per control that exists. The list renders from
+         src/controls.js (ticket 319): the product declares its controls
+         once, and the hook hands the same declaration to Help (ticket
+         307). The touch-only rows stay out of the desktop summary. -->
+    <ul id="controls-list" class="controls"></ul>
     <button id="play" class="button button-primary" type="button">Play</button>
     <a id="start-exit" class="button" href="../../../index.html">Exit to site</a>
   </div>
@@ -60,6 +57,16 @@
 <!-- The one hint line after Play (ticket 306): it shows, then fades out.
      Reduced motion removes the fade; the hide still lands. -->
 <p id="hint" class="hint" hidden>W to walk · Space to jump · Esc pauses</p>
+
+<!-- The world HUD furniture (ticket 319, STANDARDS.md §4.3 and §4.1.2):
+     the Full screen toggle sits in the corner during play and the
+     keyboard route is F; the Pause button appears only on touch screens,
+     where Esc has no home. Like the corner exit link they hide while an
+     overlay is open — the menus carry their own controls. -->
+<div id="hud" class="hud">
+  <button id="fullscreen" class="hud-button" type="button" aria-pressed="false">Full screen</button>
+  <button id="touch-pause" class="hud-button hud-button-touch" type="button">Pause</button>
+</div>
 
 <a class="exit-link" href="../../../index.html">Exit to site</a>
 <script type="module" src="src/main.js"></script>

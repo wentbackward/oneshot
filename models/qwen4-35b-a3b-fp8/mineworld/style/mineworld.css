@@ -65,9 +65,12 @@ body {
 /* The modal scrim (.overlay, ticket 306) dims whatever sits under it, and
    that drops this fixed corner link to about 2:1 contrast. While an overlay
    is open the corner link hides and the in-panel Exit is the only readable
-   copy; in gameplay (no overlay open) it returns. Pure state coupling via
-   :has(), so no script has to track the phase for the badge. */
-body:has(.overlay:not([hidden])) .exit-link {
+   copy; in gameplay (no overlay open) it returns. The world HUD buttons
+   (ticket 319) hide with it for the same reason: an open overlay already
+   carries its own controls. Pure state coupling via :has(), so no script
+   has to track the phase for the badge. */
+body:has(.overlay:not([hidden])) .exit-link,
+body:has(.overlay:not([hidden])) .hud {
   display: none;
 }
 
@@ -256,4 +259,64 @@ body:has(.overlay:not([hidden])) .exit-link {
 
 .hint-fading {
   opacity: 0;
+}
+
+/* --- the world HUD buttons (ticket 319) -----------------------------------
+ *
+ * The Full screen toggle (STANDARDS.md §4.3) sits in the bottom corner
+ * during play; the keyboard route is F. Same dark panel treatment as the
+ * corner exit link, same quiet hover cue, same accent focus ring — one
+ * product look. Every value is a token.
+ */
+
+.hud {
+  position: fixed;
+  right: var(--space-3);
+  bottom: var(--space-3);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.hud-button {
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-panel);
+  border: var(--border-width) solid var(--color-raised);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-bold);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+
+/* The hover cue is the quiet border, never the accent — the one amber
+   stays reserved (design run 4 + look round 3, the .button:hover rule). */
+.hud-button:hover {
+  background: var(--color-raised);
+  border-color: var(--color-text-quiet);
+}
+
+.hud-button:focus-visible {
+  outline: var(--border-width) solid var(--color-accent);
+  outline-offset: var(--space-1);
+}
+
+/* The touch pause button (STANDARDS.md §4.1.2) exists only where a coarse
+   pointer is the primary input: the emulated touch proofs flip this query
+   (measured in the gate's headless Chrome). Desktops keep the clean corner
+   with the one toggle; the button is a finger-sized target. */
+.hud-button-touch {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .hud-button-touch {
+    display: block;
+  }
 }
