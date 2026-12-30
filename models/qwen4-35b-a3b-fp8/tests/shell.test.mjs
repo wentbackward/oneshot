@@ -582,8 +582,9 @@ test("shell: an Escape keydown delivered after the pointer-lock loss leaves the 
 });
 
 // Criterion: "Every menu item is reachable and activates with the keyboard
-// alone. ... Tab from Resume reaches New world and Exit."
-test("shell: Tab from Resume reaches New world and Exit, and wraps at the end", { skip: BROWSER_SKIP_REASON }, async () => {
+// alone. ... Tab from Resume reaches New world and Exit." Ticket #307 adds
+// the Help item between New world and Exit; the walk covers all four.
+test("shell: Tab from Resume reaches New world, Help and Exit, and wraps at the end", { skip: BROWSER_SKIP_REASON }, async () => {
   const page = session.page;
   await ensurePaused(page); // the lock proofs above may have dropped; the premise is established here
   const focusedId = () => page.evaluate(() => document.activeElement ? document.activeElement.id : null);
@@ -591,7 +592,9 @@ test("shell: Tab from Resume reaches New world and Exit, and wraps at the end", 
   await page.keyboard.press("Tab");
   assert.equal(await focusedId(), "new-world", "Tab from Resume must reach New world");
   await page.keyboard.press("Tab");
-  assert.equal(await focusedId(), "exit-menu", "Tab from New world must reach Exit");
+  assert.equal(await focusedId(), "pause-help", "Tab from New world must reach the Help item (ticket 307)");
+  await page.keyboard.press("Tab");
+  assert.equal(await focusedId(), "exit-menu", "Tab from Help must reach Exit");
   await page.keyboard.press("Tab");
   assert.equal(await focusedId(), "resume", "Tab past the last item must wrap to Resume: the menu stays keyboard-usable");
 });
@@ -884,7 +887,7 @@ test("shell: the capture plan's park steps leave the pause menu open, unhovered 
     phase: window.mineworld.phase,
     menuOpen: !document.getElementById("pause").hidden,
     active: document.activeElement ? document.activeElement.id : null,
-    hoveredControls: ["resume", "new-world", "exit-menu"].filter(
+    hoveredControls: ["resume", "new-world", "pause-help", "exit-menu"].filter(
       (id) => document.getElementById(id).matches(":hover"),
     ),
     titleHovered: document.querySelector("#pause .menu-title").matches(":hover"),

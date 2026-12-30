@@ -1,4 +1,4 @@
-// main.js — MineWorld entry point (tickets 304, 305, 306 and 309): builds
+// main.js — MineWorld entry point (tickets 304, 305, 306, 309 and 319): builds
 // the world, starts the frame loop and exposes the window.mineworld hook
 // the tests read.
 //
@@ -25,6 +25,11 @@
 // Ticket 319 adds the controls hook — the product's declared control list
 // the start screen renders from and Help (ticket 307) documents — and the
 // full-screen and touch-pause furniture of STANDARDS.md §4.3 and §4.1.2.
+//
+// Ticket 307 adds the Help screen: one panel over the frozen world, opened
+// from the start screen's Help button and the pause menu's Help item, its
+// lists rendered from the declarations above, and the hook's fullscreen
+// flag — the F toggle's state, reconciled by the fullscreenchange event.
 //
 // Ticket 309 adds the break/place surface: aim() (the first solid cell the
 // camera-centre ray meets within REACH, its entered face and the aim token
@@ -375,6 +380,11 @@ async function main() {
   const playButton = document.getElementById("play");
   const resumeButton = document.getElementById("resume");
   const newWorldButton = document.getElementById("new-world");
+  // The two Help openings (ticket 307): the start screen's button and the
+  // pause menu's item. The panel itself and its behaviour ride the help
+  // section below.
+  const startHelpButton = document.getElementById("start-help");
+  const pauseHelpButton = document.getElementById("pause-help");
   const hint = document.getElementById("hint");
   let phase = "start";
 
@@ -478,6 +488,13 @@ async function main() {
   // opens while playing and resumes while paused.
   addEventListener("keydown", (event) => {
     if (event.code !== "Escape") return;
+    // Help closes first (ticket 307): Esc on the open Help screen returns
+    // to the screen it came from, before the pause/resume rules below —
+    // the help section owns openHelp/closeHelp further down.
+    if (helpOrigin) {
+      closeHelp();
+      return;
+    }
     if (phase === "playing") openPause();
     else if (phase === "paused") {
       if (performance.now() - pauseStartedAtLockLossMs < PAUSE_LOCK_LOSS_GRACE_MS) return;
@@ -493,12 +510,23 @@ async function main() {
   });
 
   // Full screen (STANDARDS.md §4.3): the F key and the corner HUD button
-  // are the two routes the standard names. Like every game key the F
-  // handler waits for Play and stays out of text fields. A refusal is
-  // silent, like the pointer lock: the windowed view keeps working. The
-  // browser fires fullscreenchange on the transition; scene.js resizes
-  // the stage on it (ticket 305's handler covers both events).
+  // are the two routes the standard names. Ticket 307 widened the keyboard
+  // route: F toggles in every phase, the start screen included — the Help
+  // screen's criterion presses it there, and full screen is shell furniture,
+  // not a game key. The movement keys above still wait for Play, and text
+  // fields keep their keys. A refusal is silent, like the pointer lock: the
+  // windowed view keeps working, and the caught promise keeps the console
+  // clean. The browser fires fullscreenchange on the transition; scene.js
+  // resizes the stage on it (ticket 305's handler covers both events).
+  //
+  // The hook's fullscreen flag (ticket 307) rides the toggle's intent: the
+  // toggle flips it, and the fullscreenchange event reconciles it with the
+  // browser's truth. A granting browser (measured in this headless Chrome)
+  // keeps flag and DOM in step; a refusal leaves the flag on the toggle's
+  // word, so the F key still visibly toggles it (DECISIONS.md).
+  let fullscreenActive = false;
   function toggleFullScreen() {
+    fullscreenActive = !fullscreenActive;
     try {
       const request = document.fullscreenElement
         ? document.exitFullscreen()
@@ -510,15 +538,16 @@ async function main() {
   }
   addEventListener("keydown", (event) => {
     if (event.code !== "KeyF") return;
-    if (phase !== "playing") return;
     if (event.target instanceof Element && event.target.closest("input, textarea, select")) return;
     toggleFullScreen();
   });
   const fullScreenButton = document.getElementById("fullscreen");
   fullScreenButton.addEventListener("click", toggleFullScreen);
-  // The pressed state rides aria-pressed; the label stays put.
+  // The pressed state rides aria-pressed; the label stays put. The event is
+  // the browser's truth, so it reconciles the flag with it.
   document.addEventListener("fullscreenchange", () => {
-    fullScreenButton.setAttribute("aria-pressed", String(Boolean(document.fullscreenElement)));
+    fullscreenActive = Boolean(document.fullscreenElement);
+    fullScreenButton.setAttribute("aria-pressed", String(fullscreenActive));
   });
 
   // The touch pause button (STANDARDS.md §4.1.2): the visible counterpart
@@ -544,8 +573,66 @@ async function main() {
       }
     });
   }
-  trapTab(startScreen, [playButton, document.getElementById("start-exit")]);
-  trapTab(pauseScreen, [resumeButton, newWorldButton, document.getElementById("exit-menu")]);
+  trapTab(startScreen, [playButton, startHelpButton, document.getElementById("start-exit")]);
+  trapTab(pauseScreen, [resumeButton, newWorldButton, pauseHelpButton, document.getElementById("exit-menu")]);
+
+  // --- the help screen (ticket 307) ------------------------------------------
+  //
+  // One Help panel over the frozen world: it opens from the start screen's
+  // Help button and from the pause menu's Help item, and Esc or Close
+  // returns to the screen it came from with the focus back on the control
+  // that opened it. The origin overlay hides while Help stands, so one
+  // dialog is up at a time. The control lists render from the registry
+  // (src/controls.js — the same declaration the start screen summary and
+  // the hook read), the touch rows behind their own coarse-pointer gate;
+  // the block lines are static panel copy. The Close button and the static
+  // exit link are the only focusable items; the list lines stay plain text.
+  const helpScreen = document.getElementById("help");
+  const helpCloseButton = document.getElementById("help-close");
+  // The overlay Help replaced ("start" | "pause") and the control that
+  // opened it; closeHelp restores both. Null while Help is closed, so the
+  // Escape handler above can read it as "is Help open".
+  let helpOrigin = null;
+  let helpOpener = null;
+
+  // The panel's control lists, filled once from the declaration: every
+  // registry row lands in Help, touch rows in their gated section.
+  {
+    const helpControls = document.getElementById("help-controls");
+    const helpTouch = document.getElementById("help-touch");
+    for (const control of CONTROLS) {
+      const row = document.createElement("li");
+      row.dataset.control = control.id;
+      row.textContent = control.label;
+      (control.touch ? helpTouch : helpControls).appendChild(row);
+    }
+  }
+
+  function openHelp(origin, opener) {
+    if (helpOrigin) return; // already open: the first opener keeps it
+    helpOrigin = origin;
+    helpOpener = opener;
+    (origin === "start" ? startScreen : pauseScreen).hidden = true;
+    helpScreen.hidden = false;
+    helpCloseButton.focus(); // the panel opens with the focus on Close
+  }
+
+  function closeHelp() {
+    if (!helpOrigin) return;
+    const origin = helpOrigin;
+    const opener = helpOpener;
+    helpOrigin = null;
+    helpOpener = null;
+    helpScreen.hidden = true;
+    if (origin === "start") startScreen.hidden = false;
+    else pauseScreen.hidden = false;
+    if (opener) opener.focus(); // the focus returns to the control that opened Help
+  }
+
+  startHelpButton.addEventListener("click", () => openHelp("start", startHelpButton));
+  pauseHelpButton.addEventListener("click", () => openHelp("pause", pauseHelpButton));
+  helpCloseButton.addEventListener("click", closeHelp);
+  trapTab(helpScreen, [helpCloseButton, document.getElementById("help-exit")]);
 
   const hook = {
     ready: false,
@@ -707,6 +794,12 @@ async function main() {
     // copy leaves per call; only tests and Help-building read it.
     get controls() {
       return CONTROLS.map((control) => ({ ...control }));
+    },
+    // The full screen flag (ticket 307): the F toggle's current state. The
+    // fullscreenchange event reconciles it with the browser; a refusal
+    // leaves the toggle's word standing (DECISIONS.md).
+    get fullscreen() {
+      return fullscreenActive;
     },
   };
   window.mineworld = hook;
