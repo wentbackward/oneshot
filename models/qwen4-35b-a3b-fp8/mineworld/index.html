@@ -25,7 +25,8 @@
 <noscript><p class="notice">MineWorld needs JavaScript to render its world.</p></noscript>
 
 <!-- The start screen (ticket 306, STANDARDS.md §4.1 item 1): the name, the
-     tagline, the controls that exist so far, Play and the static exit link.
+     tagline, the controls that exist so far, Play, Help, Settings (ticket
+     308) and the static exit link.
      Nothing runs until Play is chosen; the world renders, frozen, behind it. -->
 <div id="start" class="overlay" role="dialog" aria-modal="true" aria-labelledby="start-name">
   <div class="panel">
@@ -39,13 +40,14 @@
     <ul id="controls-list" class="controls"></ul>
     <button id="play" class="button button-primary" type="button">Play</button>
     <button id="start-help" class="button" type="button">Help</button>
+    <button id="start-settings" class="button" type="button">Settings</button>
     <a id="start-exit" class="button" href="../../../index.html">Exit to site</a>
   </div>
 </div>
 
-<!-- The pause menu (ticket 306): Resume, New world, Help and Exit. Help
-     rides ticket 307; Settings arrives with ticket 308. Dead items are
-     forbidden. -->
+<!-- The pause menu (ticket 306): Resume, New world, Help, Settings and
+     Exit. Help rides ticket 307; Settings rides ticket 308. Dead items
+     are forbidden. -->
 <div id="pause" class="overlay" role="dialog" aria-modal="true" aria-label="Pause menu" hidden>
   <div class="panel">
     <h2 class="menu-title">Paused</h2>
@@ -53,6 +55,7 @@
       <button id="resume" class="button" type="button">Resume</button>
       <button id="new-world" class="button" type="button">New world</button>
       <button id="pause-help" class="button" type="button">Help</button>
+      <button id="pause-settings" class="button" type="button">Settings</button>
       <a id="exit-menu" class="button" href="../../../index.html">Exit</a>
     </div>
   </div>
@@ -82,6 +85,59 @@
     </ul>
     <button id="help-close" class="button button-primary" type="button">Close</button>
     <a id="help-exit" class="button" href="../../../index.html">Exit to site</a>
+  </div>
+</div>
+
+<!-- The Settings screen (ticket 308, STANDARDS.md §4.1 item 4): the five
+     input preferences on one panel — mouse sensitivity, invert-Y, field of
+     view, sound and volume — each control showing its current value in its
+     read-out. The ranges, steps and starting values ride src/config.js
+     through main.js; the markup carries no numbers of its own. Esc or
+     Close returns to the screen Settings came from, and the focus returns
+     to the control that opened it. The panel carries no Help link of its
+     own: Help stays on the start screen and the pause menu. -->
+<div id="settings" class="overlay" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+  <div class="panel">
+    <h2 id="settings-title" class="menu-title">Settings</h2>
+    <div class="settings-list">
+      <div class="setting">
+        <div class="setting-head">
+          <label class="setting-label" for="setting-sensitivity">Mouse sensitivity</label>
+          <output class="setting-value" id="sensitivity-value" for="setting-sensitivity"></output>
+        </div>
+        <input id="setting-sensitivity" class="setting-input setting-range" type="range">
+      </div>
+      <div class="setting setting-toggle">
+        <div class="setting-head">
+          <label class="setting-label" for="setting-invert-y">Invert Y</label>
+          <output class="setting-value" id="invert-y-value" for="setting-invert-y"></output>
+          <input id="setting-invert-y" class="setting-input setting-switch" type="checkbox">
+        </div>
+      </div>
+      <div class="setting">
+        <div class="setting-head">
+          <label class="setting-label" for="setting-field-of-view">Field of view</label>
+          <output class="setting-value" id="field-of-view-value" for="setting-field-of-view"></output>
+        </div>
+        <input id="setting-field-of-view" class="setting-input setting-range" type="range">
+      </div>
+      <div class="setting setting-toggle">
+        <div class="setting-head">
+          <label class="setting-label" for="setting-sound">Sound</label>
+          <output class="setting-value" id="sound-value" for="setting-sound"></output>
+          <input id="setting-sound" class="setting-input setting-switch" type="checkbox">
+        </div>
+      </div>
+      <div class="setting">
+        <div class="setting-head">
+          <label class="setting-label" for="setting-volume">Volume</label>
+          <output class="setting-value" id="volume-value" for="setting-volume"></output>
+        </div>
+        <input id="setting-volume" class="setting-input setting-range" type="range">
+      </div>
+    </div>
+    <button id="settings-close" class="button button-primary" type="button">Close</button>
+    <a id="settings-exit" class="button" href="../../../index.html">Exit to site</a>
   </div>
 </div>
 

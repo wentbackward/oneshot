@@ -583,8 +583,9 @@ test("shell: an Escape keydown delivered after the pointer-lock loss leaves the 
 
 // Criterion: "Every menu item is reachable and activates with the keyboard
 // alone. ... Tab from Resume reaches New world and Exit." Ticket #307 adds
-// the Help item between New world and Exit; the walk covers all four.
-test("shell: Tab from Resume reaches New world, Help and Exit, and wraps at the end", { skip: BROWSER_SKIP_REASON }, async () => {
+// the Help item between New world and Exit; ticket #308 adds Settings
+// between Help and Exit; the walk covers all five.
+test("shell: Tab from Resume reaches New world, Help, Settings and Exit, and wraps at the end", { skip: BROWSER_SKIP_REASON }, async () => {
   const page = session.page;
   await ensurePaused(page); // the lock proofs above may have dropped; the premise is established here
   const focusedId = () => page.evaluate(() => document.activeElement ? document.activeElement.id : null);
@@ -594,7 +595,9 @@ test("shell: Tab from Resume reaches New world, Help and Exit, and wraps at the 
   await page.keyboard.press("Tab");
   assert.equal(await focusedId(), "pause-help", "Tab from New world must reach the Help item (ticket 307)");
   await page.keyboard.press("Tab");
-  assert.equal(await focusedId(), "exit-menu", "Tab from Help must reach Exit");
+  assert.equal(await focusedId(), "pause-settings", "Tab from Help must reach the Settings item (ticket 308)");
+  await page.keyboard.press("Tab");
+  assert.equal(await focusedId(), "exit-menu", "Tab from Settings must reach Exit");
   await page.keyboard.press("Tab");
   assert.equal(await focusedId(), "resume", "Tab past the last item must wrap to Resume: the menu stays keyboard-usable");
 });

@@ -166,6 +166,11 @@ test("frame: lit dirt faces stay brown-orange, never salmon", { skip: BROWSER_SK
 // (b) No bright wedge in the sky: the round-3 bloom high-pass passed the
 // pale horizon band and blurred a diagonal step into the frame; with the
 // threshold above the band the two probes beside the old wedge edge agree.
+// Ticket 308's field of view (55 -> 75 degrees) moves the sky band in the
+// frame, and the old pair sat at two heights — their vertical gradient
+// difference read as a wedge. The pair now shares one row across the old
+// wedge's x-span (measured at 75: the two probes differ by 1.8 of 255
+// luminance, floor 3), so the check again compares like with like.
 test("frame: the fogged rim meets the sky without a seam and the sky carries no bloom wedge", { skip: BROWSER_SKIP_REASON }, async () => {
   await session.page.evaluate(() => {
     window.mineworld.setView([86, 34, 86], [40, 10, 40], { static: true });
@@ -177,9 +182,9 @@ test("frame: the fogged rim meets the sky without a seam and the sky carries no 
     const sky = window.__px(f, Math.round(f.W * 0.5), Math.round(f.H * 0.255));
     const rim = window.__px(f, Math.round(f.W * 0.5), Math.round(f.H * 0.3));
     const seam = Math.max(...sky.map((v, i) => Math.abs(v - rim[i])));
-    // (b) the two probes either side of the round-3 wedge edge
+    // (b) the two probes either side of the round-3 wedge edge, on one row
     const left = lum(window.__px(f, Math.round(f.W * 0.516), Math.round(f.H * 0.219)));
-    const right = lum(window.__px(f, Math.round(f.W * 0.586), Math.round(f.H * 0.187)));
+    const right = lum(window.__px(f, Math.round(f.W * 0.586), Math.round(f.H * 0.219)));
     return { seam, wedge: Math.abs(left - right) };
   });
   assert.ok(
