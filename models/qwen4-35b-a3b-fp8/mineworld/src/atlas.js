@@ -53,6 +53,20 @@ export function atlasRects() {
   };
 }
 
+// The source pixel rectangle of one tile's painted art inside the atlas
+// canvas (ticket 310): what a painter slices from. The rect spans the FULL
+// painted tile, TILE_PX: buildAtlas blits the 16 px art upscaled ×8, so a
+// TILE_SRC-sized rect reads only the top-left 2×2 texels blown up — the
+// four-colour corner crop review round 2 caught on the hotbar icons
+// (should-fix 1). The hotbar icons draw the very tiles the world wears,
+// so the hotbar and the blocks can never drift apart — one art source,
+// never two.
+export function tilePixelRect(kind) {
+  const tile = TILES[kind];
+  if (!tile) throw new Error(`unknown atlas tile kind: ${kind}`);
+  return { x: tile.col * CELL_PX + GUTTER_PX, y: tile.row * CELL_PX + GUTTER_PX, size: TILE_PX };
+}
+
 // Deterministic PRNG (mulberry32): the same seed always draws the same art.
 function mulberry32(seed) {
   let a = seed | 0;

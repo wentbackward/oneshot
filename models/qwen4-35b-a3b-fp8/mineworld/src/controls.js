@@ -7,9 +7,8 @@
 // skips those rows, Help lists them under touch behind the same
 // coarse-pointer gate the pause button uses. One source, no second list
 // to drift. Ticket 309's break and place joined the list when the click
-// handlers merged; the number keys stay out until ticket 310 gives them
-// a writer (the pinned brief: do not list controls the product does not
-// have yet).
+// handlers merged; ticket 310 gave the number keys their writer, and the
+// select row joined with them.
 
 export const CONTROLS = [
   { id: "walk", label: "Walk: W A S D" },
@@ -17,6 +16,7 @@ export const CONTROLS = [
   { id: "look", label: "Look: mouse or arrow keys" },
   { id: "break", label: "Break: left click" },
   { id: "place", label: "Place: right click" },
+  { id: "select", label: "Select block: 1 2 3" },
   { id: "pause", label: "Pause: Esc" },
   { id: "touch-pause", label: "Pause: the on-screen Pause button", touch: true },
   { id: "fullscreen", label: "Full screen: F or the Full screen button" },

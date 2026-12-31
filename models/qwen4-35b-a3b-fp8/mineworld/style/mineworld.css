@@ -65,10 +65,11 @@ body {
 /* The modal scrim (.overlay, ticket 306) dims whatever sits under it, and
    that drops this fixed corner link to about 2:1 contrast. While an overlay
    is open the corner link hides and the in-panel Exit is the only readable
-   copy; in gameplay (no overlay open) it returns. The world HUD buttons
-   (ticket 319) hide with it for the same reason: an open overlay already
-   carries its own controls. Pure state coupling via :has(), so no script
-   has to track the phase for the badge. */
+   copy; in gameplay (no overlay open) it returns. The whole world HUD root
+   (ticket 319's corner buttons; ticket 310's crosshair and hotbar) hides
+   with it for the same reason: an open overlay already carries its own
+   controls. Pure state coupling via :has(), so no script has to track the
+   phase for the badge. */
 body:has(.overlay:not([hidden])) .exit-link,
 body:has(.overlay:not([hidden])) .hud {
   display: none;
@@ -348,11 +349,13 @@ body:has(.overlay:not([hidden])) .hud {
 /* The one hint line after Play: it shows for the hold, then fades over
    the slow duration token. The hide timing is read from this computed
    transition by main.js, so no duration is copied into the code, and
-   reduced motion (transition: none above) computes 0. */
+   reduced motion (transition: none above) computes 0. The hint sits above
+   the hotbar band (ticket 310): the hotbar owns the bottom-centre strip
+   during play, so the hint clears it by two space-8 steps. */
 .hint {
   position: fixed;
   left: 50%;
-  bottom: var(--space-6);
+  bottom: calc(var(--space-8) * 2);
   transform: translateX(-50%);
   z-index: 5;
   box-sizing: border-box;
@@ -378,23 +381,33 @@ body:has(.overlay:not([hidden])) .hud {
   opacity: 0;
 }
 
-/* --- the world HUD buttons (ticket 319) -----------------------------------
+/* --- the world HUD (tickets 319 and 310) -----------------------------------
  *
- * The Full screen toggle (STANDARDS.md §4.3) sits in the bottom corner
- * during play; the keyboard route is F. Same dark panel treatment as the
- * corner exit link, same quiet hover cue, same accent focus ring — one
- * product look. Every value is a token.
+ * The HUD root spans the viewport and lets clicks fall through to the
+ * world; only the corner buttons take the pointer. The ticket 319 corner
+ * furniture (the Full screen toggle, STANDARDS.md §4.3, and the touch
+ * pause button, §4.1.2) sits bottom-right in .hud-corner; the ticket 310
+ * crosshair centres on the view and the hotbar sits bottom-centre. Same
+ * dark panel treatment as the corner exit link, same quiet hover cue, same
+ * accent focus ring — one product look. Every value is a token.
  */
 
 .hud {
   position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.hud-corner {
+  position: absolute;
   right: var(--space-3);
   bottom: var(--space-3);
-  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: var(--space-2);
+  pointer-events: auto;
 }
 
 .hud-button {
@@ -436,4 +449,87 @@ body:has(.overlay:not([hidden])) .hud {
   .hud-button-touch {
     display: block;
   }
+}
+
+/* --- the crosshair and the hotbar (ticket 310) ------------------------------
+ *
+ * The crosshair centres on the view: two crossing bars, a pale core with
+ * the dark surround hugging it — the two-tone language the aim outline
+ * wears (look round 1) — so it reads over both sky and terrain. The
+ * hotbar shows the three placeable types in order, each slot carrying its
+ * digit key and the block's own atlas tile as the icon (main.js paints
+ * it); the one amber accent marks the selected slot, as the design
+ * direction reserves it. Every value is a token.
+ */
+
+.crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--space-5);
+  height: var(--space-5);
+  transform: translate(-50%, -50%);
+}
+
+.crosshair::before,
+.crosshair::after {
+  content: "";
+  position: absolute;
+  background: var(--color-text);
+  box-shadow: 0 0 0 var(--border-width) var(--color-aim-backing);
+}
+
+.crosshair::before {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: var(--border-width);
+  transform: translateY(-50%);
+}
+
+.crosshair::after {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: var(--border-width);
+  transform: translateX(-50%);
+}
+
+.hotbar {
+  position: absolute;
+  left: 50%;
+  bottom: var(--space-3);
+  transform: translateX(-50%);
+  display: flex;
+  gap: var(--space-2);
+}
+
+.slot {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  background: var(--color-panel);
+  border: var(--border-width) solid var(--color-raised);
+  border-radius: var(--radius-sm);
+}
+
+/* The selected slot wears the one amber accent (design direction: "One
+   warm amber accent marks the selected hotbar slot..."). */
+.slot.is-selected {
+  border-color: var(--color-accent);
+}
+
+.slot__icon {
+  width: var(--space-6);
+  height: var(--space-6);
+  border-radius: var(--radius-sm);
+  image-rendering: pixelated; /* the atlas art stays crisp at slot size */
+}
+
+.slot__key {
+  font-family: inherit;
+  font-size: var(--text-sm); /* the 14 px caption step: the ticket's floor */
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text);
 }

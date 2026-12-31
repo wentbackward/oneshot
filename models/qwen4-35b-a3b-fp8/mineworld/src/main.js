@@ -54,6 +54,15 @@
 // like the mouse look does. The hook exposes the applied values:
 // sensitivity(), invertY(), fov(), sound() and volume().
 //
+// Ticket 310 adds the world HUD: the DOM crosshair and the three-slot
+// hotbar over the canvas (the ticket 319 CSS state coupling hides them
+// with every menu, like the corner furniture), the number keys 1-3 as the
+// selection's writers into block-state, the slot icons sliced from the
+// atlas's own tiles, and the hook's selected flag. The same input pass
+// carries the two full screen guards (the review-319 and review-307
+// folds): a held F fires the toggle once, and presses inside one
+// transition window are swallowed.
+//
 // The draw-call count deviates from skill §14 on purpose: the product
 // ships the §11 composer chain, so the loop keeps renderer.info.autoReset
 // off and resets info by hand at the start of each frame (recorded in
@@ -93,7 +102,7 @@ import {
 import { createPlayer, applyLook } from "./player.js";
 import { CONTROLS } from "./controls.js";
 import { loadSettings, saveSettings, applySettings } from "./settings.js";
-import { buildAtlas } from "./atlas.js";
+import { buildAtlas, tilePixelRect } from "./atlas.js";
 import { buildBlockMeshes, createBlockMaterials } from "./mesher.js";
 import { createStage } from "./scene.js";
 import { raycastCells } from "./aim.js";
@@ -106,7 +115,7 @@ import {
   OUTLINE_CORE_LIFT,
   OUTLINE_BACKING_LIFT,
 } from "./outline.js";
-import { selectedBlock } from "./block-state.js";
+import { selectedBlock, selectBlock } from "./block-state.js";
 
 // Vertices per block in the merged meshes: the mesher stacks one
 // BoxGeometry per drawn cell, and a box carries 24 vertices (6 faces x 4).
@@ -390,6 +399,51 @@ async function main() {
     event.preventDefault();
   });
 
+  // --- the world HUD: crosshair and hotbar (ticket 310) ---------------------
+  //
+  // The crosshair is pure CSS (mineworld.css). The hotbar slots are static
+  // markup (index.html); this section does the two jobs only script can:
+  // paint each slot's icon by slicing the atlas's own tile art into the
+  // slot canvas — the icons equal the blocks they place, one art source —
+  // and keep the selected slot's highlight tied to block-state. The number
+  // keys 1-3 are the selection's writers (block-state.js names them);
+  // selectBlock refuses anything else, so the highlight can never point at
+  // an unplaceable type. The HUD's visibility rides the ticket 319 CSS
+  // state coupling: no script tracks the phase for it.
+  const hotbar = document.getElementById("hotbar");
+  // The tile each slot slices: grass shows its side tile — the cap over
+  // the earth is the face the world shows most — dirt and stone their own.
+  const HOTBAR_TILE = { grass: "grassSide", dirt: "dirt", stone: "stone" };
+  for (const slot of hotbar.querySelectorAll(".slot")) {
+    const icon = slot.querySelector("canvas");
+    const source = tilePixelRect(HOTBAR_TILE[slot.dataset.block]);
+    const ctx = icon.getContext("2d");
+    ctx.imageSmoothingEnabled = false; // crisp pixel edges, as the atlas
+    ctx.drawImage(atlas.canvas, source.x, source.y, source.size, source.size, 0, 0, icon.width, icon.height);
+  }
+  function refreshHotbar() {
+    const selected = selectedBlock();
+    for (const slot of hotbar.querySelectorAll(".slot")) {
+      slot.classList.toggle("is-selected", slot.dataset.block === selected);
+    }
+  }
+  refreshHotbar(); // the named default marks its slot at load
+
+  // The number keys and the types they select, in hotbar order (ticket
+  // 310). The key is a discrete action, not a held key: the repeat guard
+  // fires it once per press, like the full screen toggle's guard.
+  const DIGIT_BLOCKS = new Map([["Digit1", "grass"], ["Digit2", "dirt"], ["Digit3", "stone"]]);
+  addEventListener("keydown", (event) => {
+    const type = DIGIT_BLOCKS.get(event.code);
+    if (!type) return;
+    if (event.repeat) return;
+    // The frozen world owns no keys (ticket 306): the selection waits for
+    // Play, and the menu buttons keep their own keys.
+    if (phase !== "playing") return;
+    if (event.target instanceof Element && event.target.closest("input, textarea, select")) return;
+    if (selectBlock(type)) refreshHotbar();
+  });
+
   // --- the shell: start screen, pause menu, hint (ticket 306) ---------------
   //
   // The phase owns what runs: "start" freezes the world behind the start
@@ -560,30 +614,52 @@ async function main() {
   // browser's truth. A granting browser (measured in this headless Chrome)
   // keeps flag and DOM in step; a refusal leaves the flag on the toggle's
   // word, so the F key still visibly toggles it (DECISIONS.md).
+  //
+  // Two guards ride this handler (the ticket 310 input carries). A held F
+  // delivers auto-repeat keydowns; the repeat guard fires the toggle once
+  // per press, not once per repeat (review-319). And two presses inside one
+  // transition window both read the stale fullscreenElement, so the end
+  // state would follow the press parity instead of the last intent
+  // (review-307): the transition guard swallows presses while a request is
+  // in flight and clears when the browser reconciles (fullscreenchange) or
+  // the request promise settles, whichever comes last.
   let fullscreenActive = false;
+  let fullscreenTransition = false;
+  function endFullscreenTransition() {
+    fullscreenTransition = false;
+  }
   function toggleFullScreen() {
+    if (fullscreenTransition) return;
+    fullscreenTransition = true;
     fullscreenActive = !fullscreenActive;
     try {
       const request = document.fullscreenElement
         ? document.exitFullscreen()
         : document.documentElement.requestFullscreen();
-      if (request && typeof request.catch === "function") request.catch(() => {});
+      if (request && typeof request.catch === "function") {
+        request.then(endFullscreenTransition, endFullscreenTransition);
+      } else {
+        endFullscreenTransition();
+      }
     } catch {
-      // The browser refused the full screen: nothing breaks.
+      endFullscreenTransition();
     }
   }
   addEventListener("keydown", (event) => {
     if (event.code !== "KeyF") return;
+    if (event.repeat) return; // a held F fires the toggle once, not per repeat
     if (event.target instanceof Element && event.target.closest("input, textarea, select")) return;
     toggleFullScreen();
   });
   const fullScreenButton = document.getElementById("fullscreen");
   fullScreenButton.addEventListener("click", toggleFullScreen);
   // The pressed state rides aria-pressed; the label stays put. The event is
-  // the browser's truth, so it reconciles the flag with it.
+  // the browser's truth, so it reconciles the flag with it — and closes the
+  // transition window the guard holds open.
   document.addEventListener("fullscreenchange", () => {
     fullscreenActive = Boolean(document.fullscreenElement);
     fullScreenButton.setAttribute("aria-pressed", String(fullscreenActive));
+    endFullscreenTransition();
   });
 
   // The touch pause button (STANDARDS.md §4.1.2): the visible counterpart
@@ -984,6 +1060,12 @@ async function main() {
     // leaves the toggle's word standing (DECISIONS.md).
     get fullscreen() {
       return fullscreenActive;
+    },
+    // The selected block type (ticket 310): what the next placement writes,
+    // after the number keys or the named default. The tests tie the
+    // selection to the place path through it.
+    get selected() {
+      return selectedBlock();
     },
   };
   window.mineworld = hook;
