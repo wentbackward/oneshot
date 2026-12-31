@@ -269,6 +269,82 @@ body:has(.overlay:not([hidden])) .hud {
   }
 }
 
+/* --- the settings screen (ticket 308) -----------------------------------------
+ *
+ * The five input preferences on one panel (STANDARDS.md §4.1 item 4).
+ * Rows stack in a left-aligned list; each carries its label and its
+ * current-value read-out on one line, and the control below it (sliders)
+ * or beside it (toggles). The controls are the native range and checkbox,
+ * tinted with the one amber accent so they read as the product's own; the
+ * focus ring is the accent token like every other control. Every value is
+ * a token.
+ */
+
+.settings-list {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-5);
+  text-align: left; /* the panel centres its copy; the rows read left */
+}
+
+.setting {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.setting-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.setting-toggle .setting-head {
+  align-items: center;
+}
+
+.setting-label {
+  font-size: var(--text-base); /* 16 px — the readability floor the proof reads */
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text);
+}
+
+.setting-value {
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-quiet);
+  white-space: nowrap;
+}
+
+/* On a toggle row the read-out rides beside the switch, not the label:
+   the auto margin absorbs the free space left of it. */
+.setting-toggle .setting-value {
+  margin-left: auto;
+}
+
+.setting-input {
+  box-sizing: border-box;
+  margin: 0;
+  accent-color: var(--color-accent); /* the native controls wear the product amber */
+  cursor: pointer;
+}
+
+.setting-range {
+  width: 100%;
+  height: var(--space-5);
+}
+
+.setting-switch {
+  flex: none;
+  width: var(--space-5);
+  height: var(--space-5);
+}
+
+.setting-input:focus-visible {
+  outline: var(--border-width) solid var(--color-accent);
+  outline-offset: var(--space-1);
+}
+
 /* The one hint line after Play: it shows for the hold, then fades over
    the slow duration token. The hide timing is read from this computed
    transition by main.js, so no duration is copied into the code, and

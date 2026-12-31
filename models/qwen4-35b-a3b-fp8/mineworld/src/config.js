@@ -59,7 +59,7 @@ export const PITCH_CLAMP = (PITCH_CLAMP_DEGREES * Math.PI) / 180;
 
 export const LOOK_SENSITIVITY = 0.0022; // radians of turn per pixel moved
 export const ARROW_TURN_SPEED = 2.4; // radians per second, arrow-key fallback
-export const FIELD_OF_VIEW = 55; // the default until settings ticket 308 changes it
+export const FIELD_OF_VIEW = 75; // the default field of view (settings ticket 308)
 
 // --- interaction ---------------------------------------------------------------
 
@@ -86,15 +86,41 @@ export const HINT_HIDE_MARGIN_MS = 120;
 // itself opening the menu. Resume and Enter stay the plain close paths.
 export const PAUSE_LOCK_LOSS_GRACE_MS = 500;
 
-// --- settings surface -------------------------------------------------------------
+// --- settings surface (ticket 308) ------------------------------------------------
 
-// Look speed, invert-Y and field of view have setters that the settings
-// ticket 308 calls; the defaults apply until then. The loop reads the
-// live object each frame (no allocation); the setters are the only writers.
-export const LOOK_SETTINGS = {
-  lookSpeed: 1,
+// The settings screen's numbers live here, once: the five defaults the
+// corrupt-or-missing fallback restores, and the slider ranges and steps
+// the screen's inputs take (main.js writes them onto the markup — the
+// HTML carries no numbers of its own). The look trio doubles as the live
+// object the look code and the camera read every frame (no allocation);
+// the setters below are its only writers.
+
+export const SENSITIVITY_MIN = 0.1;
+export const SENSITIVITY_MAX = 3;
+export const SENSITIVITY_STEP = 0.1;
+
+export const FIELD_OF_VIEW_MIN = 55;
+export const FIELD_OF_VIEW_MAX = 110;
+export const FIELD_OF_VIEW_STEP = 1;
+
+export const VOLUME_MIN = 0;
+export const VOLUME_MAX = 1;
+export const VOLUME_STEP = 0.05;
+
+// The ticket's defaults: sensitivity 1.0, invert-Y off, field of view 75
+// degrees, sound on, volume 0.8. The tests import them from here.
+export const SETTINGS_DEFAULTS = {
+  sensitivity: 1,
   invertY: false,
   fieldOfView: FIELD_OF_VIEW,
+  sound: true,
+  volume: 0.8,
+};
+
+export const LOOK_SETTINGS = {
+  lookSpeed: SETTINGS_DEFAULTS.sensitivity,
+  invertY: SETTINGS_DEFAULTS.invertY,
+  fieldOfView: SETTINGS_DEFAULTS.fieldOfView,
 };
 
 export function setLookSpeed(multiplier) {

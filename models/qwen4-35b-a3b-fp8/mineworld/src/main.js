@@ -43,6 +43,17 @@
 // on the entered face; both act only during active play and write the grid
 // synchronously inside the click handler.
 //
+// Ticket 308 adds the Settings screen: the start screen's Settings button
+// and the pause menu's Settings item open the panel, Esc or Close returns
+// to the screen it came from with the focus back on the opener. The five
+// controls — mouse sensitivity, invert-Y, field of view, sound and volume
+// — apply live and persist through src/settings.js under the one key; a
+// corrupt or missing payload loads the config.js defaults without a
+// console error. The look trio writes the live object the look code and
+// the camera read every frame, and the arrow keys obey the sensitivity
+// like the mouse look does. The hook exposes the applied values:
+// sensitivity(), invertY(), fov(), sound() and volume().
+//
 // The draw-call count deviates from skill §14 on purpose: the product
 // ships the §11 composer chain, so the loop keeps renderer.info.autoReset
 // off and resets info by hand at the start of each frame (recorded in
@@ -66,9 +77,22 @@ import {
   HINT_HIDE_MARGIN_MS,
   PAUSE_LOCK_LOSS_GRACE_MS,
   REACH,
+  SENSITIVITY_MIN,
+  SENSITIVITY_MAX,
+  SENSITIVITY_STEP,
+  FIELD_OF_VIEW_MIN,
+  FIELD_OF_VIEW_MAX,
+  FIELD_OF_VIEW_STEP,
+  VOLUME_MIN,
+  VOLUME_MAX,
+  VOLUME_STEP,
+  setLookSpeed,
+  setInvertY,
+  setFieldOfView,
 } from "./config.js";
 import { createPlayer, applyLook } from "./player.js";
 import { CONTROLS } from "./controls.js";
+import { loadSettings, saveSettings, applySettings } from "./settings.js";
 import { buildAtlas } from "./atlas.js";
 import { buildBlockMeshes, createBlockMaterials } from "./mesher.js";
 import { createStage } from "./scene.js";
@@ -373,8 +397,8 @@ async function main() {
   // "playing" runs physics, look and input, "paused" freezes them again
   // with the menu open and the normal cursor back. STANDARDS.md §4.1:
   // nothing runs before Start; Esc, pointer-lock loss and window blur
-  // pause; the menu carries Resume, New world and Exit (Help and Settings
-  // arrive with their own tickets, and dead items are forbidden).
+  // pause; the menu carries Resume, New world, Help, Settings and Exit
+  // (dead items are forbidden).
   const startScreen = document.getElementById("start");
   const pauseScreen = document.getElementById("pause");
   const playButton = document.getElementById("play");
@@ -385,6 +409,11 @@ async function main() {
   // section below.
   const startHelpButton = document.getElementById("start-help");
   const pauseHelpButton = document.getElementById("pause-help");
+  // The two Settings openings (ticket 308): the start screen's button and
+  // the pause menu's item. The panel and its behaviour ride the settings
+  // section below.
+  const startSettingsButton = document.getElementById("start-settings");
+  const pauseSettingsButton = document.getElementById("pause-settings");
   const hint = document.getElementById("hint");
   let phase = "start";
 
@@ -488,6 +517,13 @@ async function main() {
   // opens while playing and resumes while paused.
   addEventListener("keydown", (event) => {
     if (event.code !== "Escape") return;
+    // Settings closes first (ticket 308): Esc on the open Settings screen
+    // returns to the screen it came from, before the pause/resume rules
+    // below — the settings section owns openSettings/closeSettings.
+    if (settingsOrigin) {
+      closeSettings();
+      return;
+    }
     // Help closes first (ticket 307): Esc on the open Help screen returns
     // to the screen it came from, before the pause/resume rules below —
     // the help section owns openHelp/closeHelp further down.
@@ -573,8 +609,8 @@ async function main() {
       }
     });
   }
-  trapTab(startScreen, [playButton, startHelpButton, document.getElementById("start-exit")]);
-  trapTab(pauseScreen, [resumeButton, newWorldButton, pauseHelpButton, document.getElementById("exit-menu")]);
+  trapTab(startScreen, [playButton, startHelpButton, startSettingsButton, document.getElementById("start-exit")]);
+  trapTab(pauseScreen, [resumeButton, newWorldButton, pauseHelpButton, pauseSettingsButton, document.getElementById("exit-menu")]);
 
   // --- the help screen (ticket 307) ------------------------------------------
   //
@@ -633,6 +669,136 @@ async function main() {
   pauseHelpButton.addEventListener("click", () => openHelp("pause", pauseHelpButton));
   helpCloseButton.addEventListener("click", closeHelp);
   trapTab(helpScreen, [helpCloseButton, document.getElementById("help-exit")]);
+
+  // --- the settings screen (ticket 308) ------------------------------------------
+  //
+  // One Settings panel over the frozen world: it opens from the start
+  // screen's Settings button and from the pause menu's Settings item, and
+  // Esc or Close returns to the screen it came from with the focus back on
+  // the control that opened it — the Help pattern, one dialog at a time.
+  // The five controls apply live and persist through the store
+  // (src/settings.js): the look trio writes the live object the look code
+  // and the camera read every frame (config.js), and the sound pair rides
+  // the stored preferences for the audio work. The slider ranges, steps
+  // and starting values come from config.js — the markup carries no
+  // numbers of its own — and every control shows its current value in its
+  // read-out.
+  const settingsScreen = document.getElementById("settings");
+  const settingsCloseButton = document.getElementById("settings-close");
+  // The overlay Settings replaced ("start" | "pause") and the control that
+  // opened it; closeSettings restores both. Null while Settings is closed,
+  // so the Escape handler above can read it as "is Settings open".
+  let settingsOrigin = null;
+  let settingsOpener = null;
+
+  // The stored preferences: loaded through the store's schema check, so a
+  // corrupt or missing payload reads as the defaults without a console
+  // error. applySettings pushes the look trio into the live object before
+  // the first frame reads it.
+  const prefs = loadSettings(localStorage);
+  applySettings(prefs);
+  // One place the store and the live preferences meet: every handler
+  // persists through this, so the storage handle lives once.
+  const persistPreferences = () => saveSettings(prefs, localStorage);
+
+  // The controls and their read-outs.
+  const sensitivityInput = document.getElementById("setting-sensitivity");
+  const sensitivityValue = document.getElementById("sensitivity-value");
+  const invertYInput = document.getElementById("setting-invert-y");
+  const invertYValue = document.getElementById("invert-y-value");
+  const fovInput = document.getElementById("setting-field-of-view");
+  const fovValue = document.getElementById("field-of-view-value");
+  const soundInput = document.getElementById("setting-sound");
+  const soundValue = document.getElementById("sound-value");
+  const volumeInput = document.getElementById("setting-volume");
+  const volumeValue = document.getElementById("volume-value");
+
+  // The read-out formatters: the one place the display strings live.
+  const formatSensitivity = (v) => `${v.toFixed(1)}\u00d7`;
+  const formatDegrees = (v) => `${Math.round(v)}\u00b0`;
+  const formatPercent = (v) => `${Math.round(v * 100)}%`;
+  const formatOnOff = (on) => (on ? "On" : "Off");
+
+  // Paint the controls and read-outs from the stored preferences, once at
+  // boot: the event handlers below write the DOM as the user moves each
+  // control.
+  function configureInput(input, min, max, step, value) {
+    input.min = String(min);
+    input.max = String(max);
+    input.step = String(step);
+    input.value = String(value);
+  }
+  configureInput(sensitivityInput, SENSITIVITY_MIN, SENSITIVITY_MAX, SENSITIVITY_STEP, prefs.sensitivity);
+  configureInput(fovInput, FIELD_OF_VIEW_MIN, FIELD_OF_VIEW_MAX, FIELD_OF_VIEW_STEP, prefs.fieldOfView);
+  configureInput(volumeInput, VOLUME_MIN, VOLUME_MAX, VOLUME_STEP, prefs.volume);
+  invertYInput.checked = prefs.invertY;
+  soundInput.checked = prefs.sound;
+  sensitivityValue.textContent = formatSensitivity(prefs.sensitivity);
+  fovValue.textContent = formatDegrees(prefs.fieldOfView);
+  volumeValue.textContent = formatPercent(prefs.volume);
+  invertYValue.textContent = formatOnOff(prefs.invertY);
+  soundValue.textContent = formatOnOff(prefs.sound);
+
+  // One handler per control: apply live through the config setters (the
+  // look code and the camera read the live object every frame), refresh
+  // the read-out, and store the five preferences under the one key.
+  sensitivityInput.addEventListener("input", () => {
+    prefs.sensitivity = Number(sensitivityInput.value);
+    setLookSpeed(prefs.sensitivity);
+    sensitivityValue.textContent = formatSensitivity(prefs.sensitivity);
+    persistPreferences();
+  });
+  invertYInput.addEventListener("change", () => {
+    prefs.invertY = invertYInput.checked;
+    setInvertY(prefs.invertY);
+    invertYValue.textContent = formatOnOff(prefs.invertY);
+    persistPreferences();
+  });
+  fovInput.addEventListener("input", () => {
+    prefs.fieldOfView = Number(fovInput.value);
+    setFieldOfView(prefs.fieldOfView);
+    fovValue.textContent = formatDegrees(prefs.fieldOfView);
+    persistPreferences();
+  });
+  soundInput.addEventListener("change", () => {
+    prefs.sound = soundInput.checked;
+    soundValue.textContent = formatOnOff(prefs.sound);
+    persistPreferences();
+  });
+  volumeInput.addEventListener("input", () => {
+    prefs.volume = Number(volumeInput.value);
+    volumeValue.textContent = formatPercent(prefs.volume);
+    persistPreferences();
+  });
+
+  function openSettings(origin, opener) {
+    if (settingsOrigin) return; // already open: the first opener keeps it
+    settingsOrigin = origin;
+    settingsOpener = opener;
+    (origin === "start" ? startScreen : pauseScreen).hidden = true;
+    settingsScreen.hidden = false;
+    settingsCloseButton.focus(); // the panel opens with the focus on Close
+  }
+
+  function closeSettings() {
+    if (!settingsOrigin) return;
+    const origin = settingsOrigin;
+    const opener = settingsOpener;
+    settingsOrigin = null;
+    settingsOpener = null;
+    settingsScreen.hidden = true;
+    if (origin === "start") startScreen.hidden = false;
+    else pauseScreen.hidden = false;
+    if (opener) opener.focus(); // the focus returns to the control that opened Settings
+  }
+
+  startSettingsButton.addEventListener("click", () => openSettings("start", startSettingsButton));
+  pauseSettingsButton.addEventListener("click", () => openSettings("pause", pauseSettingsButton));
+  settingsCloseButton.addEventListener("click", closeSettings);
+  trapTab(settingsScreen, [
+    sensitivityInput, invertYInput, fovInput, soundInput, volumeInput,
+    settingsCloseButton, document.getElementById("settings-exit"),
+  ]);
 
   const hook = {
     ready: false,
@@ -795,6 +961,24 @@ async function main() {
     get controls() {
       return CONTROLS.map((control) => ({ ...control }));
     },
+    // The applied settings (ticket 308): the sensitivity and invert-Y the
+    // look code reads right now, the camera's field of view, and the
+    // stored sound pair the audio work will consume.
+    get sensitivity() {
+      return LOOK_SETTINGS.lookSpeed;
+    },
+    get invertY() {
+      return LOOK_SETTINGS.invertY;
+    },
+    get fov() {
+      return stage.camera.fov;
+    },
+    get sound() {
+      return prefs.sound;
+    },
+    get volume() {
+      return prefs.volume;
+    },
     // The full screen flag (ticket 307): the F toggle's current state. The
     // fullscreenchange event reconciles it with the browser; a refusal
     // leaves the toggle's word standing (DECISIONS.md).
@@ -825,14 +1009,17 @@ async function main() {
       stage.sky.material.uniforms.time.value = skyTime;
     }
     // Arrow-key look: the fallback for when the pointer lock is inactive
-    // (it also works while locked; mouse and keys never fight).
+    // (it also works while locked; mouse and keys never fight). The keys
+    // obey the sensitivity like the mouse look does — one multiplier
+    // steers both routes (ticket 308).
     let turnYaw = 0;
     let turnPitch = 0;
     if (playing) {
-      if (keys.has("ArrowLeft")) turnYaw += ARROW_TURN_SPEED * dt;
-      if (keys.has("ArrowRight")) turnYaw -= ARROW_TURN_SPEED * dt;
-      if (keys.has("ArrowUp")) turnPitch += ARROW_TURN_SPEED * dt;
-      if (keys.has("ArrowDown")) turnPitch -= ARROW_TURN_SPEED * dt;
+      const turnScale = ARROW_TURN_SPEED * LOOK_SETTINGS.lookSpeed;
+      if (keys.has("ArrowLeft")) turnYaw += turnScale * dt;
+      if (keys.has("ArrowRight")) turnYaw -= turnScale * dt;
+      if (keys.has("ArrowUp")) turnPitch += turnScale * dt;
+      if (keys.has("ArrowDown")) turnPitch -= turnScale * dt;
     }
     if (turnYaw !== 0 || turnPitch !== 0) applyLook(player.state, turnYaw, turnPitch);
     // The body: walk relative to yaw, jump, gravity, collision. A static
@@ -848,7 +1035,7 @@ async function main() {
       player.update(dt, input);
     }
     // The camera rides the eye; the field of view follows the settings
-    // surface (the default until ticket 308 writes it).
+    // surface (ticket 308 writes it live).
     syncCameraFromBody();
     if (stage.camera.fov !== LOOK_SETTINGS.fieldOfView) {
       stage.camera.fov = LOOK_SETTINGS.fieldOfView;
