@@ -24,12 +24,27 @@
 // screen never pauses a locked game) skips through the ticket's clause
 // when the browser refuses the lock, like the shell suite.
 //
+// Ticket #310 folded two input carries into this suite: the held-F repeat
+// guard (review-319) and the transition-window guard (review-307), proved
+// through request counters that delegate to the native methods. The suite's
+// wait budgets are the named harness exports (READY/FRAME/FULLSCREEN/
+// PHASE/LOCK_TIMEOUT_MS), never bare numbers (the review-319 carry).
+//
 // Hermetic: the shared local static server and system Chrome of
 // world-harness.mjs, nothing downloaded at run time. Run from the sandbox
 // folder:  node tests/fullscreen.test.mjs
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { createWorldSession, BROWSER_SKIP_REASON, PAGE, READY_TIMEOUT_MS, FRAME_TIMEOUT_MS } from "./world-harness.mjs";
+import {
+  createWorldSession,
+  BROWSER_SKIP_REASON,
+  PAGE,
+  READY_TIMEOUT_MS,
+  FRAME_TIMEOUT_MS,
+  FULLSCREEN_TIMEOUT_MS,
+  PHASE_TIMEOUT_MS,
+  LOCK_TIMEOUT_MS,
+} from "./world-harness.mjs";
 
 const LOCK_SKIP_REASON =
   "pointer lock unavailable: the headless browser refused the capture, so the locked-premise proof is dropped (docs/DECISIONS.md)";
@@ -78,12 +93,50 @@ async function openAuxPage(session, { touch = false } = {}) {
 }
 
 // Waits until the full screen state lands (the transition is asynchronous).
-async function waitForFullscreen(page, on, timeoutMs = 8000) {
+async function waitForFullscreen(page, on, timeoutMs = FULLSCREEN_TIMEOUT_MS) {
   await page.waitForFunction(
     (want) => Boolean(document.fullscreenElement) === want,
     { timeout: timeoutMs, polling: 50 },
     on,
   );
+}
+
+// Counts the full screen requests the product makes (the ticket #310 input
+// carries). The wrappers delegate to the native methods, so the browser's
+// real behaviour — and the fullscreenchange reconciliation — stay
+// untouched; only the call counts are new. Installed per proof, restored
+// in the proof's finally.
+async function installFullscreenCounters(page) {
+  await page.evaluate(() => {
+    window.__fsCounters = { enter: 0, exit: 0 };
+    const root = document.documentElement;
+    window.__nativeRequestFullscreen = root.requestFullscreen.bind(root);
+    root.requestFullscreen = function () {
+      window.__fsCounters.enter += 1;
+      return window.__nativeRequestFullscreen();
+    };
+    window.__nativeExitFullscreen = document.exitFullscreen.bind(document);
+    document.exitFullscreen = function () {
+      window.__fsCounters.exit += 1;
+      return window.__nativeExitFullscreen();
+    };
+  });
+}
+
+async function readFullscreenCounts(page) {
+  return page.evaluate(() => ({ ...window.__fsCounters }));
+}
+
+async function restoreFullscreenCounters(page) {
+  await page.evaluate(() => {
+    if (window.__nativeRequestFullscreen) {
+      document.documentElement.requestFullscreen = window.__nativeRequestFullscreen;
+    }
+    if (window.__nativeExitFullscreen) {
+      document.exitFullscreen = window.__nativeExitFullscreen;
+    }
+    delete window.__fsCounters;
+  });
 }
 
 // Waits until the canvas drawing buffer and the camera aspect track the
@@ -111,7 +164,7 @@ async function ensurePlaying(page) {
   const phase = await page.evaluate(() => window.mineworld.phase);
   if (phase === "paused") {
     await page.keyboard.press("Enter"); // Resume holds the focus when the menu opens
-    await page.waitForFunction(() => window.mineworld.phase === "playing", { timeout: 8000, polling: 50 });
+    await page.waitForFunction(() => window.mineworld.phase === "playing", { timeout: PHASE_TIMEOUT_MS, polling: 50 });
   }
   assert.equal(await page.evaluate(() => window.mineworld.phase), "playing");
 }
@@ -184,7 +237,7 @@ test("fullscreen: F toggles full screen in play and entering never pauses the ga
   // requested to land; a refusing browser drops the proof (the ticket's
   // skip clause, the shell suite's pattern).
   const lockHeld = await page
-    .waitForFunction(() => window.mineworld.locked === true, { timeout: 2500, polling: 50 })
+    .waitForFunction(() => window.mineworld.locked === true, { timeout: LOCK_TIMEOUT_MS, polling: 50 })
     .then(() => true)
     .catch(() => false);
   if (!lockHeld) {
@@ -218,6 +271,103 @@ test("fullscreen: F toggles full screen in play and entering never pauses the ga
       `the settled phase must be playing or paused, got "${exited.phase}"`);
     assert.ok(!exited.pauseHidden,
       "a paused exit (the lock-loss rule) must have opened the pause menu");
+  }
+});
+
+// --- the input carries folded into ticket #310 ---------------------------------
+
+// Carry from the #319 code review: "the F handler lacks an event.repeat
+// guard; holding F re-fires the toggle on every repeat." A held key
+// delivers auto-repeat keydowns with the repeat flag set; the product must
+// fire the toggle once per press, not once per repeat. The counter proves
+// it: without the guard the first repeat already calls exitFullscreen.
+test("fullscreen: a held F fires the toggle once and its auto-repeats change nothing", { skip: BROWSER_SKIP_REASON }, async () => {
+  const page = session.page;
+  await ensurePlaying(page);
+  // Premise: the windowed state, so the first press enters.
+  if (await page.evaluate(() => Boolean(document.fullscreenElement))) {
+    await page.keyboard.press("KeyF");
+    await waitForFullscreen(page, false);
+  }
+  await installFullscreenCounters(page);
+  try {
+    await page.keyboard.press("KeyF");
+    await waitForFullscreen(page, true);
+    assert.deepEqual(await readFullscreenCounts(page), { enter: 1, exit: 0 },
+      "one press requests full screen once");
+    // The hold: three auto-repeat keydowns land in the session.
+    const f0 = await page.evaluate(() => window.mineworld.frames());
+    await page.evaluate(() => {
+      for (let i = 0; i < 3; i++) {
+        window.dispatchEvent(new KeyboardEvent("keydown", {
+          code: "KeyF",
+          repeat: true,
+          bubbles: true,
+          cancelable: true,
+        }));
+      }
+    });
+    await page.waitForFunction((n) => window.mineworld.frames() > n, {
+      timeout: FRAME_TIMEOUT_MS,
+      polling: 50,
+    }, f0);
+    assert.deepEqual(await readFullscreenCounts(page), { enter: 1, exit: 0 },
+      "the auto-repeats of a held F must not fire the toggle again");
+    assert.ok(await page.evaluate(() => Boolean(document.fullscreenElement)),
+      "the full screen state must survive the hold");
+    // The release: a fresh press exits, once.
+    await page.keyboard.press("KeyF");
+    await waitForFullscreen(page, false);
+    assert.deepEqual(await readFullscreenCounts(page), { enter: 1, exit: 1 });
+  } finally {
+    await restoreFullscreenCounters(page);
+  }
+});
+
+// Carry from the review-307 round 1: two F keydowns inside one transition
+// window both read the null fullscreenElement and request full screen; the
+// end state then follows the press parity, not the last intent. The
+// product swallows presses while a transition is in flight and clears the
+// guard on fullscreenchange or promise settle.
+test("fullscreen: two presses inside one transition window request full screen once", { skip: BROWSER_SKIP_REASON }, async () => {
+  const page = session.page;
+  await ensurePlaying(page);
+  if (await page.evaluate(() => Boolean(document.fullscreenElement))) {
+    await page.keyboard.press("KeyF");
+    await waitForFullscreen(page, false);
+  }
+  await installFullscreenCounters(page);
+  try {
+    // Two synchronous presses in one task: the transition from the first
+    // is still in flight when the second reads document.fullscreenElement.
+    await page.evaluate(() => {
+      for (let i = 0; i < 2; i++) {
+        window.dispatchEvent(new KeyboardEvent("keydown", {
+          code: "KeyF",
+          bubbles: true,
+          cancelable: true,
+        }));
+      }
+    });
+    await waitForFullscreen(page, true);
+    const f0 = await page.evaluate(() => window.mineworld.frames());
+    await page.waitForFunction((n) => window.mineworld.frames() > n, {
+      timeout: FRAME_TIMEOUT_MS,
+      polling: 50,
+    }, f0);
+    assert.deepEqual(await readFullscreenCounts(page), { enter: 1, exit: 0 },
+      "the second press inside the transition window must be swallowed");
+    const settled = await page.evaluate(() => ({
+      fs: Boolean(document.fullscreenElement),
+      flag: window.mineworld.fullscreen,
+    }));
+    assert.ok(settled.fs && settled.flag,
+      "the end state must follow the last intent, not the press parity");
+    await page.keyboard.press("KeyF");
+    await waitForFullscreen(page, false);
+    assert.deepEqual(await readFullscreenCounts(page), { enter: 1, exit: 1 });
+  } finally {
+    await restoreFullscreenCounters(page);
   }
 });
 
@@ -265,7 +415,7 @@ test("fullscreen: the visible HUD button toggles full screen and the touch pause
   const page = await openAuxPage(session);
   try {
     await page.click("#play");
-    await page.waitForFunction(() => window.mineworld.phase === "playing", { timeout: 10_000, polling: 50 });
+    await page.waitForFunction(() => window.mineworld.phase === "playing", { timeout: PHASE_TIMEOUT_MS, polling: 50 });
     assert.equal(await page.evaluate(() => document.pointerLockElement), null,
       "the refused stub keeps the game lock-free for the click proof");
     const furniture = await page.evaluate(() => {
@@ -311,7 +461,7 @@ test("fullscreen: the touch pause button appears on a touch screen, opens the me
     const coarse = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
     assert.equal(coarse, true, "the premise: the emulated device reports a coarse pointer");
     await page.tap("#play");
-    await page.waitForFunction(() => window.mineworld.phase === "playing", { timeout: 10_000, polling: 50 });
+    await page.waitForFunction(() => window.mineworld.phase === "playing", { timeout: PHASE_TIMEOUT_MS, polling: 50 });
     const button = await page.evaluate(() => {
       const el = document.getElementById("touch-pause");
       const r = el.getBoundingClientRect();
@@ -328,7 +478,7 @@ test("fullscreen: the touch pause button appears on a touch screen, opens the me
     await page.tap("#touch-pause");
     await page.waitForFunction(
       () => window.mineworld.phase === "paused" && !document.getElementById("pause").hidden,
-      { timeout: 8000, polling: 50 },
+      { timeout: PHASE_TIMEOUT_MS, polling: 50 },
     );
     const menu = await page.evaluate(() => ({
       active: document.activeElement ? document.activeElement.id : null,
@@ -338,7 +488,7 @@ test("fullscreen: the touch pause button appears on a touch screen, opens the me
     await page.tap("#resume");
     await page.waitForFunction(
       () => window.mineworld.phase === "playing" && document.getElementById("pause").hidden,
-      { timeout: 8000, polling: 50 },
+      { timeout: PHASE_TIMEOUT_MS, polling: 50 },
     );
   } finally {
     await page.close();

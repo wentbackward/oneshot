@@ -36,6 +36,13 @@ const SANDBOX = path.resolve(import.meta.dirname, "..");
 export const PAGE = "/mineworld/index.html";
 export const READY_TIMEOUT_MS = 45_000;
 export const FRAME_TIMEOUT_MS = 20_000;
+// The shell's asynchronous settles (ticket #310, the review-319 carry):
+// full screen transitions, phase switches and the pointer lock all land
+// asynchronously. The suites name these budgets here instead of scattering
+// bare numbers through the proofs.
+export const FULLSCREEN_TIMEOUT_MS = 8_000;
+export const PHASE_TIMEOUT_MS = 10_000;
+export const LOCK_TIMEOUT_MS = 2_500;
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -246,7 +253,7 @@ export async function createWorldSession({ width = 900, height = 540 } = {}) {
       await page.click("#play");
       await page.waitForFunction(
         () => window.mineworld && window.mineworld.phase === "playing",
-        { timeout: 10_000, polling: 50 },
+        { timeout: PHASE_TIMEOUT_MS, polling: 50 },
       );
     },
     async reloadWorld({ presentation = true } = {}) {

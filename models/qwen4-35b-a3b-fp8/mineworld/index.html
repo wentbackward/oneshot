@@ -145,14 +145,36 @@
      Reduced motion removes the fade; the hide still lands. -->
 <p id="hint" class="hint" hidden>W to walk · Space to jump · Esc pauses</p>
 
-<!-- The world HUD furniture (ticket 319, STANDARDS.md §4.3 and §4.1.2):
-     the Full screen toggle sits in the corner during play and the
-     keyboard route is F; the Pause button appears only on touch screens,
-     where Esc has no home. Like the corner exit link they hide while an
-     overlay is open — the menus carry their own controls. -->
+<!-- The world HUD root (tickets 319 and 310). Everything that floats over
+     the world during play lives here and hides with the ticket 319 CSS
+     state coupling (body:has(.overlay:not([hidden]))), so the menus stay
+     the only furniture while one is open: the centred crosshair, the
+     three-slot hotbar (ticket 310 — the digit keys 1-3 select the placeable
+     type, the icons slice the atlas's own tiles in main.js) and the corner
+     buttons (ticket 319, STANDARDS.md §4.3 and §4.1.2): the Full screen
+     toggle, keyboard route F, and the Pause button that appears only on
+     touch screens, where Esc has no home. The root lets clicks fall
+     through to the canvas; only the corner buttons take the pointer. -->
 <div id="hud" class="hud">
-  <button id="fullscreen" class="hud-button" type="button" aria-pressed="false">Full screen</button>
-  <button id="touch-pause" class="hud-button hud-button-touch" type="button">Pause</button>
+  <div id="crosshair" class="crosshair" aria-hidden="true"></div>
+  <div id="hotbar" class="hotbar">
+    <div class="slot is-selected" data-block="grass">
+      <canvas class="slot__icon" width="32" height="32"></canvas>
+      <kbd class="slot__key">1</kbd>
+    </div>
+    <div class="slot" data-block="dirt">
+      <canvas class="slot__icon" width="32" height="32"></canvas>
+      <kbd class="slot__key">2</kbd>
+    </div>
+    <div class="slot" data-block="stone">
+      <canvas class="slot__icon" width="32" height="32"></canvas>
+      <kbd class="slot__key">3</kbd>
+    </div>
+  </div>
+  <div class="hud-corner">
+    <button id="fullscreen" class="hud-button" type="button" aria-pressed="false">Full screen</button>
+    <button id="touch-pause" class="hud-button hud-button-touch" type="button">Pause</button>
+  </div>
 </div>
 
 <a class="exit-link" href="../../../index.html">Exit to site</a>

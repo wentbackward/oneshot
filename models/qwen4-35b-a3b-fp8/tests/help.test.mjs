@@ -6,12 +6,12 @@
 // the control that opened Help, and the F key toggles full screen from the
 // start screen through the hook's fullscreen flag.
 //
-// Scope, per the pinned PR brief: the number-keys row stays out — hotbar
-// keys 1-3 belong to ticket 310, and the brief forbids listing controls the
-// product does not have yet. Break (left click) and place (right click) are
-// in: ticket 309 merged, and the proof ties each row to the binding the
-// product's real click handler acts on (a dispatched left press breaks the
-// aimed cell, a right press places one back).
+// Scope, per the pinned PR brief: the number-keys row arrived with ticket
+// 310 (the hotbar keys 1-3 gained their writer), and the fragments below
+// carry it. Break (left click) and place (right click) are in: ticket 309
+// merged, and the proof ties each row to the binding the product's real
+// click handler acts on (a dispatched left press breaks the aimed cell, a
+// right press places one back).
 //
 // Every string assertion is scoped to the #help panel: a document-wide
 // search would also match the start screen's control summary.
@@ -43,6 +43,7 @@ const CONTROL_FRAGMENTS = {
   look: ["mouse", "arrow keys"],
   break: ["left click"],
   place: ["right click"],
+  select: ["1 2 3"],
   pause: ["Esc"],
   fullscreen: ["F"],
   "touch-pause": ["Pause button"],
