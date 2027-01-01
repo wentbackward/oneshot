@@ -56,6 +56,7 @@ const BROWSER_FILES = [
   "tests/frame-look-312r7.test.mjs",
   "tests/help.test.mjs",
   "tests/network.test.mjs",
+  "tests/playthrough.test.mjs",
   "tests/pose-hold.test.mjs",
   "tests/settings.test.mjs",
   "tests/shell-isolation.test.mjs",

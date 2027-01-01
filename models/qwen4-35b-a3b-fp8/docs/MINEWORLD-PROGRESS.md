@@ -18,7 +18,7 @@
 - [x] HUD: A crosshair and a hotbar that shows the number keys and the selected block — #310
 - [x] HUD: The aimed block is outlined — #309
 - [x] Exit: The start screen and the pause menu link back to the site — #306
-- [ ] Playable: From the start screen, a player can walk, jump, break and place blocks, switch blocks, open each menu, start a new world and exit, with no page reload — #313
+- [x] Playable: From the start screen, a player can walk, jump, break and place blocks, switch blocks, open each menu, start a new world and exit, with no page reload — #313
 
 ## Reference images
 - [x] The walk view matches design/references/mineworld/target-walk.jpg — #312
