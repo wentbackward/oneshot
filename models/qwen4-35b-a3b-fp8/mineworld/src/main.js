@@ -112,6 +112,7 @@ import { createPlayer, applyLook } from "./player.js";
 import { CONTROLS } from "./controls.js";
 import { createSoundEngine } from "./audio.js";
 import { loadSettings, saveSettings, applySettings } from "./settings.js";
+import { safeLocalStorage } from "./storage-safe.js";
 import { buildAtlas, tilePixelRect } from "./atlas.js";
 import { buildBlockMeshes, createBlockMaterials } from "./mesher.js";
 import { createStage } from "./scene.js";
@@ -460,12 +461,21 @@ async function main() {
   const DIGIT_BLOCKS = new Map([["Digit1", "grass"], ["Digit2", "dirt"], ["Digit3", "stone"]]);
   addEventListener("keydown", (event) => {
     const type = DIGIT_BLOCKS.get(event.code);
-    if (!type) return;
+    if (!type) return; // an unmapped digit keeps the browser's default
+    // A modified combo belongs to the browser or the OS — Ctrl/Cmd+digit
+    // switches tabs, Alt+digit opens menus, Shift+digit types the layout's
+    // symbol — so the page does not handle it: no selection, no
+    // preventDefault (ticket 338, the review-307/308 lineage).
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     if (event.repeat) return;
     // The frozen world owns no keys (ticket 306): the selection waits for
     // Play, and the menu buttons keep their own keys.
     if (phase !== "playing") return;
     if (event.target instanceof Element && event.target.closest("input, textarea, select")) return;
+    // The page owns this press (ticket 338): preventDefault keeps a
+    // browser or OS shortcut from stealing the digit before the selection
+    // reads it. Unhandled deliveries above keep their default untouched.
+    event.preventDefault();
     if (selectBlock(type)) refreshHotbar();
   });
 
@@ -797,13 +807,18 @@ async function main() {
 
   // The stored preferences: loaded through the store's schema check, so a
   // corrupt or missing payload reads as the defaults without a console
-  // error. applySettings pushes the look trio into the live object before
-  // the first frame reads it.
-  const prefs = loadSettings(localStorage);
+  // error. The storage handle rides the safe door (ticket 338): where the
+  // localStorage accessor itself throws — a storage-blocked context — the
+  // handle is null and the store reads the defaults, so the boot path
+  // survives; where storage works the handle IS the page's localStorage.
+  // applySettings pushes the look trio into the live object before the
+  // first frame reads it.
+  const storage = safeLocalStorage();
+  const prefs = loadSettings(storage);
   applySettings(prefs);
   // One place the store and the live preferences meet: every handler
   // persists through this, so the storage handle lives once.
-  const persistPreferences = () => saveSettings(prefs, localStorage);
+  const persistPreferences = () => saveSettings(prefs, storage);
 
   // The controls and their read-outs.
   const sensitivityInput = document.getElementById("setting-sensitivity");

@@ -33,6 +33,7 @@ const NODE_SIDE_ENTRIES = [
   "tests/mesher-config.test.mjs",
   "tests/outline.test.mjs",
   "tests/sound-core.test.mjs",
+  "tests/storage-safe.test.mjs",
 ];
 
 // The browser-side gate files: each must carry the skip wiring.
@@ -63,6 +64,8 @@ const BROWSER_FILES = [
   "tests/pose-hold.test.mjs",
   "tests/settings.test.mjs",
   "tests/shell-isolation.test.mjs",
+  "tests/storage-boot.test.mjs",
+  "tests/hotbar-keys.test.mjs",
 ];
 
 // Strip comments first, with a small tokenizer: a specifier quoted inside
