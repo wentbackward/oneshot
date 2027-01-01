@@ -63,7 +63,7 @@
         "*.PRD.md",
         "design/references/**"
       ],
-      "prepare": "test -n \"${MULTIPI_VAR_SANDBOX:-}\" || { echo \"look stage: sandbox is not set (MULTIPI_VAR_SANDBOX) — refusing to capture the wrong folder\" >&2; exit 2; }; node \"$MULTIPI_STAGE_TRUSTED/scripts/capture-screens.mjs\" --root \"$PWD\" --sandbox \"models/$MULTIPI_VAR_SANDBOX\" --out \"$MULTIPI_STAGE_OUT\" && node \"$MULTIPI_STAGE_TRUSTED/scripts/stage-references.mjs\" --base \"$MULTIPI_STAGE_TRUSTED\" --out \"$MULTIPI_STAGE_OUT\"",
+      "prepare": "test -n \"${MULTIPI_VAR_SANDBOX:-}\" || { echo \"look stage: sandbox is not set (MULTIPI_VAR_SANDBOX) \u2014 refusing to capture the wrong folder\" >&2; exit 2; }; node \"$MULTIPI_STAGE_TRUSTED/scripts/capture-screens.mjs\" --root \"$PWD\" --sandbox \"models/$MULTIPI_VAR_SANDBOX\" --out \"$MULTIPI_STAGE_OUT\" && node \"$MULTIPI_STAGE_TRUSTED/scripts/stage-references.mjs\" --base \"$MULTIPI_STAGE_TRUSTED\" --out \"$MULTIPI_STAGE_OUT\"",
       "rubric": [
         "matches-references",
         "light-and-contrast",
@@ -79,7 +79,7 @@
         "polish"
       ],
       "threshold": 0.7,
-      "max_rounds": 6
+      "max_rounds": 7
     }
   ],
   "prose": false
