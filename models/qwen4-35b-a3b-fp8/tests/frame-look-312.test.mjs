@@ -40,10 +40,13 @@ const setWalk = () =>
     while (mw.frames() - f0 < 2 && Date.now() - t0 < 30000) await new Promise((r) => setTimeout(r, 100));
   });
 
-// The close-up pit mirrors the capture plan "closeup": a 5x5 cut with a dirt
-// ring wall, a grass floor and a two-block stone corner. The eye looks along
-// +x+z, so the visible walls are the ring's -x and -z inner faces (planes
-// x = 53 and z = 53) and the stone corner's -x and -z faces.
+// The close-up pit follows the capture plan "closeup" with two differences
+// from it: the cut runs one row shallower (y < 13 against the plan's
+// y < 14) and the eye is posed directly with setView rather than the plan's
+// feet-level pose(). A 5x5 cut with a dirt ring wall, a grass floor and a
+// two-block stone corner; the eye looks along +x+z, so the visible walls are
+// the ring's -x and -z inner faces (planes x = 53 and z = 53) and the stone
+// corner's -x and -z faces.
 const PIT = `(() => {
   const mw = window.mineworld;
   const ch = [];

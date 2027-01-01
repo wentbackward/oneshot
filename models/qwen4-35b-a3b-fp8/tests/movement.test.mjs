@@ -306,6 +306,11 @@ test("fall: walking off a ledge lands on a block top and the fall accelerates", 
   assert.ok(Math.abs(landing.y - Math.round(landing.y)) <= 0.02,
     `landed at y=${landing.y.toFixed(3)}, not on a block top plane`);
   assert.notEqual(below, "air", "the cell below the landing must be solid");
+  // The phase-invariance read the sibling proofs keep (walk, bounds): the
+  // fall is still a walk off a ledge — it must never phase through a block
+  // nor leave the world.
+  assert.deepEqual(await readFlags(page), { phased: false, escaped: false },
+    "the fall must never phase through a block nor leave the world");
 });
 
 // Criterion: "Holding W toward the world edge keeps the player inside the

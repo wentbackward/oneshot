@@ -116,12 +116,12 @@ function simulateDirection(isSolid, feet, bounds, yaw) {
     // A stall: barely moved in the last 0.4 s while walking forward.
     if (f > Math.round(0.6 / DERIVE_DT) && recent.length === windowLen) {
       const [ax, az] = recent[0];
-      // A creeping slide into the bottom of a dip (a tenth of a block over the
-        // whole window) is a stall as far as the walker is concerned: a
-        // walking pace moves several times that per window, so anything an
-        // order of magnitude slower read the hill side as "still moving"
-        // and fell out of the simulation as NONE.
-        if (Math.hypot(s.x - ax, s.z - az) < 0.2) {
+      // A creeping slide into the bottom of a dip (a tenth of a block over
+      // the whole window) is a stall as far as the walker is concerned: a
+      // walking pace moves several times that per window, so anything an
+      // order of magnitude slower read the hill side as "still moving"
+      // and fell out of the simulation as NONE.
+      if (Math.hypot(s.x - ax, s.z - az) < 0.2) {
         const travel = Math.hypot(s.x - startX, s.z - startZ);
         // Confirm the wall: the chest cell ahead is solid and the column
         // stands above the feet — a hill side, not a dip.

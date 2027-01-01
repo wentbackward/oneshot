@@ -487,6 +487,11 @@ test("playthrough: New world reseeds, respawns and keeps the marker without a re
     "the marker must survive New world untouched: a reload would erase it");
   assert.equal(await page.evaluate(() => performance.getEntriesByType("navigation").length), 1,
     "the navigation entry count must stay 1: no reload happened");
+  // A reload keeps the entry COUNT at 1 but flips the entry's type to
+  // "reload" (review-313 r1): the type is the half of this secondary check
+  // that can actually fail on a reload.
+  assert.equal(await page.evaluate(() => performance.getEntriesByType("navigation")[0]?.type), "navigate",
+    "the navigation entry must be type 'navigate': a reload would have flipped it to 'reload'");
 });
 
 // Criterion: the new world is a world the player can play — the new
@@ -508,6 +513,8 @@ test("playthrough: the run ends with the marker intact, one navigation entry and
     "the marker must be unchanged at the end of the run: a reload would erase it");
   assert.equal(await session.page.evaluate(() => performance.getEntriesByType("navigation").length), 1,
     "the navigation entry count must stay 1 at the end of the run");
+  assert.equal(await session.page.evaluate(() => performance.getEntriesByType("navigation")[0]?.type), "navigate",
+    "the navigation entry must still be type 'navigate' at the end of the run: a reload would have flipped it to 'reload'");
   const noisy = consoleMessages.filter((m) => NOISY_CONSOLE_TYPES.has(m.type));
   assert.deepEqual(noisy, [],
     `the console ended with errors or warnings (no filtering); the run's full console dump:\n${

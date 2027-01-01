@@ -13,10 +13,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { raycastCells } from "../mineworld/src/aim.js";
+import { REACH } from "../mineworld/src/config.js";
 
-// The named reach the product passes (config.js REACH); the tests pin the
-// same value so a reach change reddens both suites.
-const REACH = 5;
+// The named reach the product passes, imported from config.js so the suite
+// and the product read one value and can never drift apart. The reach-cut
+// clause brackets the shipped reach (a cell entry past it returns null, an
+// entry inside it hits), so a reach change outside that bracket reddens the
+// suite instead of shipping unnoticed.
 
 // A fake world: the listed cells are solid, everything else air.
 // raycastCells reads the grid only through cell(x, y, z), and out-of-range
@@ -104,7 +107,7 @@ test("aim: a ray starting inside a solid cell reports it with a zero normal", ()
 });
 
 // A ray that starts exactly on a grid plane and steps across it enters the
-// next cell at t = 0 without skipping or double-reporting.
+// next cell at t = 1 without skipping or double-reporting.
 test("aim: a ray starting on a grid plane steps into the next cell cleanly", () => {
   const hit = raycastCells(worldWith([[1, 0, 0]]), 0.0, 0.5, 0.5, 1, 0, 0, REACH);
   assert.deepEqual(hit, { x: 1, y: 0, z: 0, nx: -1, ny: 0, nz: 0 });

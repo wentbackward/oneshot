@@ -109,6 +109,11 @@ before(async () => {
   if (BROWSER_SKIP_REASON) return; // clean gate checkout: no browser library
   session = await createWorldSession({ width: 900, height: 540 });
   if (REFUSE_LOCK) await session.page.evaluateOnNewDocument(refusePointerLock);
+  // The isolation launcher (break-place-isolation.test.mjs) reads this line
+  // back from the child's output as its anti-vacuity check: a refused run
+  // that never armed the seam would pass everything and prove nothing about
+  // isolation (the shell-isolation.test.mjs pattern).
+  if (REFUSE_LOCK) console.error("MW_REFUSE_POINTER_LOCK=1: the lock-refusal seam armed for this run");
   // Simulation-only run, like the movement and look suites: software GL
   // renders this world below one frame per second and every proof here is
   // state-based (the outline and the meshes are read through the hooks,

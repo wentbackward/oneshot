@@ -69,8 +69,8 @@ test("atlas: the grass side tile paints earth below the grass cap, not grass", a
   const palette = await tokenPalette();
   const px = atlas.paintTile("grassSide", palette, mulberry32(304));
 
-  // The cap: the top rows are grass green (the cap overhangs 5..10 rows
-  // with the ticket-312 drip, so rows 0..2 are always inside it).
+  // The cap: the top rows are grass green (the cap runs nine to eleven rows
+  // deep with the ticket-312 drip, so rows 0..2 are always inside it).
   const capShare = share(rows(px, 0, 3), greenish);
   assert.ok(capShare >= 0.9, `grass cap missing: only ${(capShare * 100).toFixed(0)}% green in rows 0..2`);
 
