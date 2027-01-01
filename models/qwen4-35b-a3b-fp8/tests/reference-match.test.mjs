@@ -14,7 +14,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { PAINT_WARMTH, paintTile, TILE_SRC } from "../mineworld/src/atlas.js";
+import { PAINT_WARMTH, paintTile, TILE_SRC, STONE_CRACK_SHADE, STONE_RIM_SHADE } from "../mineworld/src/atlas.js";
 import { SCENE_TUNING } from "../mineworld/src/scene-tuning.js";
 
 const SANDBOX = path.resolve(import.meta.dirname, "..");
@@ -65,12 +65,24 @@ const tileMean = (kind) => {
 };
 
 // The horizon tint the scene builds from the sun and haze tokens: the same
-// lerp scene.js applies, at the shipped share.
+// lerp scene.js applies, in the LINEAR working space THREE.Color mixes in
+// (not the sRGB bytes the old proxy lerped), at the shipped share. scene.js
+// then scales the tint by horizonValue before the rolloff; the clauses below
+// pin the mix's hue, saturation and paleness, so the value scale stays out
+// of the mirror.
+const srgbToLinear = (c) => {
+  const v = c / 255;
+  return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+};
+const linearToSrgbByte = (c) => {
+  const v = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+  return Math.round(v * 255);
+};
 const horizonTint = () => {
-  const sun = token("--color-sun");
-  const haze = token("--color-haze");
+  const sun = token("--color-sun").map(srgbToLinear);
+  const haze = token("--color-haze").map(srgbToLinear);
   const s = SCENE_TUNING.horizonShare;
-  return sun.map((v, i) => v + (haze[i] - v) * s);
+  return sun.map((v, i) => linearToSrgbByte(v + (haze[i] - v) * s));
 };
 
 // Sampled reference numbers (scripts/sample-reference.mjs, 2026-12-31):
@@ -142,13 +154,10 @@ test("reference: the stone paint is a light cool grey with thin low-contrast cra
   const warm = PAINT_WARMTH.stone;
   assert.ok(warm[2] >= warm[0], `stone paint warm[2] ${warm[2]} < warm[0] ${warm[0]}: the base must stay cool (reference hue 220-227)`);
   assert.ok(t[2] >= t[0], "token stone must stay cool for the hue clause to mean anything");
-  // Crack/rim shades are read from the source: the shipped constants.
-  const src = readFileSync(path.join(SANDBOX, "mineworld", "src", "atlas.js"), "utf8");
-  const crack = src.match(/palette\.stone,\s*([0-9.]+)\)/g);
-  assert.ok(crack, "atlas.js no longer shades the stone cracks by factor: the clause lost its grip");
-  const shades = crack.map((m) => parseFloat(m.match(/([0-9.]+)\)$/)[1]));
-  const darkest = Math.min(...shades);
-  assert.ok(darkest >= 0.5, `darkest stone shade ${darkest}: the reference cracks are thin LOW-CONTRAST grey cells, not black squiggles (round 4 sat at 0.34)`);
+  // Crack/rim shades are the exported constants (review-312 r2 carry): the
+  // clause asserts the shipped numbers, not the atlas source text.
+  assert.ok(STONE_CRACK_SHADE >= 0.5, `stone crack shade ${STONE_CRACK_SHADE}: the reference cracks are thin LOW-CONTRAST grey cells, not black squiggles (round 4 sat at 0.34)`);
+  assert.ok(STONE_RIM_SHADE >= 0.5, `stone rim shade ${STONE_RIM_SHADE}: the cell rims stay light grey cells too, not dark hatching`);
 });
 
 test("reference: the sun azimuth splits the two pit walls the close-up sees", () => {

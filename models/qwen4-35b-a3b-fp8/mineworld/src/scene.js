@@ -2,9 +2,9 @@
 //
 // Follows the threejs-oneshot skill: Sky add-on (§3), distance fog in the
 // horizon colour (§4), one warm key light with soft shadows plus one
-// hemisphere fill (§5), the fixed composer order render → bloom → output
-// → vignette (§11), PCFShadowMap and sRGB output (§2). Every tuning number
-// lives in SCENE_TUNING (scene-tuning.js); every colour is read from the token file.
+// hemisphere fill (§5), the fixed composer order render → bloom → rolloff →
+// output (§11), PCFShadowMap and sRGB output (§2). Every tuning number lives
+// in SCENE_TUNING (scene-tuning.js); every colour is read from the token file.
 
 import * as THREE from "three";
 import { Sky } from "three/addons/objects/Sky.js";
@@ -66,13 +66,10 @@ export function createStage(canvas, tokens) {
   // reads its band pale (sat 0.07) with warm-leaning far hills (sat 0.26,
   // hue 21) — at horizonShare, pinned by reference-match.test.mjs. Same
   // tokens, same share, so the rim and the band beside it converge instead
-  // of arguing warm against cool. Round 7 (confirmed delta 2): at share 0.55
-  // the horizon zone rendered a cool grey-blue (hue 210 sat 0.24 on the
-  // round-6 play capture) while the reference band reads warm-neutral at its
-  // own value (fogBand rgb 137,127,127 val 0.54); the share climbs to 0.62
-  // where the warm and cool channels cross to near-neutral, and horizonValue
-  // scales the tint to the band's value so the melt is a pale glow, not a
-  // bright cream.
+  // of arguing warm against cool. The share rides the LINEAR working space
+  // the shader mixes in (scene-tuning.js carries the same record at the
+  // shipped value), and horizonValue scales the tint to the band's value so
+  // the melt is a pale glow, not a bright cream.
   const horizonTint = new THREE.Color(tokens["--color-sun"])
     .lerp(new THREE.Color(tokens["--color-haze"]), T.horizonShare)
     .multiplyScalar(T.horizonValue);
@@ -277,7 +274,9 @@ export function createStage(canvas, tokens) {
     const nLobes = 4 + ((seedIdx * 5) % 3);
     const lobes = [];
     for (let i = 0; i < nLobes; i++) {
-      const t = nLobes === 1 ? 0.5 : i / (nLobes - 1);
+      // nLobes is always 4..6 (the caller feeds seedIdx 1..6), so the
+      // single-lobe centre case never arises: no dead branch here.
+      const t = i / (nLobes - 1);
       // Wide flat ellipses fused along a slightly arched spine: the mass
       // reads as one soft cumulus, never as a row of spheres. Round 6:
       // the lobes were 0.42 of the radius tall, so the painted mass filled
@@ -376,8 +375,10 @@ export function createStage(canvas, tokens) {
       // flat white (the round-6 ship sat at 9.5 and its painted crown-to-
       // belly gradation rendered flat — the sticker-pill read), while a value
       // under the bloom threshold (divisor 8) keeps no halo in the sky census.
-      // Round 7: 4.6 sits in the window where the painted density gradation
-      // survives the rolloff (crown ~230, belly ~210) and the puffs still read
+      // Round 7: the shipped 9.5/9.45/9.4 sits in the window where the
+      // painted density gradation survives the rolloff (crown ~230, belly
+      // ~210 — the round-6 flat read came from the shared-alpha lobe
+      // stacking, fixed in puffTexture above) and the puffs still read
       // white against the sky.
       mat.color.setRGB(9.5, 9.45, 9.4);
       // A small tilt per sprite: the flat mass never stamps at one angle.
@@ -419,7 +420,7 @@ export function createStage(canvas, tokens) {
   }
   addCloudPuffs();
 
-  // --- Post chain (§11): render → bloom → output → vignette ---------------
+  // --- Post chain (§11): render → bloom → rolloff → output ----------------
   const target = new THREE.WebGLRenderTarget(innerWidth, innerHeight, {
     type: THREE.HalfFloatType,
     samples: 4, // HDR + anti-aliasing in the composer (§2)

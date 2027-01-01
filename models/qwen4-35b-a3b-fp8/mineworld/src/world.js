@@ -18,6 +18,12 @@
 // "three", which the gate's clean checkout (no node_modules) cannot
 // resolve. See that file's header.
 import { ImprovedNoise } from "./improved-noise.js";
+import { SCENE_TUNING } from "./scene-tuning.js";
+
+// The capture eye the feather blend and the foreground damping radiate
+// around: scene-tuning.js owns the value (patchFadeEye), world.js reads it —
+// one module per STANDARDS §2, so the eye lives in one place.
+const [PATCH_FADE_EYE_X, PATCH_FADE_EYE_Z] = SCENE_TUNING.patchFadeEye;
 
 export const GRID = 96; // the world is a fixed 96×96 grid of columns
 export const MIN_HEIGHT = 5; // shortest column: grass + three dirt + one stone
@@ -54,16 +60,21 @@ function fbm(x, z, seed) {
 
 // Rim crest variation (review round 3, rim finding): a uniform crest read
 // as one repeated stair motif with a single shade. Two seeded noise octaves
-// contribute a normalised 0..1 crest that the caller maps into the headroom
-// between RIM_MIN and MAX_HEIGHT, so the far silhouette steps everywhere
-// while staying at or above RIM_MIN (ticket 312: the old single octave
-// clipped flat against MAX_HEIGHT and read as a hard straight line).
+// contribute a crest the caller maps into the headroom between RIM_MIN and
+// MAX_HEIGHT, so the far silhouette steps everywhere while staying at or
+// above RIM_MIN (ticket 312: the old single octave clipped flat against
+// MAX_HEIGHT and read as a hard straight line). The crest is BINARY {0,1}:
+// the octaves round before the clamp, so any positive sum saturates — the
+// ring alternates between the floor and the headroom top, not a grade.
 function rimCrest(x, z, seed) {
   const broad = perlin.noise(x * 0.05, z * 0.05, seed + 3.7) * 3.0;
   const fine = perlin.noise(x * 0.13 + 40.5, z * 0.13, seed + 9.1) * 2.0;
-  // Normalised 0..1: the caller maps it into the headroom between RIM_MIN
-  // and MAX_HEIGHT. Clamping a raw crest flattened the whole ring against
-  // MAX_HEIGHT (ticket 312 look gate: one distinct crest = a flat wall).
+  // The rounded octaves sum to an integer, and the clamp to 0..1 makes the
+  // crest binary {0,1}: any positive sum saturates to 1. The rounding rides
+  // BEFORE the clamp, so a graded crest is unreachable (review-312 r2 nit:
+  // the old "normalised 0..1" wording overstated the granularity). Clamping
+  // a raw crest instead flattened the whole ring against MAX_HEIGHT
+  // (ticket 312 look gate: one distinct crest = a flat wall).
   const raw = Math.max(0, Math.round(broad) + Math.round(fine));
   return Math.min(1, raw);
 }
@@ -184,7 +195,7 @@ export function createWorld(seed) {
   const featherInto = (other) => {
     for (let z = 0; z < GRID; z++) {
       for (let x = 0; x < GRID; x++) {
-        const d = Math.hypot(x - 70, z - 70);
+        const d = Math.hypot(x - PATCH_FADE_EYE_X, z - PATCH_FADE_EYE_Z);
         const w = Math.min(1, Math.max(0, (48 - d) / 8));
         field[z * GRID + x] = Math.round(field[z * GRID + x] * (1 - w) + other[z * GRID + x] * w);
       }
@@ -194,12 +205,13 @@ export function createWorld(seed) {
   // Foreground damping: the walk corridor's near lawn read as cluttered
   // one-block steps where the reference shows an open flat green. Blend the
   // opened field toward a 13x13 box mean inside a radius of the corridor eye
-  // (70, 70): full flatten to the regional mean at d < 12, fading to no
-  // damping by d = 28, so the stepping survives in the mid and far ground
-  // where the reference terraces step (ticket 312 look round 2 pulled the
-  // radius in from 24/44: the wide radius flattened the plain the mid-ground
-  // steps lived on). Rounding the blend keeps integer heights; the flat
-  // foreground leaves no riser columns for the eye to read as streaks.
+  // (SCENE_TUNING.patchFadeEye, the walk capture's column): full flatten to
+  // the regional mean at d < 8, fading to no damping by d = 20, so the
+  // stepping survives in the mid and far ground where the reference terraces
+  // step (ticket 312 look round 2 pulled the radius in from 24/44: the wide
+  // radius flattened the plain the mid-ground steps lived on). Rounding the
+  // blend keeps integer heights; the flat foreground leaves no riser columns
+  // for the eye to read as streaks.
   const boxMean = new Uint8Array(GRID * GRID);
   const R2 = 6;
   for (let z = 0; z < GRID; z++) {
@@ -217,7 +229,7 @@ export function createWorld(seed) {
   }
   for (let z = RIM_WIDTH; z < GRID - RIM_WIDTH; z++) {
     for (let x = RIM_WIDTH; x < GRID - RIM_WIDTH; x++) {
-      const d = Math.hypot(x - 70, z - 70);
+      const d = Math.hypot(x - PATCH_FADE_EYE_X, z - PATCH_FADE_EYE_Z);
       const w = Math.min(1, Math.max(0, (d - 8) / 12));
       field[z * GRID + x] = Math.round(field[z * GRID + x] * w + boxMean[z * GRID + x] * (1 - w));
     }

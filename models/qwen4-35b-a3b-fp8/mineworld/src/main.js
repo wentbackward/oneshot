@@ -560,10 +560,13 @@ async function main() {
   // A missing seed means a fresh random seed (different from the current
   // one); the given seed builds that world. Every edit dies with the old
   // grid — createWorld rebuilds from the terrain — and the player
-  // respawns. The pause-menu handler delegates here with no argument and
-  // resumes play; the hook's newWorld(seed) calls the same function and
-  // leaves the phase alone. A reload still rebuilds the fixed WORLD_SEED
-  // world, so the determinism criterion survives.
+  // respawns. The pause-menu handler calls THIS function directly with no
+  // argument and resumes play — not through hook.newWorld(): the menu is the
+  // product surface, the hook the test surface, and regenerateWorld is the
+  // one owner either way (review-309 r3 nit, wording only). The hook's
+  // newWorld(seed) calls the same function and leaves the phase alone.
+  // A reload still rebuilds the fixed WORLD_SEED world, so the
+  // determinism criterion survives.
   function regenerateWorld(seed) {
     let next = seed;
     if (next === undefined || next === null) {
@@ -1143,11 +1146,6 @@ async function main() {
   // The start screen opens with the focus on Play (STANDARDS.md §4.3):
   // Enter or Space starts the world without the mouse.
   playButton.focus();
-
-  // The sky's clock: it advances only while the world runs, so the clouds
-  // freeze with the pause and resume smoothly (timer.getElapsed() would
-  // jump across the paused time).
-  let skyTime = 0;
 
   stage.renderer.setAnimationLoop(() => {
     timer.update();

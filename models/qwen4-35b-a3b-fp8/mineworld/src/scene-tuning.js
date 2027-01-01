@@ -138,19 +138,14 @@ export const SCENE_TUNING = {
   shadowExtent: 36,
   shadowNear: 1,
   shadowFar: 400,
-  // The horizon tint the fog and the dome band share: the same lerp of the
-  // sun and haze tokens the scene applies, at the round-5 share. The
-  // reference band is pale and only warm-leaning (fogBand sat 0.07, farHill
-  // sat 0.26 hue 21): 0.45 keeps the tint between the round-3 warm read and
-  // the round-4 pale-blue read, pinned by reference-match.test.mjs.
-  // Round 7 (confirmed delta 2): at share 0.55 the horizon zone rendered a
-  // cool grey-blue (measured hue 205-210 on the round-6 play capture) while
-  // the reference band reads warm-neutral (fogBand rgb 137,127,127 sat 0.07).
-  // The share rides the LINEAR working space the shader mixes in, not the
-  // sRGB bytes: at 0.62 the blue channel still led (measured hue 207); 0.45
-  // keeps a slight red lead like the reference, and horizonValue scales the
-  // tint down to the reference band's own value: the band is a pale GLOW at
-  // lum ~129, not the bright cream the round-6 ship melted into.
+  // The horizon tint the fog and the dome band share: the lerp of the sun
+  // and haze tokens the scene applies, in the LINEAR working space the
+  // shader mixes in (not the sRGB bytes). Shipped at 0.55: the reference
+  // band is pale and only warm-leaning (fogBand sat 0.07, farHill sat 0.26
+  // hue 21), and horizonValue scales the tint down to the band's own value
+  // (a pale glow at lum ~129, not the bright cream the round-6 ship melted
+  // into). Pinned by reference-match.test.mjs, which mirrors the same
+  // linear lerp.
   horizonShare: 0.55,
   // The tint's pre-rolloff value scale (see horizonShare): the reference
   // band sits at val 0.54; the unscaled token mix renders a bright cream.
@@ -182,7 +177,8 @@ export const SCENE_TUNING = {
   bloomThresholdDivisor: 8, // bloom threshold in HDR radiance, before the rolloff
   // Round 5 removed the vignette pass: neither reference shows corner
   // shading and the round-4 aim captures carried a radial shade in all four
-  // corners (look round 4 finding 7). The chain is render -> bloom -> output.
+  // corners (look round 4 finding 7). The chain is render -> bloom ->
+  // rolloff -> output.
   // Camera: the stage's opening pose, an overlook from inside the
   // south-east hills, looking across the world. Standing inside (not past
   // the rim) keeps the outer walls — which moiré at grazing angles in
