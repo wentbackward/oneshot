@@ -1,72 +1,109 @@
 {
-  "_comment": "Capture plan for scripts/capture-screens.mjs (ticket #304, look-stage requirement 8; shell screens added by ticket #306; the aim-outline screen by ticket #309): the start screen and the pause menu of the shell, plus the first-person spawn views the two references name — walk and close-up are desktop-only to keep the picture count down; the phone viewport judges the start screen and the pause menu. Ticket 306 froze the world behind the start screen, so the in-world screens enter through the real Play button first: the click captures the pointer (or is refused silently) and the hint shows for its hold; a 3000 ms wait then outlasts hold + fade, so the hint is gone before the picture (the hide timing is the product's own: HINT_HOLD_MS plus the computed fade). The views are set through window.mineworld.setView with { static: true }: setView writes the camera pose synchronously and holds the body at the requested pose until physics resumes (ticket #305 review round 1, must-fix 1 — no settling fall, no stale pose). Each setView step then waits INSIDE its eval for frames() to advance by two: agent-browser eval awaits the returned promise, and the frame counter is the honest signal that a fresh frame reached the screen — wall-clock waits race a software-GL loop that runs below one frame per second (review round 1, should-fix 3). The close-up carves a 5x5 pit to y = 8 with a grass floor and a two-block stone corner (review round 3, fix 5: an eye-height cut hillside that exposes grass cap over dirt over stone, like the reference cross-section), then stands at eye height inside the pit. Ticket 306 fix round (look round 4 capture hygiene): every menu screenshot parks the virtual mouse first — a click on a non-control element with no click handler (the start screen's product name, the pause screen's panel title) moves the capture cursor off the menu controls, and Tab restores the keyboard focus ring, so the pictures show resting styles; the pause shots once caught the hover cue on Exit because the cursor rested at the Play click point. The aim screen (ticket #309) stands at the spawn eye (11.5, h(11,85)+1.62, 85.5) and aims at the top block of the east neighbour (12,85): the spawn sits on a slope with a +1 neighbour east (config.js), the aim ray meets that block inside the reach, and the step throws when mw.aim() reads nothing, so a reshuffled terrain fails the capture loudly instead of shipping a picture without the outline. The target heights are read from the grid. The help screen (ticket 307) opens through the start screen's real Help button; the park click on the panel title and the Tab step restore the resting focus ring as for the other menus. The settings screen (ticket 308) follows the same pattern through the start screen's real Settings button.",
-  "pause-proof": "The pause step is self-verifying (ticket #306, design run 3 finding 2): after the Escape press the eval polls window.mineworld.phase; when the menu has not opened it triggers the product's own blur pause, then polls again. The screenshot is taken only once phase reads paused — if neither path opens the menu the step throws and the capture fails loudly instead of shipping a picture of play.",
+  "_comment": "Capture plan for scripts/capture-screens.mjs (ticket #304 look-stage requirement 8; shell screens by #306; the aim screen by #309; ticket #312 re-cut the plan: the six ticket screens start, play, closeup, pause, help and settings, every screen captured at BOTH viewports, and the world views posed through window.mineworld.pose() with hold: true \u2014 the hold guarantee of #312: the pose parks the body through the settle and wait steps so gravity and the aim ray cannot shift the frame). Ticket 306 froze the world behind the start screen, so the in-world screens enter through the real Play button first: the click captures the pointer (or is refused silently) and the hint shows for its hold; a 3000 ms wait then outlasts hold + fade, so the hint is gone before the picture. Each pose step waits INSIDE its eval for frames() to advance by two: agent-browser eval awaits the returned promise, and the frame counter is the honest signal that a fresh frame reached the screen \u2014 wall-clock waits race a software-GL loop that runs below one frame per second. The play view poses the feet ON the column top at (70, 70): pose() takes feet, and the camera rides EYE_HEIGHT (1.62) above them, so the eye lands at eye height \u2014 adding 1.62 to the posed y floats the camera at twice eye height (review round 1 MUST FIX 1), and hold: true removes the gravity that might have settled it. Yaw and pitch aim at the far column, the walk view the two references name. The closeup carves a 5x5 pit to y = 8 whose ring wall is one stacked column face \u2014 stone base, dirt band, grass cap (look round 2 finding 5: the old dirt-only wall read as plain earth with a lone stone in a corner) \u2014 plus a grass floor and a two-block stone corner, then poses the feet inside the pit aimed at the stone foot band of the cut corner (the named reach cuts any ray longer, so the eye stands in the far corner of the pit looking up the stack): the step throws when mw.aim() reads nothing, so a reshuffled terrain fails the capture loudly instead of shipping a picture without the outline. Every menu screenshot parks the virtual mouse first \u2014 a click on a non-control element with no click handler moves the capture cursor off the menu controls, and Tab restores the keyboard focus ring, so the pictures show resting styles. The help screen opens through the start screen's real Help button; the settings screen follows the same pattern through the start screen's real Settings button.",
+  "pause-proof": "The pause step is self-verifying (ticket #306, design run 3 finding 2): after the Escape press the eval polls window.mineworld.phase; when the menu has not opened it triggers the product's own blur pause, then polls again. The screenshot is taken only once phase reads paused \u2014 if neither path opens the menu the step throws and the capture fails loudly instead of shipping a picture of play.",
   "screens": [
     {
       "name": "start",
       "steps": [
-        { "click": "#start-name" },
-        { "press": "Tab" }
+        {
+          "click": "#start-name"
+        },
+        {
+          "press": "Tab"
+        }
       ]
     },
     {
       "name": "pause",
       "steps": [
-        { "click": "#play" },
-        { "wait": 3000 },
-        { "press": "Escape" },
-        { "eval": "(async () => { const mw = window.mineworld; const poll = async (ms) => { const t0 = Date.now(); while (mw.phase !== 'paused' && Date.now() - t0 < ms) await new Promise((r) => setTimeout(r, 100)); return mw.phase === 'paused'; }; if (!(await poll(5000))) { window.dispatchEvent(new Event('blur')); if (!(await poll(5000))) throw new Error('the pause menu did not open: phase is ' + mw.phase); } })()" },
-        { "click": "#pause .menu-title" },
-        { "press": "Tab" }
+        {
+          "click": "#play"
+        },
+        {
+          "wait": 3000
+        },
+        {
+          "press": "Escape"
+        },
+        {
+          "eval": "(async () => { const mw = window.mineworld; const poll = async (ms) => { const t0 = Date.now(); while (mw.phase !== 'paused' && Date.now() - t0 < ms) await new Promise((r) => setTimeout(r, 100)); return mw.phase === 'paused'; }; if (!(await poll(5000))) { window.dispatchEvent(new Event('blur')); if (!(await poll(5000))) throw new Error('the pause menu did not open: phase is ' + mw.phase); } })()"
+        },
+        {
+          "click": "#pause .menu-title"
+        },
+        {
+          "press": "Tab"
+        }
       ]
     },
     {
       "name": "help",
       "steps": [
-        { "click": "#start-help" },
-        { "click": "#help-title" },
-        { "press": "Tab" }
+        {
+          "click": "#start-help"
+        },
+        {
+          "click": "#help-title"
+        },
+        {
+          "press": "Tab"
+        }
       ]
     },
     {
       "name": "settings",
       "steps": [
-        { "click": "#start-settings" },
-        { "click": "#settings-title" },
-        { "press": "Tab" }
+        {
+          "click": "#start-settings"
+        },
+        {
+          "click": "#settings-title"
+        },
+        {
+          "press": "Tab"
+        }
       ]
     },
     {
-      "name": "walk",
-      "sizes": [
-        "desktop"
-      ],
+      "name": "play",
       "steps": [
-        { "click": "#play" },
-        { "wait": 3000 },
-        { "eval": "(async () => { const mw = window.mineworld; const h = (x, z) => { let y = 0; while (y < 40 && mw.get(x, y, z) !== 'air') y++; return y; }; mw.setView([70, h(70, 70) + 1.8, 70], [35, h(35, 35) + 1.0, 35], { static: true }); const f0 = mw.frames(); const t0 = Date.now(); while (mw.frames() - f0 < 2 && Date.now() - t0 < 30000) await new Promise((r) => setTimeout(r, 100)); })()" }
+        {
+          "click": "#play"
+        },
+        {
+          "wait": 3000
+        },
+        {
+          "eval": "(async () => { const mw = window.mineworld; const h = (x, z) => { let y = 0; while (y < 40 && mw.get(x, y, z) !== 'air') y++; return y; }; const px = 70, pz = 70, tx = 35, tz = 35; const py = h(70, 70); const ty = h(35, 35) + 1.0; const dx = tx - px, dy = ty - py, dz = tz - pz; const len = Math.hypot(dx, dy, dz) || 1; mw.pose({ x: px, y: py, z: pz, yaw: Math.atan2(-dx, -dz), pitch: Math.asin(dy / len), hold: true }); const f0 = mw.frames(); const t0 = Date.now(); while (mw.frames() - f0 < 2 && Date.now() - t0 < 30000) await new Promise((r) => setTimeout(r, 100)); })()"
+        }
       ]
     },
     {
       "name": "closeup",
-      "sizes": [
-        "desktop"
-      ],
       "steps": [
-        { "click": "#play" },
-        { "wait": 3000 },
-        { "eval": "(async () => { const mw = window.mineworld; const ch = []; for (let x = 48; x <= 52; x++) { for (let z = 48; z <= 52; z++) { for (let y = 8; y < 13; y++) ch.push([x, y, z, 'air']); ch.push([x, 7, z, 'grass']); } } ch.push([52, 8, 52, 'stone'], [52, 9, 52, 'stone']); mw.setAll(ch); mw.setView([48.5, 8.8, 48.5], [52.5, 9.6, 52.5], { static: true }); const f0 = mw.frames(); const t0 = Date.now(); while (mw.frames() - f0 < 2 && Date.now() - t0 < 30000) await new Promise((r) => setTimeout(r, 100)); })()" }
+        {
+          "click": "#play"
+        },
+        {
+          "wait": 3000
+        },
+        {
+          "eval": "(async () => { const mw = window.mineworld; const ch = []; for (let x = 48; x <= 52; x++) { for (let z = 48; z <= 52; z++) { for (let y = 8; y < 14; y++) ch.push([x, y, z, 'air']); ch.push([x, 7, z, 'grass']); } } for (let i = 47; i <= 53; i++) { for (const [x, z] of [[i, 47], [i, 53], [47, i], [53, i]]) { for (let y = 8; y <= 12; y++) ch.push([x, y, z, y === 8 ? 'stone' : y <= 11 ? 'dirt' : 'grass']); } } ch.push([52, 8, 52, 'stone'], [52, 9, 52, 'stone']); mw.setAll(ch); const ex = 49.8, ey = 8, ez = 49.8, tx = 52.8, ty = 10.2, tz = 52.8; const dx = tx - ex, dy = ty - (ey + 1.62), dz = tz - ez; const len = Math.hypot(dx, dy, dz) || 1; mw.pose({ x: ex, y: ey, z: ez, yaw: Math.atan2(-dx, -dz), pitch: Math.asin(dy / len), hold: true }); const a = mw.aim(); if (!a) throw new Error('the closeup pose aims at nothing: the outline would miss the picture'); const f0 = mw.frames(); const t0 = Date.now(); while (mw.frames() - f0 < 2 && Date.now() - t0 < 30000) await new Promise((r) => setTimeout(r, 100)); })()"
+        }
       ]
     },
     {
       "name": "aim",
-      "sizes": [
-        "desktop"
-      ],
       "steps": [
-        { "click": "#play" },
-        { "wait": 3000 },
-        { "eval": "(async () => { const mw = window.mineworld; const h = (x, z) => { let y = 0; while (y < 40 && mw.get(x, y, z) !== 'air') y++; return y; }; mw.setView([11.5, h(11, 85) + 1.62, 85.5], [12.5, h(12, 85) - 0.5, 85.5], { static: true }); const a = mw.aim(); if (!a) throw new Error('the aim screen pose aims at nothing'); const f0 = mw.frames(); const t0 = Date.now(); while (mw.frames() - f0 < 2 && Date.now() - t0 < 30000) await new Promise((r) => setTimeout(r, 100)); })()" }
+        {
+          "click": "#play"
+        },
+        {
+          "wait": 3000
+        },
+        {
+          "eval": "(async () => { const mw = window.mineworld; const h = (x, z) => { let y = 0; while (y < 40 && mw.get(x, y, z) !== 'air') y++; return y; }; mw.setView([11.5, h(11, 85) + 1.62, 85.5], [12.5, h(12, 85) - 0.5, 85.5], { static: true }); const a = mw.aim(); if (!a) throw new Error('the aim screen pose aims at nothing'); const f0 = mw.frames(); const t0 = Date.now(); while (mw.frames() - f0 < 2 && Date.now() - t0 < 30000) await new Promise((r) => setTimeout(r, 100)); })()"
+        }
       ]
     }
   ]

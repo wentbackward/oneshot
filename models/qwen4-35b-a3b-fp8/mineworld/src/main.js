@@ -163,9 +163,13 @@ async function main() {
   const texture = new THREE.CanvasTexture(atlas.canvas);
   texture.colorSpace = THREE.SRGBColorSpace; // colour maps are sRGB (§15)
   texture.magFilter = THREE.NearestFilter; // crisp pixel edges
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.anisotropy = Math.min(4, stage.renderer.capabilities.getMaxAnisotropy());
+  // No mipmaps (ticket 312): every block face carries its own tile rect, so
+  // the screen-space UV derivative spikes at every block border and the mip
+  // chain blended the atlas root into a seam line there — the hairline
+  // streaks, the black lip ticks and the lawn grid. Point sampling keeps
+  // block-scale speckle at distance; the fog softens the far rim.
+  texture.minFilter = THREE.NearestFilter;
+  texture.generateMipmaps = false;
   const materialByType = createBlockMaterials(texture);
 
   let blocks = buildBlockMeshes(stage.scene, world, atlas, materialByType);
@@ -203,7 +207,12 @@ async function main() {
   );
   const aimCore = new THREE.Mesh(
     buildEdgeRibbons(OUTLINE_CORE_WIDTH, OUTLINE_CORE_OVERHANG, OUTLINE_CORE_LIFT),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(tokens["--color-aim"]) }),
+    // Round 4: at radiance 1.0 the hue-preserving rolloff folded the aim
+    // token to lum ~188 and the outline read as part of the shaded face.
+    // Above the knee it stays the pale aim line the ticket names.
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(tokens["--color-aim"]).multiplyScalar(2.5),
+    }),
   );
   aimBacking.renderOrder = 1;
   aimCore.renderOrder = 2;
@@ -983,16 +992,21 @@ async function main() {
     // Place the player body and camera (ticket 309): the feet at (x, y, z),
     // the look angles in radians. The camera pose is written synchronously,
     // so a same-task reader sees the requested view; physics keeps running
-    // afterwards and a held static pose releases — gravity settles on the
-    // posed spot before the first click (the break/place proofs wait on
-    // grounded).
-    pose({ x, y, z, yaw, pitch }) {
+    // afterwards unless the pose carries hold: true (ticket 312), which
+    // parks the body through the capture settle and wait steps. Without it
+    // gravity settles on the posed spot before the first click (the
+    // break/place proofs wait on grounded).
+    pose({ x, y, z, yaw, pitch, hold = false }) {
       if (![x, y, z, yaw, pitch].every(Number.isFinite)) {
         throw new Error("pose needs five finite numbers: x, y, z, yaw, pitch");
       }
       player.teleport(x, y, z, yaw, pitch);
       syncCameraFromBody();
-      staticPose = false;
+      // The hold guarantee (ticket 312): a held pose parks the body through
+      // the capture settle and wait steps, so gravity and the aim ray cannot
+      // shift the frame. Without it the body falls and the break/place
+      // proofs settle before the first click, as before.
+      staticPose = Boolean(hold);
     },
     // Regenerate the terrain from the given seed, clear every edit and
     // respawn the player (ticket 309). A missing seed means a fresh random
@@ -1085,11 +1099,10 @@ async function main() {
     // The phase owns what runs (ticket 306): the frozen phases render the
     // scene — the ticket allows it — while physics, look and input wait.
     const playing = phase === "playing";
-    // Clouds drift with the sky's time uniform; reduced motion freezes them.
-    if (playing && !reducedMotion.matches) {
-      skyTime += dt;
-      stage.sky.material.uniforms.time.value = skyTime;
-    }
+    // The round-4 sky is an opaque gradient dome plus sprite puffs: there is
+    // no time uniform to feed (the Sky add-on's cloud coverage was zero
+    // since round 2), and writing uniforms.time threw every frame, freezing
+    // the loop. The puffs hold their shelf; reduced motion changes nothing.
     // Arrow-key look: the fallback for when the pointer lock is inactive
     // (it also works while locked; mouse and keys never fight). The keys
     // obey the sensitivity like the mouse look does — one multiplier

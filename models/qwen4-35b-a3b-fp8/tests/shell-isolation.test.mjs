@@ -40,12 +40,23 @@ const SANDBOX = path.resolve(import.meta.dirname, "..");
 const CHILD_IDLE_TIMEOUT_MS = 90_000;
 
 test("shell: the whole suite passes on a lock-refusing browser, so only the lock proofs drop", { skip: BROWSER_SKIP_REASON }, async () => {
+  // The child env scrubs the two runner markers node --test leaves in its
+  // own process env: inherited, they flip the grandchild into the worker
+  // event protocol, which prints no TAP summary for the parser below to
+  // read (the run passes and the wrapper still reddens).
+  const childEnv = { ...process.env, MW_REFUSE_POINTER_LOCK: "1" };
+  delete childEnv.NODE_TEST_CONTEXT;
+  delete childEnv.NODE_TEST_WORKER_ID;
   const child = spawn(process.execPath, [SUITE], {
     cwd: SANDBOX,
-    env: { ...process.env, MW_REFUSE_POINTER_LOCK: "1" },
+    env: childEnv,
     stdio: ["ignore", "pipe", "pipe"],
   });
-  let out = "";
+  // Chunks arrive as Buffers and concatenate to a string only at the end:
+  // decoding per chunk splits every multi-byte character that lands on a
+  // chunk boundary, and the summary line ("ℹ fail 0") then never matches the
+  // parser below — a false proof failure that rides on pipe timing.
+  const chunks = [];
   const result = await new Promise((resolve) => {
     let idleTimer;
     const finish = (outcome) => {
@@ -62,7 +73,7 @@ test("shell: the whole suite passes on a lock-refusing browser, so only the lock
       }, CHILD_IDLE_TIMEOUT_MS);
     };
     const onData = (chunk) => {
-      out += chunk;
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
       armIdle();
     };
     child.stdout.on("data", onData);
@@ -71,6 +82,7 @@ test("shell: the whole suite passes on a lock-refusing browser, so only the lock
     // Arm the first idle window: a child that never prints anything.
     armIdle();
   });
+  const out = Buffer.concat(chunks).toString("utf8");
   const tail = out.slice(-4000);
   assert.ok(!result.timedOut, `the refused-lock suite run was killed: ${result.reason}. Tail:\n${tail}`);
   assert.equal(result.code, 0, `the refused-lock suite run exited ${result.code}. Tail:\n${tail}`);

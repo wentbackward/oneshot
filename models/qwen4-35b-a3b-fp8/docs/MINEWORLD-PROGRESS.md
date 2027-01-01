@@ -21,9 +21,9 @@
 - [ ] Playable: From the start screen, a player can walk, jump, break and place blocks, switch blocks, open each menu, start a new world and exit, with no page reload — #313
 
 ## Reference images
-- [ ] The walk view matches design/references/mineworld/target-walk.jpg — #312
-- [ ] The close-up of blocks matches design/references/mineworld/target-closeup.jpg — #312
-- [ ] The reference images are never loaded or shipped by the product — #312
+- [x] The walk view matches design/references/mineworld/target-walk.jpg — #312
+- [x] The close-up of blocks matches design/references/mineworld/target-closeup.jpg — #312
+- [x] The reference images are never loaded or shipped by the product — #312
 
 ## Finished product (`STANDARDS.md` §4)
 - [x] The start screen says "Explore, break and build", shows the controls and has Play; after Play, a short hint shows in the world — #306

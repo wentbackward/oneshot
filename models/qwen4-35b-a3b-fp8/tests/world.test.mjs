@@ -16,6 +16,8 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createWorldSession, BROWSER_SKIP_REASON } from "./world-harness.mjs";
+import { createWorld } from "../mineworld/src/world.js";
+import { WORLD_SEED } from "../mineworld/src/config.js";
 
 // World constants the ticket fixes (repeated here on purpose: the test
 // states the spec, the product must match it).
@@ -141,4 +143,37 @@ test("world: drawCalls() reports under 50 calls for one frame", { skip: BROWSER_
 test("world: the whole session stayed free of console and page errors", { skip: BROWSER_SKIP_REASON }, () => {
   assert.deepEqual(session.pageErrors, [], `page errors: ${session.pageErrors.join("; ")}`);
   assert.deepEqual(session.consoleErrors, [], `console errors: ${session.consoleErrors.join("; ")}`);
+});
+// Ticket #312 look round 2 finding 4: the plain read flat with small bumps
+// and the far hills barely stepped, while the reference steps terraced
+// hills into the distance. The mid-ground band (16..44 blocks from the walk
+// eye) must carry the stepping: at least thirty per cent of neighbouring
+// column pairs differ by a block, and the band spans at least fourteen
+// distinct heights. Pure node: createWorld builds the same store the page
+// boots, so the threshold guards the shipped seed without a browser.
+test("world: the mid-ground terraces step toward the horizon instead of one plain", async () => {
+  const world = createWorld(WORLD_SEED);
+  const height = (x, z) => {
+    let y = 0;
+    while (y < 40 && world.cell(x, y, z) !== 0) y++;
+    return y;
+  };
+  const hs = [];
+  let steps = 0;
+  let pairs = 0;
+  for (let z = 0; z < 96; z++) {
+    for (let x = 0; x < 96; x++) {
+      const d = Math.hypot(x - 70, z - 70);
+      if (d < 16 || d >= 44) continue;
+      hs.push(height(x, z));
+      if (x + 1 < 96) {
+        pairs++;
+        if (Math.abs(height(x, z) - height(x + 1, z)) >= 1) steps++;
+      }
+    }
+  }
+  const unique = new Set(hs).size;
+  const stepFrac = steps / pairs;
+  assert.ok(unique >= 14, `the mid band spans ${unique} heights: too few for a stepped silhouette`);
+  assert.ok(stepFrac >= 0.3, `only ${(stepFrac * 100).toFixed(0)}% of mid-band column pairs step: the plain reads flat`);
 });

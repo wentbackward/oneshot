@@ -665,6 +665,14 @@ test("shell: Enter on New world changes the seed and keeps the load marker, with
   });
   await page.keyboard.press("Enter");
   await page.waitForFunction((seed) => window.mineworld.seed !== seed, { timeout: 15_000, polling: 50 }, seedBefore);
+  // The seed flips the moment New world starts rebuilding; the phase and the
+  // menu hide a beat later, once the new world boots. Reading them in the
+  // same tick as the seed change raced the rebuild (a 150 ms failure on a
+  // loaded machine); wait for the resumed state instead of asserting it.
+  await page.waitForFunction(
+    () => window.mineworld.phase === "playing" && document.getElementById("pause").hidden,
+    { timeout: 10_000, polling: 50 },
+  );
   const state = await page.evaluate(() => ({
     seed: window.mineworld.seed,
     marker: window.__shellLoadMarker,
