@@ -12,7 +12,10 @@
 // The module names no DOM global — main.js passes the storage in — so a
 // node test drives it with fakes, including storages that throw (the
 // blocked-storage route): a throw reads as missing data on load and a
-// silent loss on save. The defaults themselves live in config.js, the one
+// silent loss on save. A NULL storage — the safe door's answer when the
+// localStorage accessor itself throws (ticket 338, src/storage-safe.js) —
+// reads the same way; only a missing or malformed handle stays the loud
+// wiring fault. The defaults themselves live in config.js, the one
 // source the screen, the store and the tests all read.
 
 import {
@@ -69,10 +72,11 @@ function canonical(settings) {
 }
 
 // Load the stored preferences through the schema check. Missing data, a
-// broken parse, a failing schema or a storage that throws all read as the
-// defaults; nothing here ever writes to the console (the ticket's clean-
-// boot clause).
+// broken parse, a failing schema, a storage that throws or the null the
+// safe door answers on a blocked accessor all read as the defaults;
+// nothing here ever writes to the console (the ticket's clean-boot clause).
 export function loadSettings(storage) {
+  if (storage === null) return { ...SETTINGS_DEFAULTS }; // a blocked accessor reads as missing data (ticket 338)
   assertStorage(storage);
   try {
     const raw = storage.getItem(SETTINGS_STORAGE_KEY);
@@ -92,9 +96,12 @@ export function loadSettings(storage) {
 
 // Store the five preferences under the one key. A blocked or full storage
 // loses the write silently: the session keeps its live values and the next
-// save retries. A missing storage argument is a wiring fault, not a blocked
-// store: it throws loudly instead of vanishing into the silent catch.
+// save retries. The null the safe door answers on a blocked accessor loses
+// the write the same way (ticket 338). A MISSING storage argument is a
+// wiring fault, not a blocked store: it throws loudly instead of vanishing
+// into the silent catch.
 export function saveSettings(settings, storage) {
+  if (storage === null) return; // a blocked accessor swallows the write (ticket 338)
   assertStorage(storage);
   try {
     storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(canonical(settings)));
