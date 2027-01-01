@@ -51,9 +51,19 @@
 // 500 ms grace window that input latency overshot, and 250 ms sleeps that
 // starved with the border transition. The proofs assert the same behaviour;
 // only the wait for it changed.
+//
+// The family closes its last open shape (ticket #328): a wait that lands
+// on one signal can still be beaten by a second signal landing late. The
+// bounded reproduction measured two such shapes: the pointer-lock release
+// event lagging the menu opening and re-pausing the game resumed after it
+// (12 of 48 Enter-on-New-world cycles at load 8-14), and — in the help
+// suite — the fullscreen flag reconciling hundreds of milliseconds after
+// the DOM state. Both waits now land on the reconciling signal itself: the
+// menu-open wait waits for the lock release, and the phase reads ride the
+// harness's waitForPhase poll helper.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { createWorldSession, BROWSER_SKIP_REASON, PAGE, READY_TIMEOUT_MS, FRAME_TIMEOUT_MS } from "./world-harness.mjs";
+import { createWorldSession, BROWSER_SKIP_REASON, PAGE, READY_TIMEOUT_MS, FRAME_TIMEOUT_MS, waitForPhase } from "./world-harness.mjs";
 import { HINT_HOLD_MS, SPAWN_X, SPAWN_Z } from "../mineworld/src/config.js";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -144,12 +154,26 @@ function parseBackgroundAlpha(css) {
   return nums.length >= 4 ? parseFloat(nums[3]) : 1;
 }
 
-// Waits until the pause menu opens (or closes), polling on a timer.
+// Waits until the pause menu opens (or closes), polling on a timer. The
+// open wait also waits for the pointer-lock release to land (ticket
+// #328): the Escape that opens the menu releases the lock, and the release
+// event can lag the menu opening by hundreds of milliseconds under load —
+// the bounded reproduction measured it landing on the game resumed after
+// the menu opened and re-pausing it (12 of 48 cycles on the fixed base).
+// A caller that acts right after the menu opens — the Enter on New world —
+// must not have a lock event land on its resumed game; the release landing
+// here closes that window. The close wait consults no lock: closing the
+// menu owns no lock state.
 async function waitForMenu(page, open, timeoutMs = 8000) {
   await page.waitForFunction(
     (wantOpen) => document.getElementById("pause").hidden === !wantOpen,
     { timeout: timeoutMs, polling: 50 },
     open,
+  );
+  if (!open) return;
+  await page.waitForFunction(
+    () => document.pointerLockElement === null,
+    { timeout: timeoutMs, polling: 25 },
   );
 }
 
@@ -243,7 +267,7 @@ async function ensurePlaying(page) {
   const phase = await page.evaluate(() => window.mineworld.phase);
   if (phase === "paused") {
     await page.keyboard.press("Enter"); // Resume holds the focus when the menu opens
-    await page.waitForFunction(() => window.mineworld.phase === "playing", { timeout: 8000, polling: 50 });
+    await waitForPhase(page, "playing", 8000);
     await settleLockRequest(page); // the Resume's lock request is in flight; let it land
   }
   assert.equal(await page.evaluate(() => window.mineworld.phase), "playing");
@@ -367,6 +391,107 @@ test("harness: the held-key frame wait presses before the baseline read and rele
   };
   await holdKeyAcrossFrame(fakePage, "KeyW", 10);
   assert.deepEqual(events, ["down KeyW", "baseline read", "frame admitted", "up KeyW"]);
+});
+
+// --- signal-wait guards (ticket #328) -----------------------------------------
+
+// The fake page for the signal-wait guards: waitForFunction polls the real
+// predicate the way the page would — against the window/document shims the
+// guard sets up — and honours the wait's bound. A guard can therefore pin
+// both halves of the contract: the wait polls until the product's signal
+// lands (never a single stale read — the sin this ticket exists for), and
+// the wait fails at its bound instead of hanging when the signal never
+// lands. The wait helpers are exercised here node-side on every checkout.
+function fakeSignalPage(onPoll) {
+  return {
+    waitForFunction: async (pred, opts, arg) => {
+      const start = Date.now();
+      for (;;) {
+        if (onPoll) onPoll();
+        if (pred(arg) === true) return;
+        if (Date.now() - start >= opts.timeout) throw new Error("TimeoutError: signal never landed");
+        await new Promise((resolve) => setTimeout(resolve, 1));
+      }
+    },
+  };
+}
+
+test("harness: the phase wait polls until the phase matches instead of reading it once", async () => {
+  globalThis.window = { mineworld: { phase: "paused" } };
+  let polls = 0;
+  const fakePage = fakeSignalPage(() => {
+    polls += 1;
+    if (polls === 4) globalThis.window.mineworld.phase = "playing"; // the signal lands on the fourth poll
+  });
+  try {
+    await waitForPhase(fakePage, "playing", 5000);
+    assert.ok(polls >= 4, `the wait must poll until the signal lands, it polled ${polls} time(s)`);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("harness: the phase wait fails at its bound when the phase never matches", async () => {
+  globalThis.window = { mineworld: { phase: "paused" } };
+  try {
+    await assert.rejects(() => waitForPhase(fakeSignalPage(), "playing", 20), /TimeoutError/);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+// The menu-open wait carries the lock-release premise (ticket #328): the
+// Escape that opens the menu releases the pointer lock, and the release
+// event can lag the menu opening by hundreds of milliseconds under load.
+// A caller that acts right after the menu opens — the Enter on New world —
+// then has the delayed event land on the resumed game and re-pause it: the
+// measured 12-of-48 failure shape of the bounded reproduction. The wait
+// pins the release before the caller acts.
+test("shell: the menu-open wait also waits for the pointer lock to be released", async () => {
+  let lockPolls = 0;
+  globalThis.document = {
+    getElementById: () => ({ hidden: false }), // the menu is open from the first poll
+    get pointerLockElement() {
+      lockPolls += 1;
+      return lockPolls >= 4 ? null : { id: "scene" }; // the release lands on the fourth poll
+    },
+  };
+  try {
+    await waitForMenu(fakeSignalPage(), true, 5000);
+    assert.ok(lockPolls >= 4,
+      `the open wait must poll the lock until it releases, it polled ${lockPolls} time(s)`);
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test("shell: the menu-open wait fails at its bound when the lock never releases", async () => {
+  globalThis.document = {
+    getElementById: () => ({ hidden: false }),
+    pointerLockElement: { id: "scene" }, // never null
+  };
+  try {
+    await assert.rejects(() => waitForMenu(fakeSignalPage(), true, 20), /TimeoutError/);
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test("shell: the menu-close wait never waits for the pointer lock", async () => {
+  let lockTouches = 0;
+  globalThis.document = {
+    getElementById: () => ({ hidden: true }), // the menu is closed from the first poll
+    get pointerLockElement() {
+      lockTouches += 1;
+      return { id: "scene" };
+    },
+  };
+  try {
+    await waitForMenu(fakeSignalPage(), false, 5000);
+    assert.equal(lockTouches, 0, "the close wait must not consult the pointer lock");
+  } finally {
+    delete globalThis.document;
+  }
 });
 
 // Criterion: "the start screen shows the product name `mineworld`, the line
@@ -683,10 +808,10 @@ test("shell: Enter on New world changes the seed and keeps the load marker, with
   // menu hide a beat later, once the new world boots. Reading them in the
   // same tick as the seed change raced the rebuild (a 150 ms failure on a
   // loaded machine); wait for the resumed state instead of asserting it.
-  await page.waitForFunction(
-    () => window.mineworld.phase === "playing" && document.getElementById("pause").hidden,
-    { timeout: 10_000, polling: 50 },
-  );
+  // The phase wait is the harness's poll helper (ticket #328), and the menu
+  // hidden flag gets its own bounded wait beside it.
+  await waitForPhase(page, "playing", 10_000);
+  await page.waitForFunction(() => document.getElementById("pause").hidden, { timeout: 10_000, polling: 50 });
   const state = await page.evaluate(() => ({
     seed: window.mineworld.seed,
     marker: window.__shellLoadMarker,
