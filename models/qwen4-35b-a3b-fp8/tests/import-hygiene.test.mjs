@@ -32,6 +32,7 @@ const NODE_SIDE_ENTRIES = [
   "tests/design-foundation.test.mjs",
   "tests/mesher-config.test.mjs",
   "tests/outline.test.mjs",
+  "tests/sound-core.test.mjs",
 ];
 
 // The browser-side gate files: each must carry the skip wiring.

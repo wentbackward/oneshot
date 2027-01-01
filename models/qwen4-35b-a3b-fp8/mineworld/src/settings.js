@@ -114,7 +114,7 @@ function assertStorage(storage) {
 
 // Push the look trio into the live object the look code and the camera
 // read (config.js). The sound pair rides the caller's preferences object
-// for the audio work to consume — there is no audio yet.
+// for the audio work to consume — ticket 311's mixer reads it live per cue.
 export function applySettings(settings) {
   setLookSpeed(settings.sensitivity);
   setInvertY(settings.invertY);

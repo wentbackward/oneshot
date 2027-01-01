@@ -31,5 +31,5 @@
 - [x] The pause menu has Resume, New world (a fresh seeded world), Help, Settings, Exit — #308
 - [x] Help lists every control (WASD, mouse, Space, left/right click, number keys, Esc, full screen) and what each block type is — #307
 - [x] Settings covers mouse sensitivity, invert-Y, field of view, sound; the settings persist across a reload — #308
-- [ ] Feedback: a break and a place sound play on break and place — #311
+- [x] Feedback: a break and a place sound play on break and place — #311
 - [x] Feedback: the aimed block is outlined — #309
