@@ -2,7 +2,7 @@
 // the rendered frame, part 2 of 2: the distance fade (look 2/9 and the fog
 // band finding) and the cast shadow (look 5/6: the sun must cast, not read
 // ambient). Part 1 lives in frame-census.test.mjs (pink fringe and sky);
-// the split keeps each file well under the gate's 60 s per-file cap. The
+// the split keeps each file well under the gate's 300 s per-file cap. The
 // shared server + browser + pixel helpers are world-harness.mjs.
 //
 // Hermetic: local server + system Chrome, nothing downloaded. Run from the

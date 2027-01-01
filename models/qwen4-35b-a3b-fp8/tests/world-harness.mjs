@@ -1,7 +1,7 @@
 // world-harness.mjs — the shared browser harness for the two world test
 // files (ticket #304, review finding 9). One static server on an ephemeral
 // port, one headless Chrome, one page. The suite is split in two so each
-// file stays well under the gate's 60 s per-file cap: world.test.mjs checks
+// file stays well under the gate's 300 s per-file cap: world.test.mjs checks
 // the world data, world-session.test.mjs checks the session behaviours
 // (viewport changes, get/set, reload). Hermetic: nothing is downloaded at
 // run time; the Chrome binary is the system one.
@@ -275,7 +275,7 @@ export async function createWorldSession({ width = 900, height = 540 } = {}) {
     async close() {
       // Teardown races under load surface as puppeteer dispose crashes;
       // they must not fail an otherwise green run (the gate wraps each
-      // file in timeout 60 and reads the exit code).
+      // file in timeout 300 and reads the exit code).
       try {
         // Stop the frame loop first: closing the browser mid-frame is the
         // race the dispose crash comes from.
