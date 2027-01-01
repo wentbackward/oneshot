@@ -2,7 +2,7 @@
 // hook and the stand stability proof. Part 2 of the two first-person suites
 // (review round 1, should-fix 2); part 1 is movement.test.mjs (walk, jump,
 // collide, fall, bounds). The split keeps each file well under the gate's
-// 60 s per-file cap under load (the #304 split precedent): the stand proof
+// 300 s per-file cap under load (the #304 split precedent): the stand proof
 // is a fixed ten seconds and rides here, so the locomotion file keeps the
 // headroom for the budgets that stretch under starvation.
 //

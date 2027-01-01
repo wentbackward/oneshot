@@ -177,17 +177,21 @@ async function settleOneFrame(page) {
 }
 
 // Holds a key across exactly one rendered frame (ticket #323): the key goes
-// DOWN before the frame wait and UP after it, so every frame the wait admits
-// ran with the key in the input set. The finally arm releases the key even
-// when the wait times out, so a page that stops rendering cannot leak a held
-// key into the proofs that follow (review-323 SHOULD FIX 2). The budget is
-// the caller's argument; the freeze proof passes the harness's worst-case
-// ready budget, because a frozen-phase frame can take seconds apiece under
-// load.
-async function holdKeyAcrossFrame(page, code, framesBefore, timeoutMs = READY_TIMEOUT_MS) {
+// DOWN, the frame baseline is read AFTER the delivery, and UP follows the
+// admitted frame, so every frame the wait admits ran with the key in the
+// input set. The baseline is read inside the helper, after keyboard.down: a
+// baseline the caller read before the press let a frame land in the gap
+// between the read and the delivery and satisfy the wait without the key
+// held (review-323 SHOULD FIX 1, closed by #326). The finally arm releases
+// the key even when the wait times out, so a page that stops rendering
+// cannot leak a held key into the proofs that follow (review-323 SHOULD FIX
+// 2). The budget defaults to the harness's worst-case ready budget, because
+// a frozen-phase frame can take seconds apiece under load.
+async function holdKeyAcrossFrame(page, code, timeoutMs = READY_TIMEOUT_MS) {
   await page.keyboard.down(code);
   try {
-    await page.waitForFunction((n) => window.mineworld.frames() > n, { timeout: timeoutMs, polling: 50 }, framesBefore);
+    const baseline = await page.evaluate(() => window.mineworld.frames());
+    await page.waitForFunction((n) => window.mineworld.frames() > n, { timeout: timeoutMs, polling: 50 }, baseline);
   } finally {
     await page.keyboard.up(code);
   }
@@ -296,26 +300,27 @@ test("shell: the start screen shows and the frozen world does not move before Pl
   const before = await page.evaluate(() => ({
     phase: window.mineworld.phase,
     pos: window.mineworld.player,
-    frames: window.mineworld.frames(),
     startVisible: !document.getElementById("start").hidden,
     pauseHidden: document.getElementById("pause").hidden,
   }));
   assert.equal(before.phase, "start", "the product must open in the start phase");
   assert.ok(before.startVisible, "the start screen must show on load");
   assert.ok(before.pauseHidden, "the pause menu must not show before Play");
-  // W held against the frozen world: nothing may move. The key goes DOWN
-  // before the frame wait and UP after it, so every frame the wait admits
-  // ran with W in the input set — the freeze claim never rides on the hold
-  // overlapping a frame by luck. The old form held for a fixed 400 ms and
+  // W held against the frozen world: nothing may move. The key goes DOWN,
+  // the helper reads its frame baseline after the delivery, and UP follows
+  // the admitted frame, so every frame the wait admits ran with W in the
+  // input set — the freeze claim never rides on the hold overlapping a
+  // frame by luck, nor on a frame landing in a pre-press gap (review-323
+  // SHOULD FIX 1, closed by #326). The old form held for a fixed 400 ms and
   // waited afterwards: at the ~1 Hz frozen-phase rAF rate the admitted
   // frame could land after the release, and under load a single frame took
   // over 15 s and the wait timed out (ticket #323, captured three times).
-  // The wait budget is the harness's worst-case ready budget: a
+  // The wait budget defaults to the harness's worst-case ready budget: a
   // frozen-phase frame can take seconds apiece on a loaded machine. The
   // helper's finally arm releases W even when the wait times out, so a
   // stalled page cannot leak a held key into the proofs that follow
   // (review-323 SHOULD FIX 2). The assertions below are unchanged.
-  await holdKeyAcrossFrame(page, "KeyW", before.frames);
+  await holdKeyAcrossFrame(page, "KeyW");
   const after = await page.evaluate(() => ({
     pos: window.mineworld.player,
     phase: window.mineworld.phase,
@@ -325,10 +330,14 @@ test("shell: the start screen shows and the frozen world does not move before Pl
 });
 
 // Hermetic guards for holdKeyAcrossFrame — no browser, no session. They pin
-// the two regressions the helper prevents: a held key leaking when the frame
-// wait times out (review-323 SHOULD FIX 2), and the release landing before
-// the admitted frame (the original #323 flake shape, where the hold only
-// overlapped a frame by luck).
+// the regressions the helper prevents: a held key leaking when the frame
+// wait times out (review-323 SHOULD FIX 2), the release landing before the
+// admitted frame (the original #323 flake shape, where the hold only
+// overlapped a frame by luck), and the frame baseline being read before the
+// key delivery — a frame landing in that gap satisfies the wait without the
+// key held (review-323 SHOULD FIX 1, closed by #326). A fake page cannot
+// express the stale-baseline race itself; these guards pin the helper's
+// order, so a regression that reads the baseline before the press reddens.
 test("harness: the held-key frame wait releases the key when the frame wait times out", async () => {
   const events = [];
   const fakePage = {
@@ -336,23 +345,28 @@ test("harness: the held-key frame wait releases the key when the frame wait time
       down: async (code) => { events.push(`down ${code}`); },
       up: async (code) => { events.push(`up ${code}`); },
     },
+    evaluate: async () => 3,
     waitForFunction: async () => { throw new Error("TimeoutError"); },
   };
-  await assert.rejects(() => holdKeyAcrossFrame(fakePage, "KeyW", 0, 10));
+  await assert.rejects(() => holdKeyAcrossFrame(fakePage, "KeyW", 10));
   assert.deepEqual(events, ["down KeyW", "up KeyW"]);
 });
 
-test("harness: the held-key frame wait presses before the admitted frame and releases after it", async () => {
+test("harness: the held-key frame wait presses before the baseline read and releases after the admitted frame", async () => {
   const events = [];
   const fakePage = {
     keyboard: {
       down: async (code) => { events.push(`down ${code}`); },
       up: async (code) => { events.push(`up ${code}`); },
     },
-    waitForFunction: async () => { events.push("frame admitted"); },
+    evaluate: async () => { events.push("baseline read"); return 3; },
+    waitForFunction: async (_poll, _options, baseline) => {
+      events.push("frame admitted");
+      assert.equal(baseline, 3, "the wait must start from the baseline the helper read after the press");
+    },
   };
-  await holdKeyAcrossFrame(fakePage, "KeyW", 0, 10);
-  assert.deepEqual(events, ["down KeyW", "frame admitted", "up KeyW"]);
+  await holdKeyAcrossFrame(fakePage, "KeyW", 10);
+  assert.deepEqual(events, ["down KeyW", "baseline read", "frame admitted", "up KeyW"]);
 });
 
 // Criterion: "the start screen shows the product name `mineworld`, the line

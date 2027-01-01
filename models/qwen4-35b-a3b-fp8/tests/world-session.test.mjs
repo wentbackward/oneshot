@@ -2,7 +2,7 @@
 // (review finding 9). The session behaviours: the drawing buffer tracks
 // viewport changes, get/set treat y = 0 like any cell, and a reload rebuilds
 // the identical world. Split out of world.test.mjs so each file stays well
-// under the gate's 60 s per-file cap. The shared server + browser harness is
+// under the gate's 300 s per-file cap. The shared server + browser harness is
 // world-harness.mjs.
 //
 // Hermetic: a local static server on an ephemeral port, the system Chrome

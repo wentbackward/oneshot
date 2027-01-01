@@ -2,7 +2,7 @@
 // Part 1 of 2 (review finding 9): the world DATA, checked from the user's
 // side through the window.mineworld hook only. Part 2 lives in
 // world-session.test.mjs (viewport changes, get/set, reload determinism);
-// the split keeps each file well under the gate's 60 s per-file cap. The
+// the split keeps each file well under the gate's 300 s per-file cap. The
 // shared server + browser harness is world-harness.mjs.
 //
 // Hermetic: a local static server on an ephemeral port, the system Chrome

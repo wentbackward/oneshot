@@ -3,7 +3,7 @@
 // collide, fall, stand, bounds) and look.test.mjs (look controls, pointer
 // lock, the setView hook). It holds two families of helpers, both extracted
 // from the single movement suite before it was split so each file sits well
-// under the gate's 60 s per-file cap:
+// under the gate's 300 s per-file cap:
 //
 //   - the node-side terrain derivation: deriveDirections() walks the seeded
 //     world with the product's own physics and names the hill sides, ledges

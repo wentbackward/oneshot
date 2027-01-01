@@ -2,7 +2,7 @@
 // rendered frame: the pink fringe guard over start and walk (look 12/13)
 // and the sky guard (look 8, preserving round 2's sky-body census). Siblings: frame-closeup.test.mjs (close-up pink census, salmon
 // dirt, fog seam and bloom wedge) and frame-distance.test.mjs (distance
-// fade and cast shadow), so each file stays well under the gate's 60 s
+// fade and cast shadow), so each file stays well under the gate's 300 s
 // per-file cap. The shared server + browser + pixel helpers are
 // world-harness.mjs.
 //

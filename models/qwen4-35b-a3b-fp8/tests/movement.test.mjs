@@ -3,7 +3,7 @@
 // this file holds the locomotion and collision proofs — walk, jump, hill
 // side, ledge fall and world bounds. Part 2 is look.test.mjs: the look
 // controls, the pointer lock and the ten-second stand. The split keeps each
-// file well under the gate's 60 s per-file cap under load (the #304 split
+// file well under the gate's 300 s per-file cap under load (the #304 split
 // precedent): the locomotion budgets stretch under starvation, so this file
 // carries no fixed-cost proof.
 //

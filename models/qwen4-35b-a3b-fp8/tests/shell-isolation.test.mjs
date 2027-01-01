@@ -13,7 +13,7 @@
 // past it (measured 91 s at load 40+, 122.8 s at load ~50, ~137 s at load
 // 61 and past 140 s at load 70+ on this machine) and the cap reddened a
 // healthy child. A fixed total cap can only ever fire before the gate's own
-// 150 s per-file timeout, so it trades recovered runs for no protection:
+// 300 s per-file timeout, so it trades recovered runs for no protection:
 // the gate is the absolute backstop for a child that overruns everything.
 // The replacement is interval-based and watches the one signal a child
 // actually controls — output. node:test streams one TAP line per finished
