@@ -74,4 +74,9 @@
      dry clicks and thuds, synthesised in code. */
   --sound-master: 0.8;
   --sound-effects: 1.0;
+  /* The cue peaks the mixer admits against the master ceiling (ticket
+     311): the dull break thud and the dry place click, before the stored
+     volume scales them. */
+  --sound-break-gain: 0.45;
+  --sound-place-gain: 0.3;
 }

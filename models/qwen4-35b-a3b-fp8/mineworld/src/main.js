@@ -63,6 +63,15 @@
 // folds): a held F fires the toggle once, and presses inside one
 // transition window are swallowed.
 //
+// Ticket 311 adds the two feedback cues: the dull break thud and the dry
+// place click, synthesised in WebAudio by src/audio.js (no audio file is
+// loaded). The levels are the four --sound-* tokens read from tokens.css at
+// boot; the context is created on the first user gesture; playback obeys the
+// stored sound pair live; and the mixer drops any cue that would push the
+// summed gain past the master ceiling, so rapid repeated actions never
+// distort. The hook exposes the sound engine as audio(): the break and
+// place counters, the summed cue gain and the context state.
+//
 // The draw-call count deviates from skill §14 on purpose: the product
 // ships the §11 composer chain, so the loop keeps renderer.info.autoReset
 // off and resets info by hand at the start of each frame (recorded in
@@ -101,6 +110,7 @@ import {
 } from "./config.js";
 import { createPlayer, applyLook } from "./player.js";
 import { CONTROLS } from "./controls.js";
+import { createSoundEngine } from "./audio.js";
 import { loadSettings, saveSettings, applySettings } from "./settings.js";
 import { buildAtlas, tilePixelRect } from "./atlas.js";
 import { buildBlockMeshes, createBlockMaterials } from "./mesher.js";
@@ -373,7 +383,10 @@ async function main() {
   function breakAimedBlock() {
     const aim = computeAim();
     if (!aim) return;
-    if (world.set(aim.x, aim.y, aim.z, BLOCK_NAMES[AIR])) rebuild();
+    if (world.set(aim.x, aim.y, aim.z, BLOCK_NAMES[AIR])) {
+      rebuild();
+      sound.playBreak(); // the thud rides the write that landed (ticket 311)
+    }
   }
 
   function placeOnAimedFace() {
@@ -390,7 +403,10 @@ async function main() {
     // player box (the ticket's refusal).
     if (world.cell(px, py, pz) !== AIR) return;
     if (player.overlapsCell(px, py, pz)) return;
-    if (world.set(px, py, pz, selectedBlock())) rebuild();
+    if (world.set(px, py, pz, selectedBlock())) {
+      rebuild();
+      sound.playPlace(); // the click rides the write that landed (ticket 311)
+    }
   }
 
   // The gate is the phase, not the pointer lock: the frozen start screen
@@ -885,6 +901,34 @@ async function main() {
     settingsCloseButton, document.getElementById("settings-exit"),
   ]);
 
+  // --- the break and place cues (ticket 311) ---------------------------------
+  //
+  // Two short WebAudio cues over the world: the dull thud on a break, the
+  // dry click on a place (src/audio.js). Every level is a named token read
+  // from tokens.css at boot — the one source, never a copied number — and
+  // the mixer obeys the stored sound pair live (prefs above) while holding
+  // the summed cue gain under the master ceiling. The break and place
+  // handlers call playBreak() and playPlace() only when their write landed.
+  //
+  // The context is created on the first user gesture, never at load: the
+  // pointerdown and keydown listeners below are the boot-time creators, and
+  // any cue that finds the context suspended resumes it (the browser's
+  // autoplay rule; a cue can only fire from a click handler, so the context
+  // always exists by the first cue).
+  const rootStyle = getComputedStyle(document.documentElement);
+  const readToken = (name) => Number(rootStyle.getPropertyValue(name).trim());
+  const sound = createSoundEngine(
+    {
+      master: readToken("--sound-master"),
+      effects: readToken("--sound-effects"),
+      breakGain: readToken("--sound-break-gain"),
+      placeGain: readToken("--sound-place-gain"),
+    },
+    { isEnabled: () => prefs.sound, volume: () => prefs.volume },
+  );
+  addEventListener("pointerdown", () => sound.unlock(), { once: true });
+  addEventListener("keydown", () => sound.unlock(), { once: true });
+
   const hook = {
     ready: false,
     // The seed the world was built with (ticket 306): New world reseeds it
@@ -1080,6 +1124,18 @@ async function main() {
     // selection to the place path through it.
     get selected() {
       return selectedBlock();
+    },
+    // The sound engine (ticket 311): the counters of the cues that started,
+    // the summed gain of the live cues and the context state — the surface
+    // the sound proofs read. A copy leaves per call; only the tests read it.
+    get audio() {
+      return {
+        breaks: sound.breakCount,
+        places: sound.placeCount,
+        cueGain: sound.cueGain,
+        created: sound.hasContext,
+        state: sound.contextState,
+      };
     },
   };
   window.mineworld = hook;
