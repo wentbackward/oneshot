@@ -25,7 +25,9 @@ import {
   createBlockMaterials,
   computeBlockAO,
   AO_SHADE,
+  LIP_SEAT,
 } from "../mineworld/src/mesher.js";
+const ALLOWED_SOME = AO_SHADE.concat(AO_SHADE.map((v) => v * LIP_SEAT));
 import { createWorld, GRID, ROWS, AIR, GRASS } from "../mineworld/src/world.js";
 import { WORLD_SEED } from "../mineworld/src/config.js";
 import { atlasRects } from "../mineworld/src/atlas.js";
@@ -103,7 +105,7 @@ test("mesher: the merged geometry holds one per-vertex AO shade for every expose
   // rounds the literals, so compare with a tolerance).
   for (let i = 0; i < ao.count; i++) {
     assert.ok(
-      AO_SHADE.some((s) => Math.abs(s - ao.array[i]) < 1e-6),
+      ALLOWED_SOME.some((s) => Math.abs(s - ao.array[i]) < 1e-6),
       `vertex ${i} carries shade ${ao.array[i]}, outside AO_SHADE`,
     );
   }

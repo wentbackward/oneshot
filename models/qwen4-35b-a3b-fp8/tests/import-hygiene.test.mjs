@@ -18,7 +18,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
 const SANDBOX = path.resolve(import.meta.dirname, "..");
@@ -48,7 +48,16 @@ const BROWSER_FILES = [
   "tests/frame-closeup.test.mjs",
   "tests/frame-distance.test.mjs",
   "tests/frame-look-309.test.mjs",
+  "tests/frame-look-312.test.mjs",
+  "tests/frame-look-312r3.test.mjs",
+  "tests/frame-look-312r4.test.mjs",
+  "tests/frame-look-312r5.test.mjs",
+  "tests/frame-look-312r7.test.mjs",
   "tests/help.test.mjs",
+  "tests/network.test.mjs",
+  "tests/pose-hold.test.mjs",
+  "tests/settings.test.mjs",
+  "tests/shell-isolation.test.mjs",
 ];
 
 // Strip comments first, with a small tokenizer: a specifier quoted inside
@@ -160,4 +169,83 @@ test("imports: the browser harness degrades to a skip reason instead of hard-imp
       `${rel} must skip its browser tests through BROWSER_SKIP_REASON so the gate loop stays green`,
     );
   }
+});
+
+// The gate defect shape of ticket #312's fix round: a browser proof that
+// touches the session WITHOUT a skip option. On the gate checkout
+// puppeteer-core does not resolve, the guarded before hook leaves the
+// session undefined, and such a proof fails with
+// TypeError: Cannot read properties of undefined (reading 'page')
+// instead of skipping by name — and the gate loop exits at the first
+// failing file, so every suite after it alphabetically never runs.
+// This pin closes the shape statically: in EVERY test file, a top-level
+// test block that touches the session — directly (the word "session",
+// a createWorldSession call) or through a module-level helper whose own
+// code touches the session — must declare skip: BROWSER_SKIP_REASON, and
+// a before hook that creates a session must carry a BROWSER_SKIP_REASON
+// guard. The hygiene file excludes itself: its own check code names the
+// session identifier, and its blocks are not browser proofs. The
+// empirical backstop is the fresh-checkout loop proof (the gate runs one):
+// a wrapper that catches and rethrows a skip away is not statically
+// detectable, so the named-skip run in a nothing-installed checkout stays
+// the acceptance.
+test("imports: every browser proof declares the named skip so the gate loop skips it instead of failing", () => {
+  const SESSION_WORD = /\bsession\b/;
+  const CREATE_SESSION = /\bcreateWorldSession\s*\(/;
+  const SKIP_OPTION = /skip:\s*BROWSER_SKIP_REASON/;
+  const SELF = "tests/import-hygiene.test.mjs";
+  const violations = [];
+
+  const allFiles = readdirSync(path.join(SANDBOX, "tests"))
+    .filter((f) => f.endsWith(".test.mjs"))
+    .map((f) => `tests/${f}`)
+    .sort();
+
+  for (const rel of allFiles) {
+    if (rel === SELF) continue;
+    const code = stripComments(readFileSync(path.join(SANDBOX, rel), "utf8"));
+
+    // Column-0 anchors: test/before/after calls and module-level
+    // declarations. A block runs from its anchor to the next anchor, so a
+    // helper's region never swallows a following test.
+    const anchors = [
+      ...[...code.matchAll(/^(?:test|before|after)\(/gm)].map((m) => ({ kind: m[0].slice(0, -1), name: null, index: m.index })),
+      ...[...code.matchAll(/^(?:const|let|var|function|async function)\s+(\w+)/gm)].map((m) => ({ kind: "decl", name: m[1], index: m.index })),
+    ].sort((a, b) => a.index - b.index);
+    const endOf = (i) => (anchors[i + 1] ? anchors[i + 1].index : code.length);
+
+    // Module-level helpers whose own code touches the session: their
+    // callers are browser proofs too, even when the call site never
+    // spells "session" (the setWalk shape of frame-look-309).
+    const sessionHelpers = new Set();
+    for (let i = 0; i < anchors.length; i++) {
+      if (anchors[i].kind !== "decl") continue;
+      if (SESSION_WORD.test(code.slice(anchors[i].index, endOf(i)))) sessionHelpers.add(anchors[i].name);
+    }
+
+    for (let i = 0; i < anchors.length; i++) {
+      const block = code.slice(anchors[i].index, endOf(i));
+      if (anchors[i].kind === "before") {
+        if (CREATE_SESSION.test(block) && !block.includes("BROWSER_SKIP_REASON")) {
+          violations.push(`${rel}: the before hook creates a session with no BROWSER_SKIP_REASON guard`);
+        }
+        continue;
+      }
+      if (anchors[i].kind !== "test") continue;
+      const touchesSession =
+        SESSION_WORD.test(block) ||
+        CREATE_SESSION.test(block) ||
+        [...sessionHelpers].some((h) => new RegExp(`\\b${h}\\s*\\(`).test(block));
+      if (touchesSession && !SKIP_OPTION.test(block)) {
+        const head = block.split("\n")[0].slice(0, 90);
+        violations.push(`${rel}: ${head} — touches the session but declares no skip: BROWSER_SKIP_REASON`);
+      }
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `the gate loop would fail these browser proofs with undefined session instead of skipping them by name:\n${violations.join("\n")}`,
+  );
 });

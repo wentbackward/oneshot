@@ -16,7 +16,7 @@ import * as atlas from "../mineworld/src/atlas.js";
 import * as mesher from "../mineworld/src/mesher.js";
 import { GRASS, DIRT, STONE } from "../mineworld/src/world.js";
 
-const TILE = 16; // pixels of art per tile (the product's constant, mirrored)
+const TILE = atlas.TILE_SRC; // pixels of art per tile, read from the product module
 
 // Deterministic PRNG (same recipe as the product's, inlined so the test
 // does not depend on the module's internals beyond paintTile itself).
@@ -69,15 +69,15 @@ test("atlas: the grass side tile paints earth below the grass cap, not grass", a
   const palette = await tokenPalette();
   const px = atlas.paintTile("grassSide", palette, mulberry32(304));
 
-  // The cap: the top rows are grass green (the cap overhangs 3..5 rows, so
-  // rows 0..2 are always inside it).
+  // The cap: the top rows are grass green (the cap overhangs 5..10 rows
+  // with the ticket-312 drip, so rows 0..2 are always inside it).
   const capShare = share(rows(px, 0, 3), greenish);
   assert.ok(capShare >= 0.9, `grass cap missing: only ${(capShare * 100).toFixed(0)}% green in rows 0..2`);
 
-  // The earth: every pixel below row 8 is dirt brown. This is the exact
-  // regression of finding 1: the old tile painted these rows green
-  // (lower-half census: greenish 128/128, brownish 0/128).
-  const earth = rows(px, 8, TILE);
+  // The earth: every pixel below the deepest drip (row 10) is dirt brown.
+  // This is the exact regression of finding 1: the old tile painted these
+  // rows green (lower-half census: greenish 128/128, brownish 0/128).
+  const earth = rows(px, 12, TILE);
   const brownShare = share(earth, brownish);
   const greenShare = share(earth, greenish);
   assert.ok(brownShare >= 0.95, `earth rows not dirt: only ${(brownShare * 100).toFixed(0)}% brownish`);
@@ -133,4 +133,40 @@ test("atlas: every box face maps its UVs inside one painted tile, never outside"
     }
     geometry.dispose();
   }
+});
+// Ticket #312 look round 2 finding 7: the lawn tops sit duller and darker
+// than the reference's warm yellow-green turf. Measured against
+// design/references/mineworld/target-walk.jpg the turf mean reads hue 69-75
+// deg, saturation near 0.8 and value near 0.6: yellow-green, saturated and
+// bright, not the cool mid green a low blue channel leaves behind. The test
+// pins the painted tile in that band, so the paint warmth can drift no more
+// than the reference allows. Pure node: paintTile draws pixel arrays.
+test("atlas: the grass top tile paints the reference's warm yellow-green turf", async () => {
+  const tokens = await tokenPalette();
+  const clamp255 = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
+  const palette = {
+    grass: tokens.grass.map((v, i) => clamp255(v * atlas.PAINT_WARMTH.grass[i])),
+    dirt: tokens.dirt.map((v, i) => clamp255(v * atlas.PAINT_WARMTH.dirt[i])),
+    stone: tokens.stone.map((v, i) => clamp255(v * atlas.PAINT_WARMTH.stone[i])),
+  };
+  const px = atlas.paintTile("grassTop", palette, mulberry32(12345));
+  let r = 0, g = 0, b = 0;
+  const n = TILE * TILE;
+  for (let i = 0; i < n; i++) {
+    r += px[i * 4];
+    g += px[i * 4 + 1];
+    b += px[i * 4 + 2];
+  }
+  r /= n;
+  g /= n;
+  b /= n;
+  const mx = Math.max(r, g, b);
+  const mn = Math.min(r, g, b);
+  const df = mx - mn || 1;
+  const hue = mx === g ? 60 * ((b - r) / df + 2) : mx === r ? 60 * ((g - b) / df) : 60 * ((r - g) / df + 4);
+  const sat = df / mx;
+  const val = mx / 255;
+  assert.ok(hue >= 62 && hue <= 82, `grass tile hue ${hue.toFixed(1)} deg outside the 62-82 yellow-green band`);
+  assert.ok(sat >= 0.68, `grass tile saturation ${sat.toFixed(2)}: the turf reads dull, not the reference's saturated green`);
+  assert.ok(val >= 0.55, `grass tile value ${val.toFixed(2)}: the turf reads darker than the reference lawn`);
 });

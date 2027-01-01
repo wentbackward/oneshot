@@ -789,3 +789,51 @@ test("settings: the run stays free of console and page errors", { skip: BROWSER_
   assert.deepEqual(session.pageErrors, [], `page errors: ${session.pageErrors.join("; ")}`);
   assert.deepEqual(session.consoleErrors, [], `console errors: ${session.consoleErrors.join("; ")}`);
 });
+// Ticket #312 look round 2 finding 8: the Off checkbox drew as a bare white
+// square while the On box was an orange ticked box — two styles on one
+// control. Both states now wear one token-driven box: the native skin is
+// off, the box keeps one border width and one border colour in both states,
+// and only the fill swaps between the raised-panel token and the accent.
+// The probe reads the computed styles of the two states and pins the tokens
+// they wear, parsed from the token file so the test states product values.
+test("settings: both toggle states wear one token-driven box style", { skip: BROWSER_SKIP_REASON }, async () => {
+  const page = session.page;
+  await closeOverlays(page);
+  await page.click("#start-settings");
+  await page.waitForFunction(() => !document.getElementById("settings").hidden, {
+    timeout: 10_000, polling: 50,
+  });
+  const read = await page.evaluate(() => {
+    const el = document.getElementById("setting-invert-y");
+    const snap = () => {
+      const s = getComputedStyle(el);
+      return {
+        appearance: s.appearance,
+        bg: s.backgroundColor,
+        bw: s.borderTopWidth,
+        bc: s.borderTopColor,
+        w: s.width,
+        h: s.height,
+      };
+    };
+    const off = snap();
+    el.click();
+    const on = snap();
+    el.click();
+    const raised = getComputedStyle(document.documentElement).getPropertyValue("--color-raised").trim();
+    const accent = getComputedStyle(document.documentElement).getPropertyValue("--color-accent").trim();
+    return { off, on, raised, accent };
+  });
+  const hexToRgb = (hex) => {
+    const n = parseInt(hex.slice(1), 16);
+    return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+  };
+  assert.equal(read.off.appearance, "none", "the checkbox still wears the native skin: two styles on one control");
+  assert.equal(read.on.appearance, "none", "the checked box still wears the native skin");
+  assert.equal(read.off.bw, read.on.bw, "the border width changes between the two states");
+  assert.equal(read.off.bc, read.on.bc, "the border colour changes between the two states");
+  assert.equal(read.off.w, read.on.w, "the box grows or shrinks between the two states");
+  assert.equal(read.off.h, read.on.h, "the box grows or shrinks between the two states");
+  assert.equal(read.off.bg, hexToRgb(read.raised), "the Off box does not wear the raised-panel token");
+  assert.equal(read.on.bg, hexToRgb(read.accent), "the On box does not wear the accent token");
+});

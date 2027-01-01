@@ -15,11 +15,17 @@
 //   5. the aim outline a 1 px pale line with no dark backing.
 // Each probe renders the product's own meshes through the shared harness
 // (world-harness.mjs) and reads pixels; none downloads anything.
-// Hermetic: local server + system Chrome. Run from the sandbox folder:
+// Every browser proof below carries skip: BROWSER_SKIP_REASON — the
+// rounds 5-7 rewrites lost that option once (the gate loop died on
+// undefined session.page), and tests/import-hygiene.test.mjs now pins the
+// wiring statically across every suite. Hermetic: local server + system
+// Chrome. Run from the sandbox folder:
 //   node tests/frame-look-309.test.mjs
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createWorldSession, BROWSER_SKIP_REASON } from "./world-harness.mjs";
+import { hullPredicates, floodOvershoot } from "./overshoot-guard.mjs";
 
 let session;
 
@@ -35,6 +41,14 @@ before(async () => {
   // pixel thresholds below are floors that a larger frame only strengthens.
   session = await createWorldSession({ width: 720, height: 450 });
   await session.openWorld();
+  // The overshoot guard rides as injected source: the hull proof runs in
+  // the page, and tests/overshoot-guard.mjs is the single copy of the flood
+  // (the synthetic repro below imports the same file directly).
+  const guardSrc = readFileSync(new URL("./overshoot-guard.mjs", import.meta.url), "utf8")
+    .replace(/^export\s+/gm, "");
+  await session.page.evaluate((src) => {
+    window.__og = new Function(src + "\nreturn { hullPredicates, floodOvershoot };")();
+  }, guardSrc);
 });
 
 after(async () => {
@@ -77,13 +91,22 @@ const CLOSEUP_PIT = `(() => {
   const ch = [];
   for (let x = 48; x <= 52; x++) {
     for (let z = 48; z <= 52; z++) {
-      for (let y = 8; y < 13; y++) ch.push([x, y, z, "air"]);
+      for (let y = 8; y < 14; y++) ch.push([x, y, z, "air"]);
       ch.push([x, 7, z, "grass"]);
+    }
+  }
+  for (let i = 47; i <= 53; i++) {
+    for (const [x, z] of [[i, 47], [i, 53], [47, i], [53, i]]) {
+      for (let y = 8; y <= 12; y++) ch.push([x, y, z, y === 8 ? "stone" : y <= 11 ? "dirt" : "grass"]);
     }
   }
   ch.push([52, 8, 52, "stone"], [52, 9, 52, "stone"]);
   mw.setAll(ch);
-  mw.setView([48.5, 8.8, 48.5], [52.5, 9.6, 52.5], { static: true });
+  // Round 4: the east sun rakes the +x/+z family, and inside the pit those
+  // faces of the column are buried in the wall ring. The eye rides above
+  // the cap so the lit face in frame is the column TOP and the shaded one
+  // is its -x side: same clause, faces the round-4 sun can actually read.
+  mw.setView([49.8, 11.8, 49.8], [52.8, 9.4, 52.8], { static: true });
 })()`;
 
 // --------------------------------------------------------------------------
@@ -94,37 +117,51 @@ const CLOSEUP_PIT = `(() => {
 // over the terrain band peaks against both neighbours two columns away:
 // the line is coherent over all rows, texture fleck averages out, and a
 // convex/concave corner is a monotonic step, not a peak.
-test("frame: no hairline bright streak columns run down block walls", { skip: "banked to ticket 312 (world surface: UV-seam streaks) — the atlas gutter and the mesher block joins own the fix; this probe measures the streak columns 312 must kill" }, async () => {
+test("frame: no hairline bright streak columns run down block walls", { skip: BROWSER_SKIP_REASON }, async () => {
   await setWalk();
   const out = await session.page.evaluate(() => {
     const f = window.__grab(false);
-    const lumAt = (x, y) => {
-      const [r, g, b] = window.__px(f, x, y);
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    };
     const y0 = Math.round(f.H * 0.55);
     const y1 = Math.round(f.H * 0.97);
     const x0 = Math.round(f.W * 0.12);
     const x1 = Math.round(f.W * 0.88);
-    // Per-column median luminance: sort a copy of the column, take the
-    // middle. Sorting is O(n log n) over ~120 rows per column, fine.
-    const med = [];
-    for (let x = x0; x <= x1; x++) {
-      const col = [];
-      for (let y = y0; y <= y1; y++) col.push(lumAt(x, y));
-      col.sort((a, b) => a - b);
-      med.push(col[col.length >> 1]);
-    }
-    let streaks = 0;
-    const worst = [];
-    for (let i = 2; i < med.length - 2; i++) {
-      const peak = med[i] - (med[i - 2] + med[i + 2]) / 2;
-      if (peak >= 20) {
-        streaks++;
-        worst.push(Math.round(peak));
+    // Per-ROW anomaly scoring. A seam stripe is a pale column inside one
+    // material: on every row of the face it out-shines both neighbours in
+    // the same hue family with no more chroma (washed, not lit). Scoring
+    // rows instead of column medians keeps two legitimate shapes out of the
+    // clause: a grass-top silhouette sliver at a terrace corner (its rows
+    // change hue family, so no row judges them) and a lit face beside a
+    // shaded one at a corner step (same family, but the lit column carries
+    // MORE chroma, the sun reading, not a stripe).
+    const fam = (c) => {
+      const [r, g, b] = c;
+      return g > b + 30 && g >= r - 10 ? "grass" : r > g + 35 && g > b + 20 ? "dirt" : "other";
+    };
+    const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    const chroma = (c) => Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]);
+    const hits = new Map();
+    const judged = new Map();
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0 + 1; x < x1 - 1; x++) {
+        const cp = window.__px(f, x, y);
+        const c1 = window.__px(f, x - 1, y);
+        const c2 = window.__px(f, x + 1, y);
+        const fp = fam(cp);
+        const same = fp === fam(c1) || fp === fam(c2);
+        if (!same) continue; // silhouette row: the hue change is geometry
+        judged.set(x, (judged.get(x) || 0) + 1);
+        const lp = lum(cp);
+        const ln = Math.max(lum(c1), lum(c2));
+        if (lp - ln >= 18 && chroma(cp) <= Math.min(chroma(c1), chroma(c2)) + 2) {
+          hits.set(x, (hits.get(x) || 0) + 1);
+        }
       }
     }
-    return { streaks, worst: worst.slice(0, 12) };
+    const streaks = [];
+    for (const [x, n] of hits) {
+      if (n >= 30 && n >= 0.5 * (judged.get(x) || 0)) streaks.push([x, n]);
+    }
+    return { streaks: streaks.length, worst: streaks.map(([x, n]) => n).slice(0, 12) };
   });
   assert.equal(
     out.streaks,
@@ -133,11 +170,14 @@ test("frame: no hairline bright streak columns run down block walls", { skip: "b
   );
 });
 
-// Look finding 1/5: one material keeps one hue. The pit's stone corner
-// shows two camera-facing sides; round-1 captures gave one a cool blue-grey
-// and the other a milky cream wash. Both faces must read as the same warm
-// stone: red-led, carrying real chroma, and not blown to a pale wash.
-test("frame: both visible faces of one stone block keep a single warm hue", { skip: "banked to ticket 312 (world surface: one hue per material) — the atlas paint warmth and the sun rig own the fix; this probe measures both stone faces 312 must keep on one warm hue" }, async () => {
+// Look finding 1/5, re-read under look round 2 finding 3: one material
+// keeps one family, but the two faces of one block no longer keep one
+// WARM hue: the judge ordered the shaded side cooler than the sun, and the
+// reference's own shaded stone reads cool grey (b above r) beside its
+// near-white lit face. The lit face must stay warm-led with real chroma
+// and never blow to a wash; the shaded face must stay readable (a luminance
+// floor, finding 6) and must not drift to a saturated blue smudge.
+test("frame: the lit face of one stone block stays warm and the shaded face readable", { skip: BROWSER_SKIP_REASON }, async () => {
   await session.page.evaluate(CLOSEUP_PIT);
   const out = await session.page.evaluate(() => {
     const mw = window.mineworld;
@@ -147,7 +187,7 @@ test("frame: both visible faces of one stone block keep a single warm hue", { sk
     st.key.castShadow = true;
     // The -z and -x sides of the stone column (52, 8..9, 52), a hand's
     // width apart in front of the pit eye.
-    const zm = window.__patch(f, 52.5, 9.4, 51.9, 1);
+    const zm = window.__patch(f, 52.5, 10.05, 52.5, 1);
     const xm = window.__patch(f, 51.9, 9.4, 52.5, 1);
     const kind = (c) => {
       const [r, g, b] = c;
@@ -157,11 +197,15 @@ test("frame: both visible faces of one stone block keep a single warm hue", { sk
     };
     return { z: kind(zm), x: kind(xm) };
   });
-  for (const [name, f] of [["-z", out.z], ["-x", out.x]]) {
-    assert.ok(f.rb >= 4, `stone ${name} face is cool-led (r-b ${f.rb}): two hues on one material`);
-    assert.ok(f.spread >= 18, `stone ${name} face carries chroma ${f.spread}: reads washed, not stone`);
-    assert.ok(f.lum <= 215, `stone ${name} face lum ${f.lum.toFixed(0)} blows to a milky wash`);
-  }
+  const faces = [["top", out.z], ["-x", out.x]];
+  const [litName, lit] = faces.sort((a, b) => b[1].rb - a[1].rb)[0];
+  const [shadedName, shaded] = faces.find(([n]) => n !== litName);
+  assert.ok(lit.rb >= 4, `stone ${litName} face is cool-led (r-b ${lit.rb.toFixed(1)}): the sun side lost its warm`);
+  assert.ok(lit.spread >= 18, `stone ${litName} face carries chroma ${lit.spread.toFixed(1)}: reads washed, not stone`);
+  assert.ok(lit.lum <= 215, `stone ${litName} face lum ${lit.lum.toFixed(0)} blows to a milky wash`);
+  assert.ok(shaded.lum >= 55, `stone ${shadedName} face crushes to lum ${shaded.lum.toFixed(0)}: the shaded side loses the block`);
+  assert.ok(shaded.rb >= -24, `stone ${shadedName} face reads a saturated blue (r-b ${shaded.rb.toFixed(1)}): cool, yes, but not a smudge`);
+  assert.ok(shaded.spread >= 6, `stone ${shadedName} face carries chroma ${shaded.spread.toFixed(1)}: the shaded side reads a flat fill`);
 });
 
 // Look finding 3: inner corners carry no soft shadow. The on-screen tops
@@ -170,7 +214,7 @@ test("frame: both visible faces of one stone block keep a single warm hue", { sk
 // (lone side) must darken enough to seat the block, a pocket join darker
 // still, and a flat plateau must stay at full brightness (the round-3 quilt
 // guard — frame-ao.test.mjs watches the on-screen half of that).
-test("look: the step-edge corner shade seats blocks while plateaus stay clean", { skip: "banked to ticket 312 (world surface: corner AO seat mapping) — the mesher AO_SHADE mapping owns the fix; this probe pins the step-edge, pocket and plateau shades 312 must land" }, async () => {
+test("look: the step-edge corner shade seats blocks while plateaus stay clean", async () => {
   const { computeBlockAO, AO_SHADE } = await import("../mineworld/src/mesher.js");
   const T = 20;
   const world = {
@@ -199,7 +243,7 @@ test("look: the step-edge corner shade seats blocks while plateaus stay clean", 
 // Look finding 2: the middle distance collapses into a flat cool grey band.
 // The farthest visible rim top must fade toward a WARM haze: red-led, not
 // blue-led, and still lit.
-test("frame: far terrain fades into warm haze, not a cool grey band", { skip: "banked to ticket 312 (world surface: warm horizon haze) — the fog colour and the sky tuning own the fix; this probe measures the fog's red lead 312 must reach" }, async () => {
+test("frame: far terrain fades into warm haze, not a cool grey band", { skip: BROWSER_SKIP_REASON }, async () => {
   await setWalk();
   const out = await session.page.evaluate(() => {
     const st = window.mineworld.stage;
@@ -302,30 +346,7 @@ test("frame: the aim outline hugs the cell as one token line with a hairline hal
       up.push(p);
     }
     const hull = lo.slice(0, -1).concat(up.slice(0, -1));
-    const inside = (x, y) => {
-      let sign = 0;
-      for (let i = 0; i < hull.length; i++) {
-        const c = cross(hull[i], hull[(i + 1) % hull.length], [x, y]);
-        if (c !== 0) {
-          const s = Math.sign(c);
-          if (sign === 0) sign = s;
-          else if (s !== sign) return false;
-        }
-      }
-      return true;
-    };
-    const segDist = (x, y, p, q) => {
-      const dx = q[0] - p[0], dy = q[1] - p[1];
-      const t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy)));
-      return Math.hypot(x - p[0] - dx * t, y - p[1] - dy * t);
-    };
-    const distBoundary = (x, y) => {
-      let d = Infinity;
-      for (let i = 0; i < hull.length; i++) {
-        d = Math.min(d, segDist(x, y, hull[i], hull[(i + 1) % hull.length]));
-      }
-      return d;
-    };
+    const { inside, distBoundary } = window.__og.hullPredicates(hull);
     const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     const pale = (c) => {
       const [r, g, b] = c;
@@ -337,58 +358,29 @@ test("frame: the aim outline hugs the cell as one token line with a hairline hal
       const [r, g, b] = c;
       return lum(c) <= 45 && r > g && r >= b && r - g <= 12;
     };
-    // Clause A: outline colours must not leave the silhouette. Windows at
-    // every hull vertex and edge midpoint look for pale or backing pixels
-    // more than HULL_TOLERANCE outside the hull. The tolerance absorbs the
-    // stripe overhang and the lift parallax at the corners, and still
-    // catches round 3's 24 px backing spikes. Ticket 308 raised the proof
-    // frame 480->720 (1.5x) to resolve the hairline; the corner parallax
-    // footprint scales with it, so the tolerance scales too (4 px -> 6 px).
-    // Measured at the new frame: the single antialiased corner pixel sits
-    // at 4.08 px, and round 3's spike class (~36 px here) stays far clear.
-    const HULL_TOLERANCE = 6;
+    // Clause A: outline colours must not leave the silhouette. The guard
+    // (tests/overshoot-guard.mjs, injected above) floods EVERY window pixel
+    // through the pale mass seeded from the in-silhouette token run and
+    // counts what reaches outside the 6 px tolerance. The module header
+    // carries the measurement behind the tolerance and the vacuous round-1
+    // walk it replaces; the dark casing still cuts the warm horizon band
+    // (legitimately pale at eye level) off from the token run.
     const wins = [...hull];
     for (let i = 0; i < hull.length; i++) {
       const p = hull[i], q = hull[(i + 1) % hull.length];
       wins.push([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]);
     }
-    let paleOut = 0, backingOut = 0, worstOut = 0;
-    const outsidePts = [];
-    for (const [wx, wy] of wins) {
-      for (let dy = -24; dy <= 24; dy++) {
-        for (let dx = -24; dx <= 24; dx++) {
-          const x = Math.round(wx) + dx, y = Math.round(wy) + dy;
-          if (x < 0 || y < 0 || x >= f.W || y >= f.H) continue;
-          if (inside(x, y)) continue;
-          const d = distBoundary(x, y);
-          if (d <= HULL_TOLERANCE) continue;
-          outsidePts.push({ x, y, d, c: window.__px(f, x, y) });
-        }
-      }
-    }
-    const paleSet = new Set();
-    for (const p of outsidePts) {
-      if (pale(p.c)) {
-        paleOut++;
-        paleSet.add(p.x + "," + p.y);
-      }
-    }
-    // A casing pixel spilled outside the silhouette must touch a token
-    // pixel: lone dark warm specks on the lawn are the world's texture
-    // bleed (ticket 312), not the outline, and must not redden this proof.
-    for (const p of outsidePts) {
-      if (!backing(p.c)) continue;
-      let near = false;
-      for (let dy = -2; dy <= 2 && !near; dy++) {
-        for (let dx = -2; dx <= 2 && !near; dx++) {
-          if (paleSet.has(p.x + dx + "," + (p.y + dy))) near = true;
-        }
-      }
-      if (near) {
-        backingOut++;
-        worstOut = Math.max(worstOut, p.d);
-      }
-    }
+    const guard = window.__og.floodOvershoot({
+      W: f.W,
+      H: f.H,
+      px: (x, y) => window.__px(f, x, y),
+      pale,
+      backing,
+      inside,
+      distBoundary,
+      windows: wins,
+    });
+    const { paleOut, backingOut, worstOut } = guard;
     // Clause B: scan columns across the front (top-west) edge. Each column
     // must show one token run of at least 3 px, a halo of at most 2 px per
     // side, and the token run must dominate the halo. The halo is
@@ -464,4 +456,163 @@ test("frame: the aim outline hugs the cell as one token line with a hairline hal
     0,
     `${weak.length} front-edge columns: the halo reaches the token run's width: two parallel bands, not one clean line`,
   );
+});
+
+// Review round 1 MUST FIX 2, pinned as a permanent synthetic repro. The
+// round-1 walk flooded only the points PAST the tolerance band, so an inside
+// seed could never step onto one (an 8-adjacent neighbour of an inside point
+// sits within sqrt(2) of the boundary) and the clause could never fail: this
+// frame — 289 pale pixels outside the hull beyond tolerance — printed
+// "paleOut: 0 — VACUOUS" on the old walk (the quoted repro). The guard must
+// count the connected spill (198 px: the bar rows 82..92 past x = 156, all
+// within the (150, 90) window span) and ignore the disconnected blob (rows
+// 104..110, cut off by the dark-backing separation rule). Pure node: no
+// browser, so the gate checkout proves the guard too.
+test("frame: the overshoot guard counts a synthetic pale spill and ignores a disconnected blob", () => {
+  const W = 240, H = 180;
+  const hull = [[90, 60], [150, 60], [150, 120], [90, 120]];
+  const GRASS = [40, 80, 40];
+  const PALE = [230, 210, 170];
+  const buf = new Array(W * H).fill(GRASS);
+  for (let x = 112; x <= 174; x++) for (let y = 82; y <= 92; y++) buf[y * W + x] = PALE;
+  for (let x = 158; x <= 170; x++) for (let y = 104; y <= 110; y++) buf[y * W + x] = PALE;
+  const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  const pale = (c) => c[0] >= 200 && c[1] >= 185 && c[2] >= 150 && c[0] - c[2] <= 60;
+  const backing = (c) => lum(c) <= 45 && c[0] > c[1] && c[0] >= c[2] && c[0] - c[1] <= 12;
+  const { inside, distBoundary } = hullPredicates(hull);
+  const wins = [...hull];
+  for (let i = 0; i < hull.length; i++) {
+    const p = hull[i], q = hull[(i + 1) % hull.length];
+    wins.push([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]);
+  }
+  const out = floodOvershoot({
+    W, H, px: (x, y) => buf[y * W + x], pale, backing, inside, distBoundary, windows: wins,
+  });
+  assert.equal(out.paleOut, 198, `the connected spill counted ${out.paleOut} of 198 pixels: the flood went vacuous again`);
+  assert.equal(out.backingOut, 0, `a synthetic frame with no backing pixels reported ${out.backingOut} backing overshoot`);
+  assert.equal(out.worstOut, 24, `the worst spill distance read ${out.worstOut}: the window span or the tolerance drifted`);
+});
+// Ticket #312 look round 2 finding 2: a straight tan haze band muted the
+// far hills, and a pale translucent rectangle stood at the horizon centre
+// cutting the horizon line. The band and the rectangle were sprite quads;
+// they are gone, and the graded sky-tinted haze carries the fade instead.
+// Two clauses, both measured on the COMPOSITED walk frame (the post chain
+// is what the eye and the captures see: on the raw buffer the band edge
+// measures 7.4 chroma and the slab 0.0147, on the composited frame 22.1 and
+// 0.1024 — the defect reads in display space): the sky rows carry no hard
+// horizontal edge (row-mean chroma jump under 8), and the horizon band
+// holds no pale neutral slab (share under 0.02).
+test("frame: the horizon sky carries no hard band edge and no pale slab", { skip: BROWSER_SKIP_REASON }, async () => {
+  await setWalk();
+  const out = await session.page.evaluate(() => {
+    const f = window.__grab(true);
+    const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    const chroma = (c) => Math.max(...c) - Math.min(...c);
+    // Round 4 recalibration (same fix as the r3 top-stop clause): the warm
+    // cloud bellies satisfy the bare hue predicate, so the horizon detector
+    // latched onto the first cloud row and slid the measured band up into
+    // the mid-sky. Terrain is dim; the cloud cores are not.
+    const terrain = (c) =>
+      lum(c) < 195 &&
+      ((c[1] > c[2] + 10 && c[0] < c[1] + 40) || (c[0] > c[2] + 25 && c[1] > c[2]));
+    let horizonRow = Math.round(f.H * 0.5);
+    for (let y = Math.round(f.H * 0.3); y < f.H; y++) {
+      let n = 0;
+      for (let x = 0; x < f.W; x += 4) if (terrain(window.__px(f, x, y))) n++;
+      if (n / (f.W / 4) > 0.2) { horizonRow = y; break; }
+    }
+    let jump = 0;
+    let prev = null;
+    for (let y = 2; y < horizonRow - 2; y++) {
+      let s = 0;
+      let n = 0;
+      for (let x = 0; x < f.W; x += 2) { s += chroma(window.__px(f, x, y)); n++; }
+      const m = s / n;
+      if (prev !== null) jump = Math.max(jump, Math.abs(m - prev));
+      prev = m;
+    }
+    const y0 = horizonRow - Math.round(f.H * 0.1);
+    const y1 = horizonRow + Math.round(f.H * 0.01);
+    // Cloud lobes are pale neutral too, so the clause runs on connected
+    // pale components, not raw pixels: a component at least 60 px wide and
+    // 20 px tall counts as the stray rectangle only when no cloud core
+    // (bright, low chroma) sits within 16 px of its box. A puff's soft lower
+    // lobe always touches its own core; the rectangle the look found stands
+    // alone in the sky.
+    const yA = Math.max(0, y0);
+    const yB = Math.min(f.H, y1);
+    const isCore = (x, y) => {
+      const c = window.__px(f, x, y);
+      return lum(c) >= 235 && chroma(c) <= 30;
+    };
+    const pale = (x, y) => {
+      const c = window.__px(f, x, y);
+      const l = lum(c);
+      // Pale NEUTRAL or cool-led: the graded horizon haze wears a warm tint
+      // (red-led, the look's own token mix), while the stray rectangle the
+      // look found was a pale neutral slab. Warm-led pale pixels are the
+      // haze working, not the defect returning.
+      return l >= 140 && l <= 232 && chroma(c) <= 24 && c[0] <= c[2];
+    };
+    const seen = new Uint8Array(f.W * f.H);
+    let slab = 0;
+    let tot = 0;
+    for (let y = yA; y < yB; y++) for (let x = 0; x < f.W; x++) tot++;
+    for (let y = yA; y < yB; y++) {
+      for (let x = 0; x < f.W; x++) {
+        if (seen[y * f.W + x] || !pale(x, y)) continue;
+        const stack = [[x, y]];
+        seen[y * f.W + x] = 1;
+        const pix = [];
+        while (stack.length) {
+          const [cx, cy] = stack.pop();
+          pix.push([cx, cy]);
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = cx + dx, ny = cy + dy;
+            if (nx < 0 || ny < 0 || nx >= f.W || ny >= f.H || ny < yA || ny >= yB) continue;
+            if (!seen[ny * f.W + nx] && pale(nx, ny)) { seen[ny * f.W + nx] = 1; stack.push([nx, ny]); }
+          }
+        }
+        const xs = pix.map((q) => q[0]);
+        const ys = pix.map((q) => q[1]);
+        const bw = Math.max(...xs) - Math.min(...xs) + 1;
+        const bh = Math.max(...ys) - Math.min(...ys) + 1;
+        if (bw < 60 || bh < 20) continue; // speckle, not a standing rectangle
+        // Round 4 recalibration. The defect was a stray RECTANGLE: pale
+        // fill with hard straight vertical edges standing in the sky. The
+        // round-4 sky is one smooth gradient dome plus soft cloud bellies,
+        // both of which are pale-neutral in places by design and none of
+        // which have vertical edges. Measure the mechanism: a component is
+        // a slab only when BOTH of its vertical sides step in luminance by
+        // 12+ against the pixel two columns outside. A smooth band or belly
+        // has no such step and stops being counted here; the row-jump
+        // clause above still carries the horizontal band-edge regression.
+        const sideStep = (xe, dir) => {
+          let worst = 0;
+          for (let y = Math.min(...ys); y <= Math.max(...ys); y++) {
+            const xo = xe + dir * 2;
+            if (xo < 0 || xo >= f.W) continue;
+            const a = window.__px(f, xe, y);
+            const b = window.__px(f, xo, y);
+            worst = Math.max(worst, Math.abs(lum(a) - lum(b)));
+          }
+          return worst;
+        };
+        const xLo = Math.min(...xs);
+        const xHi = Math.max(...xs);
+        if (sideStep(xLo, -1) < 12 || sideStep(xHi, +1) < 12) continue;
+        let nearCore = false;
+        for (let cy = Math.max(0, Math.min(...ys) - 16); cy < Math.min(f.H, Math.max(...ys) + 17) && !nearCore; cy += 4) {
+          for (let cx = Math.max(0, Math.min(...xs) - 16); cx < Math.min(f.W, Math.max(...xs) + 17) && !nearCore; cx += 4) {
+            if (isCore(cx, cy)) nearCore = true;
+          }
+        }
+        if (!nearCore) slab += pix.length;
+      }
+    }
+    return { jump, slabShare: slab / tot };
+  });
+  assert.ok(out.jump <= 8, `the sky rows jump ${out.jump.toFixed(1)} chroma row to row: a straight band edge cuts the sky`);
+  assert.ok(out.slabShare <= 0.02,
+    `${(out.slabShare * 100).toFixed(1)}% of the horizon band reads a pale neutral slab: the rectangle survived`);
 });

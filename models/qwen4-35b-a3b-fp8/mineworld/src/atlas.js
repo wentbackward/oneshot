@@ -13,8 +13,8 @@
 
 import { hexToRgb } from "./tokens.js";
 
-export const TILE_SRC = 16; // pixels of art per tile
-export const TILE_PX = 128; // atlas pixels per tile (×8 nearest-neighbour)
+export const TILE_SRC = 32; // pixels of art per tile
+export const TILE_PX = 128; // atlas pixels per tile (x4 nearest-neighbour)
 // Gutter of replicated edge pixels around every tile. Face UVs reach the
 // tile rect exactly, so without a gutter the linear and mip filters blend
 // half of the NEIGHBOURING tile's column into every face edge: a 1 px
@@ -85,13 +85,40 @@ const clamp255 = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
 // tokens stay pinned; this is where the warm afternoon sits in the paint.
 // Decision logged in docs/DECISIONS.md.
 export const PAINT_WARMTH = {
-  grass: [1.1, 1.02, 0.8], // toward yellow-green
-  // Round 3 (fix 4): 1.16 on the red channel pushed lit dirt faces to
-  // salmon-pink (measured hue 14-20 deg on the round-3 captures). 1.06 /
-  // 0.99 / 0.78 keeps the orange-brown direction at a paint hue near 30 deg,
-  // inside the reference band of 20-30 deg, while the grass win stays.
-  dirt: [1.06, 0.99, 0.78],
-  stone: [1, 1, 1], // the stone reads cool in the references
+  // Ticket 312 look round 5 (anti-oscillation directive): the reference
+  // lawn (target-walk grassLit) reads hue 71 sat 0.82 val 0.60 and the
+  // close-up floor hue 68; round 4 painted hue ~75. The red lift rises and
+  // the blue cut deepens one step so the tile mean lands at or under the
+  // sampled hue, still yellow-green and saturated (reference-match pins the
+  // band). The old [1.35, 1.12, 0.5] readings live in atlas.test.
+  grass: [1.45, 1.1, 0.45],
+  // The sun token is a deep warm yellow: multiplied onto a neutral grey it
+  // painted the lit stone face beige (ticket 312 carry-over, the cream
+  // highlight). The dirt paint keeps the round-3 orange-brown (reference
+  // cliff hue near 30 deg). Look round 5: the reference stone is a LIGHT
+  // COOL grey (target-closeup stoneLit val 0.74 sat 0.03 hue 227, stoneShade
+  // val 0.57 hue 220) while round 4 painted val 0.39 with cracks at 0.34 -
+  // "dark charcoal with thick black squiggles". The stone coefficients rise
+  // above 1 with the blue channel leading so the base sits cool and light;
+  // the warm key then lifts the lit face into the reference highlight.
+  // Round 6: the blue lead widened and the base lifted (0.96/1.0/1.14 read
+  // the shaded face at lum 74, crushed under the reference's 0.57 val):
+  // 1.08/1.10/1.20 keeps the base light enough that the shaded stone sits
+  // above the readable floor while the lit face under the warm key lands
+  // neutral like the reference stoneLit (183,184,188) instead of cream.
+  // Round 7 (confirmed delta 5): the stone reads right, but the DIRT tile
+  // still carries the round-3 orange. The reference lit dirt wall
+  // (target-closeup dirtWallLit) reads 108,74,64 in sRGB, hue 14 sat 0.41 val
+  // 0.42 — a dark brown with grain; the round-6 paint rendered hue 29 sat
+  // 0.70 val 0.80, a saturated orange. The in-page albedo sweep showed the
+  // hue rides the albedo LEVEL: a bright albedo under the pinned warm key
+  // sits in the sRGB highlight crush, where the blue channel collapses and
+  // the hue climbs to 38; darkening the tile toward the reference's val
+  // takes the crush out and the hue with it. Blue holds up to the red
+  // channel's share: brown, not orange. The in-page albedo sweep settled the
+  // ratio: green down, blue well up against the red channel's share.
+  dirt: [0.51, 0.38, 0.45],
+  stone: [1.08, 1.1, 1.2],
 };
 
 function warmTint(rgb, warmth) {
@@ -118,111 +145,198 @@ export function paintTile(kind, palette, rand) {
   };
 
   if (kind === "grassTop") {
-    // Grass blades: mostly even green, sparse darker and lighter flecks.
-    for (let i = 0; i < TILE_SRC * TILE_SRC; i++) {
-      let f = 0.9 + rand() * 0.2;
-      const roll = rand();
-      if (roll < 0.14) f *= 0.8;
-      else if (roll < 0.2) f *= 1.14;
-      put(i, shade(palette.grass, f));
+    // Grass blades: even green base with flecks, plus eight blade clumps
+    // a shade lighter or darker so one tile does not read as a single
+    // repeated checker at close range (ticket 312). Look round 3 finding 8:
+    // the clumps were the near field's "large soft blotches" — at ±16% over
+    // three pixels they smeared into patches at capture scale — so they drop
+    // to ±7% and the per-pixel fleck span widens to carry the grain at
+    // pixel-cluster scale, the scale the reference lawn keeps.
+    const clumps = [];
+    for (let c = 0; c < 8; c++) {
+      clumps.push({
+        x: Math.floor(rand() * TILE_SRC),
+        y: Math.floor(rand() * TILE_SRC),
+        f: rand() < 0.5 ? 1.07 : 0.93,
+      });
+    }
+    const clumpAt = (x, y) => {
+      for (const cl of clumps) {
+        const dx = Math.min(Math.abs(x - cl.x), TILE_SRC - Math.abs(x - cl.x));
+        const dy = Math.min(Math.abs(y - cl.y), TILE_SRC - Math.abs(y - cl.y));
+        if (dx <= 1 && dy <= 1) return cl.f;
+      }
+      return 1;
+    };
+    for (let y = 0; y < TILE_SRC; y++) {
+      for (let x = 0; x < TILE_SRC; x++) {
+        const i = y * TILE_SRC + x;
+        let f = 0.78 + rand() * 0.44;
+        // The reference lawn is a visible pixel mosaic: paired-pixel
+        // checker plus wider swing than a flat blade field.
+        if (((x >> 1) + (y >> 1)) & 1) f *= 1.05;
+        const roll = rand();
+        if (roll < 0.1) f *= 0.9;
+        else if (roll < 0.18) f *= 1.08;
+        put(i, shade(palette.grass, f * clumpAt(x, y)));
+      }
     }
   } else if (kind === "grassSide") {
-    // Earth with a grass cap: each column overhangs 3–5 rows, some blades
-    // hang one row deeper. Canvas row 0 is the top of the block face. The
-    // earth rows below the cap carry the dirt colour, never the grass one
-    // (review finding 1: the old tile closed over grass for the whole tile).
+    // Earth with a grass cap (ticket 312 look round 3, findings 6 and 3).
+    // The reference reads the cut as a BOLD grass band over the earth, not a
+    // fringe: the cap runs nine to eleven rows of the thirty-two, drips at
+    // the quarter columns and stops at row eleven so the earth census below
+    // stays clean. Under every cap edge a two-row contact seam (half and
+    // seven-tenths of the earth pixel) sits: the soft shadow line under each
+    // tread lip the look rounds kept asking for, painted on the face where
+    // the reference shows it instead of borrowed from vertex AO.
     for (let x = 0; x < TILE_SRC; x++) {
-      const depth = 3 + Math.floor(rand() * 3);
+      let depth = 9 + Math.floor(rand() * 3);
+      if (rand() < 0.25) depth += 1 + Math.floor(rand() * 2);
+      depth = Math.min(depth, 11);
       for (let y = 0; y < TILE_SRC; y++) {
         const i = y * TILE_SRC + x;
-        const isGrass = y < depth || (y === depth && rand() < 0.3);
-        if (isGrass) {
+        if (y < depth) {
           put(i, shade(palette.grass, 0.86 + rand() * 0.22));
+        } else if (y === depth || y === depth + 1) {
+          const c = dirtPixel(palette, rand);
+          // Round 5: the contact seam softened. At 0.5/0.7 the seam rows mip
+          // averaged into the near-black slits the round-4 judge read as
+          // holes on the shaded slope; the reference keeps its cap seam a
+          // soft shade, not a cut.
+          const f = y === depth ? 0.62 : 0.78;
+          put(i, [c[0] * f, c[1] * f, c[2] * f]);
         } else {
-          let f = 0.9 + rand() * 0.2;
-          const roll = rand();
-          if (roll < 0.08) f *= 0.8; // dark pebble
-          else if (roll < 0.14) f *= 1.24; // light pebble speck (fix 6)
-          put(i, shade(palette.dirt, f));
+          put(i, dirtPixel(palette, rand));
         }
       }
     }
   } else if (kind === "dirt") {
-    // Earth: even brown with dark pebbles and light pebble specks. The
-    // light specks came back in round 3 (fix 6): the warmth pass had
-    // flattened them to 1.15, too faint to read at capture distance.
-    for (let i = 0; i < TILE_SRC * TILE_SRC; i++) {
-      let f = 0.9 + rand() * 0.2;
-      const roll = rand();
-      if (roll < 0.08) f *= 0.78;
-      else if (roll < 0.14) f *= 1.24;
-      put(i, shade(palette.dirt, f));
+    // Earth: brown base with dense pebbles, light pebble specks, rare
+    // white grit and six soil clumps, at the reference's fine grain.
+    // Round 6: the clumps were three-pixel squares, which at closeup scale
+    // (a face spans the frame) read as pebble CLUSTERS against the
+    // reference's salt-and-pepper. They shrink to single pixels and lose a
+    // shade of contrast; the per-pixel jitter in dirtPixel carries the grain.
+    const clumps = [];
+    for (let c = 0; c < 6; c++) {
+      clumps.push({
+        x: Math.floor(rand() * TILE_SRC),
+        y: Math.floor(rand() * TILE_SRC),
+        f: rand() < 0.5 ? 1.08 : 0.92,
+      });
+    }
+    for (let y = 0; y < TILE_SRC; y++) {
+      for (let x = 0; x < TILE_SRC; x++) {
+        let cf = 1;
+        for (const cl of clumps) {
+          if (x === cl.x && y === cl.y) cf = cl.f;
+        }
+        const c = dirtPixel(palette, rand);
+        put(y * TILE_SRC + x, [clamp255(c[0] * cf), clamp255(c[1] * cf), clamp255(c[2] * cf)]);
+      }
     }
   } else {
-    // Stone: grey plates divided by CONNECTED dark crack veins. Round-4
-    // residual 3: speckle alone read plain beside the reference
-    // cracked-pebble stone, so three walks cross the tile (two down, one
-    // across) and each wraps in its own column/row, which keeps the vein
-    // continuous when the tile repeats over a block face. A half-width
-    // shoulder darkens the plate edges beside a vein so the plates read as
-    // separate facets; the plate interiors carry the light specks.
-    const cracked = new Set();
-    const shoulder = new Set();
-    const at = (x, y) => {
-      const wx = ((x % TILE_SRC) + TILE_SRC) % TILE_SRC;
-      const wy = ((y % TILE_SRC) + TILE_SRC) % TILE_SRC;
-      return wy * TILE_SRC + wx;
+    // Stone: light cool-grey cobble. Nine wrapped cell seeds divide the tile
+    // into rounded cells (toroidal distance, so the pattern wraps on every
+    // face); the cracks are ONE pixel wide at low contrast (the reference's
+    // thin polygonal cells) and the cell rims sit one soft shade dark, not
+    // two (round 4: 0.34-black two-pixel mortar read as thick black
+    // squiggles on dark charcoal).
+    const seeds = [];
+    for (let s = 0; s < 9; s++) {
+      seeds.push({ x: rand() * TILE_SRC, y: rand() * TILE_SRC, f: 0.92 + rand() * 0.12 });
+    }
+    const cellOf = (x, y) => {
+      let best = 0;
+      let bestD = Infinity;
+      let second = Infinity;
+      for (let s = 0; s < seeds.length; s++) {
+        const dx = Math.abs((((x - seeds[s].x) % TILE_SRC) + TILE_SRC * 1.5) % TILE_SRC - TILE_SRC / 2);
+        const dy = Math.abs((((y - seeds[s].y) % TILE_SRC) + TILE_SRC * 1.5) % TILE_SRC - TILE_SRC / 2);
+        const d = dx * dx + dy * dy;
+        if (d < bestD) {
+          second = bestD;
+          bestD = d;
+          best = s;
+        } else if (d < second) second = d;
+      }
+      return { cell: best, rim: second - bestD < 2.6 };
     };
-    // Two vertical walks (one column per row) and one horizontal walk (one
-    // row per column), each jittering sideways as it goes. Every walk closes
-    // on its own start column/row, so the vein stays continuous where the
-    // tile repeats over the next block face.
-    const verticals = [];
+    const cracked = new Set();
+    const at = (x, y) =>
+      (((y % TILE_SRC) + TILE_SRC) % TILE_SRC) * TILE_SRC + (((x % TILE_SRC) + TILE_SRC) % TILE_SRC);
+    // Two vertical walks (one column per row) and one horizontal walk, each
+    // jittering sideways; every walk closes on its own start column/row, so
+    // a crack stays continuous where the tile repeats over the next face.
     for (let w = 0; w < 2; w++) {
       let x = Math.floor(rand() * TILE_SRC);
       const wrap = x;
-      const col = new Array(TILE_SRC);
       for (let y = 0; y < TILE_SRC; y++) {
-        col[y] = x;
+        // Round 5: one pixel of crack, low contrast. Two pixels of mortar at
+        // this tile scale read as thick squiggles at block scale; the
+        // reference cracks are hairline polygonal cells.
+        cracked.add(at(x, y));
         if (y < TILE_SRC - 1 && rand() < 0.45) x = (x + (rand() < 0.5 ? 1 : TILE_SRC - 1)) % TILE_SRC;
       }
-      col[TILE_SRC - 1] = wrap; // close the wrap: stacked faces stay cracked
-      verticals.push(col);
+      cracked.add(at(wrap, 0));
     }
-    const horizontal = new Array(TILE_SRC);
-    {
+    // Two horizontal walks: one per course of cobbles, so every cell row
+    // meets its mortar. One walk left whole courses without a seam.
+    for (let w = 0; w < 2; w++) {
       let y = Math.floor(rand() * TILE_SRC);
       const wrap = y;
       for (let x = 0; x < TILE_SRC; x++) {
-        horizontal[x] = y;
+        cracked.add(at(x, y));
         if (x < TILE_SRC - 1 && rand() < 0.45) y = (y + (rand() < 0.5 ? 1 : TILE_SRC - 1)) % TILE_SRC;
       }
-      horizontal[TILE_SRC - 1] = wrap;
+      cracked.add(at(0, wrap));
     }
-    for (const col of verticals) {
-      for (let y = 0; y < TILE_SRC; y++) cracked.add(at(col[y], y));
-    }
-    for (let x = 0; x < TILE_SRC; x++) cracked.add(at(x, horizontal[x]));
-    for (const i of cracked) {
-      const x = i % TILE_SRC;
-      const y = (i - x) / TILE_SRC;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const j = at(x + dx, y + dy);
-        if (!cracked.has(j) && rand() < 0.5) shoulder.add(j);
+    for (let y = 0; y < TILE_SRC; y++) {
+      for (let x = 0; x < TILE_SRC; x++) {
+        const i = y * TILE_SRC + x;
+        if (cracked.has(i)) {
+          put(i, shade(palette.stone, 0.58));
+          continue;
+        }
+        const { cell, rim } = cellOf(x, y);
+        let f = rim ? 0.78 : seeds[cell].f;
+        if (!rim && rand() < 0.06) f *= 1.14; // light speck on the plates
+        put(i, shade(palette.stone, f));
       }
-    }
-    for (let i = 0; i < TILE_SRC * TILE_SRC; i++) {
-      let f;
-      if (cracked.has(i)) f = 0.6;
-      else if (shoulder.has(i)) f = 0.8;
-      else {
-        f = 0.96 + rand() * 0.1;
-        if (rand() < 0.05) f *= 1.18; // light speck on the plates
-      }
-      put(i, shade(palette.stone, f));
     }
   }
   return px;
+}
+
+// One dirt pixel of the earth rows: base brown with dark pebbles, light
+// pebble specks and rare white grit, shared by the dirt tile and the
+// grass-side cap so both earth surfaces read the same (ticket 312).
+// Round 7 (confirmed delta 5): the reference lit wall keeps 39% of its
+// pixels under 0.78 of the median with lumSd 53.1 — dense pebble grain.
+// The round-6 grain was a +-10% base with sparse specks (tile lumSd 15.8,
+// dark share near zero). Pebbles now carry 30% of the pixels at two
+// contrast directions (nearly four pixels in ten), the base swings wider,
+// so the face reads grain at capture scale instead of a flat wash.
+function dirtPixel(palette, rand) {
+  const roll = rand();
+  let f;
+  // Round 7 (confirmed delta 5): the reference cliff face carries dense
+  // pebble grain (sample-reference dirtWallLit darkShare 0.39); the round-6
+  // paint rendered 0.00-0.08 dark pixels under the key. The dark band widens
+  // and deepens, the light band and base swing widen with it: grain the eye
+  // and the mip-filtered capture both read.
+  if (roll < 0.34) f = 0.3 + rand() * 0.06; // dark pebble
+  else if (roll < 0.42) f = 1.02 + rand() * 0.06; // light pebble
+  else if (roll < 0.44) return [204, 176, 118]; // warm grit speck
+  else f = 0.8 + rand() * 0.3; // base swing
+  // Per-pixel hue jitter: the reference cliff face mixes yellow, orange
+  // and dark earth pixels, not one tint at three brightnesses.
+  return [
+    clamp255(palette.dirt[0] * f),
+    clamp255(palette.dirt[1] * f * (0.92 + rand() * 0.2)),
+    clamp255(palette.dirt[2] * f * (0.8 + rand() * 0.35)),
+  ];
 }
 
 // Build the atlas canvas and the UV rectangles the box faces map onto.

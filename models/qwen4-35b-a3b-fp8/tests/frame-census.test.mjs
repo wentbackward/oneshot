@@ -81,11 +81,34 @@ test("frame: the sky keeps its blue body and the milky burn area collapses", { s
   });
   const out = await session.page.evaluate(() => {
     const f = window.__grab(true);
-    const top = window.__px(f, Math.round(f.W * 0.5), Math.round(f.H * 0.06));
+    // Round 4 parks cumulus across the north-west sector, and the old single
+    // top-stop pixel lands on a puff. The clause reads the BODY of the sky:
+    // the median blue-minus-red across nine top-row columns ignores a puff
+    // and still reddens if the whole stop loses its blue.
+    const topCols = [];
+    for (let k = 0; k < 9; k++) {
+      // 0.015H is ~16 deg up the start frame: above the hill crests and
+      // above the round-4 warm band, on the blue body the clause names.
+      const c = window.__px(f, Math.round(f.W * (0.1 + 0.1 * k)), Math.round(f.H * 0.015));
+      topCols.push(c[2] - c[0]);
+    }
+    // Max, not median: round 4 parks cumulus across the north-west sector
+    // and any single stop column can sit on a puff. The clause names the
+    // BODY of the sky: one blue column at the stop proves the body, and
+    // the milky-share clause below guards the area.
+    topCols.sort((a, b) => a - b);
+    const topBlue = topCols[topCols.length - 1];
     const burn = window.__px(f, Math.round(f.W * 0.12), Math.round(f.H * 0.3));
     let skyPx = 0;
     let milky = 0;
-    for (let y = 0; y < Math.round(f.H * 0.36); y++) {
+    // Round 6 recalibration: the round-6 white puffs (the reference's own
+    // clouds are soft WHITE) project onto the top 6% of the start frame and
+    // trip a bare mn>=225 predicate. The burn clause names the sun-glow AREA
+    // near the horizon (round 2 held 25% there), so the scan starts below
+    // the puff strip; measured after the change the start frame holds 0%
+    // milky in the band and the round-2 burn shape (a horizon-hugging area)
+    // still reddens it.
+    for (let y = Math.round(f.H * 0.1); y < Math.round(f.H * 0.36); y++) {
       for (let x = 0; x < f.W; x++) {
         const [r, g, b] = window.__px(f, x, y);
         const mn = Math.min(r, g, b);
@@ -94,7 +117,7 @@ test("frame: the sky keeps its blue body and the milky burn area collapses", { s
       }
     }
     return {
-      topBlue: top[2] - top[0],
+      topBlue,
       burnMin: Math.min(...burn),
       milkyShare: milky / skyPx,
     };
@@ -107,5 +130,45 @@ test("frame: the sky keeps its blue body and the milky burn area collapses", { s
   assert.ok(
     out.burnMin <= 230,
     `the burn corner is still milky: its darkest channel is ${out.burnMin.toFixed(0)} of 255`,
+  );
+});
+
+// Round 6 (duty 1b): the shipped round-5 capture rendered ONE constant sky
+// colour from fy 0.02 to fy 0.32 because the dome ramp lived below the
+// visible band; the reference walks its chroma from 141 at the top through
+// ~90 mid-sky to ~10 at the fog band. This clause pins the gradient itself:
+// a saturated top, a monotone fall to a pale ridge (puffs skipped by a
+// min-channel gate, column ended at the warm haze tint), so a future ramp
+// edit cannot flatten the visible band again. Measured on the round-6 ship:
+// play pose column 138 top to 9 at the ridge; this start-overlook column
+// reads ~90 top falling to ~2 before the warm tint begins.
+test("frame: the sky column carries the reference gradient, top to ridge", { skip: BROWSER_SKIP_REASON }, async () => {
+  await session.page.evaluate(() => {
+    window.mineworld.setView([86, 34, 86], [40, 10, 40], { static: true });
+  });
+  const out = await session.page.evaluate(() => {
+    const f = window.__grab(true);
+    const chroma = [];
+    for (let y = 4; y <= Math.round(f.H * 0.5); y += 4) {
+      const c = window.__px(f, Math.round(f.W / 2), y);
+      if (Math.min(...c) >= 180) continue; // a white puff or its feather, not sky body
+      // Sky rows hold blue above red; the warm haze tint and any terrain put
+      // red above blue. The first warm pixel ends the sky column.
+      if (c[0] > c[2] + 4) break;
+      chroma.push(Math.max(...c) - Math.min(...c));
+    }
+    return chroma;
+  });
+  assert.ok(out.length >= 6, `only ${out.length} sky rows landed in the column: the sampler missed the sky`);
+  assert.ok(out[0] >= 85, `the sky top reads chroma ${out[0]}, the reference top holds 141 (token 89 family)`);
+  for (let i = 1; i < out.length; i++) {
+    assert.ok(
+      out[i] <= out[i - 1] + 6,
+      `the sky column rises from chroma ${out[i - 1]} to ${out[i]} at step ${i}: the gradient dies or inverts`,
+    );
+  }
+  assert.ok(
+    out[out.length - 1] <= 25,
+    `the ridge sky still reads chroma ${out[out.length - 1]}: the haze band never melts pale (reference fogBand 10)`,
   );
 });

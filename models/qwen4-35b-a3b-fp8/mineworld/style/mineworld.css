@@ -335,10 +335,22 @@ body:has(.overlay:not([hidden])) .hud {
   height: var(--space-5);
 }
 
+/* One box, two fills (look round 2 finding 8): the native skin draws a
+   bare white square when off and a ticked accent box when on — two styles
+   on one control. The native skin is off here; both states wear the same
+   token border and the same size, and only the fill swaps, from the
+   raised-panel token to the accent. */
 .setting-switch {
+  appearance: none;
   flex: none;
   width: var(--space-5);
   height: var(--space-5);
+  border: var(--border-width) solid var(--color-text-quiet);
+  background: var(--color-raised);
+}
+
+.setting-switch:checked {
+  background: var(--color-accent);
 }
 
 .setting-input:focus-visible {
