@@ -44,6 +44,20 @@ export const FULLSCREEN_TIMEOUT_MS = 8_000;
 export const PHASE_TIMEOUT_MS = 10_000;
 export const LOCK_TIMEOUT_MS = 2_500;
 
+// Waits for the simulation's phase to reach `want` — the signal the product
+// exposes for "the world is running" (ticket #328). Polls on a 50 ms
+// interval, never a single read: the Enter-on-New-world proof read the
+// phase once right after the seed flipped and caught a stale "paused"
+// under load (review-326 measured 3 fails in 7 runs at that read). Bounded;
+// rejects on timeout — a phase that never arrives is a failure, not a wait.
+export async function waitForPhase(page, want, timeoutMs = PHASE_TIMEOUT_MS) {
+  await page.waitForFunction(
+    (w) => window.mineworld.phase === w,
+    { timeout: timeoutMs, polling: 50 },
+    want,
+  );
+}
+
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",

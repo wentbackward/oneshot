@@ -66,6 +66,67 @@ async function waitForHelp(page, open, timeoutMs = 8000) {
   );
 }
 
+// Waits for the hook's fullscreen flag to equal `want` (ticket #328): the
+// flag is the signal the fullscreenchange handler reconciles, and it lands
+// after the DOM state — measured lag 2-488 ms in the bounded reproduction,
+// ~500 ms under the reviewers' load. The F-key proof reads the flag only
+// after this wait, never off the DOM settle alone.
+async function waitForFullscreenFlag(page, want, timeoutMs = 8000) {
+  await page.waitForFunction(
+    (w) => window.mineworld.fullscreen === w,
+    { timeout: timeoutMs, polling: 50 },
+    want,
+  );
+}
+
+// --- the fullscreen-flag wait guards (ticket #328) ----------------------------
+
+// The F-key proof reads the hook's fullscreen flag off the DOM settle
+// alone; the fullscreenchange handler reconciles the flag later (measured
+// lag 2-488 ms in the bounded reproduction, ~500 ms under the reviewers'
+// load). These guards pin the replacement wait — poll the flag until it
+// reconciles, bounded — node-side, without a browser. The fake page's
+// waitForFunction polls the real predicate against the shimmed window and
+// honours the wait's bound, so a single stale read fails the guard for the
+// right reason.
+function fakeFlagPage(onPoll) {
+  return {
+    waitForFunction: async (pred, opts, arg) => {
+      const start = Date.now();
+      for (;;) {
+        if (onPoll) onPoll();
+        if (pred(arg) === true) return;
+        if (Date.now() - start >= opts.timeout) throw new Error("TimeoutError: signal never landed");
+        await new Promise((resolve) => setTimeout(resolve, 1));
+      }
+    },
+  };
+}
+
+test("help: the fullscreen-flag wait polls until the flag reconciles instead of reading it once", async () => {
+  globalThis.window = { mineworld: { fullscreen: false } };
+  let polls = 0;
+  const fakePage = fakeFlagPage(() => {
+    polls += 1;
+    if (polls === 4) globalThis.window.mineworld.fullscreen = true; // the reconciliation lands on the fourth poll
+  });
+  try {
+    await waitForFullscreenFlag(fakePage, true, 5000);
+    assert.ok(polls >= 4, `the wait must poll until the flag reconciles, it polled ${polls} time(s)`);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("help: the fullscreen-flag wait fails at its bound when the flag never reconciles", async () => {
+  globalThis.window = { mineworld: { fullscreen: false } };
+  try {
+    await assert.rejects(() => waitForFullscreenFlag(fakeFlagPage(), true, 20), /TimeoutError/);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
 // Establishes the suite's shared premise: the start screen is up. A proof
 // that crashed mid-panel must not poison the next one (the suite's
 // contract: every proof establishes its own premise).
@@ -318,10 +379,17 @@ test("help: the F key toggles full screen from the start screen and the hook fla
     granted = false; // the browser refused the request (the ticket's fallback clause)
   }
   if (granted) {
+    // The flag is the reconciled signal: the fullscreenchange handler
+    // writes it after the DOM state lands (measured lag 2-488 ms, ticket
+    // #328). Wait for the flag itself before reading it, in both
+    // directions; the DOM waits above stay as the branch decision and the
+    // state witness. The assertions are unchanged.
+    await waitForFullscreenFlag(page, true);
     assert.equal(await page.evaluate(() => window.mineworld.fullscreen), true,
       "the hook's fullscreen flag follows the full screen state");
     await page.keyboard.press("KeyF");
     await page.waitForFunction(() => !document.fullscreenElement, { timeout: 8000, polling: 50 });
+    await waitForFullscreenFlag(page, false);
     assert.equal(await page.evaluate(() => window.mineworld.fullscreen), false,
       "the second F clears both the state and the flag");
   } else {
