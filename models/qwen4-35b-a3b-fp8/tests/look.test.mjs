@@ -245,7 +245,7 @@ test("stand: ten seconds on a slope keep the player above the terrain", { skip: 
   const page = session.page;
   await respawn(page);
   const slope = findSlopeNeighbour();
-  assert.ok(slope, "the chosen spawn must stand on a slope (a one-block step neighbour)");
+  assert.ok(slope, "the chosen spawn must stand on a slope (a one- or two-block step neighbour)");
   const s0 = await readState(page);
   assert.ok(Math.abs(s0.y - SPAWN_FEET) <= 0.05, "the player stands on the column top");
   for (let second = 1; second <= 10; second++) {

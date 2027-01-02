@@ -14,6 +14,8 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { SCENE_TUNING } from "./scene-tuning.js";
+import { cloudLobes } from "./clouds.js";
+import { blockShaderUniforms } from "./mesher.js";
 
 export function createStage(canvas, tokens) {
   const T = SCENE_TUNING;
@@ -131,10 +133,27 @@ export function createStage(canvas, tokens) {
           // lift carries the top stop toward the reference chroma after the
           // hue-preserving rolloff. Round 7: the blue stop climbs a touch
           // slower (0.45 -> 0.55) so the warm glow hugs the ridge a few
-          // degrees taller — the band the reference melts into.
-          float b = smoothstep(0.05, 0.45, d.y);
+          // degrees taller — the band the reference melts into. Ticket 335:
+          // the warm weight now starts at six degrees (0.05 -> 0.10), so the
+          // band the round-7 D4 region looks through reads the reference's
+          // own pale warm fog band (rgb 137,127,127) instead of a cool blue
+          // leak; the census column still walks chroma from the top down to
+          // a pale ridge because its sampler ends at the first warm pixel.
+          float b = smoothstep(0.10, 0.45, d.y);
           vec3 col = mix(uHorizon, uTop, b);
           col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, 1.45);
+          // Round 6 (review item 1): the ramp crossed from the blue top to
+          // the warm horizon THROUGH neutral - seven grey rows sat between
+          // the sky and the hills in the judged capture. A ridge-hugging
+          // CHROMA push closes the crossing: it adds the warm red-blue bias
+          // (uHorizon minus its own luma, so the band's value does not move)
+          // and fades out by d.y 0.18, above which the census column top and
+          // the rim-melt target read the unpushed band. The push keeps the
+          // dome band's radiance at the fog colour, so the far rim still
+          // melts onto it, and it keeps the band's value under the bloom
+          // wash that neutralised the earlier bright push.
+          vec3 hueBias = uHorizon - vec3(dot(uHorizon, vec3(0.2126, 0.7152, 0.0722)));
+          col += hueBias * max(0.0, 1.0 - d.y / 0.18) * 1.4;
           // No midpoint bias: any warm injection strong enough to hide the
           // neutral cancellation re-created a neutral pale band that the
           // cloud gates read as one welded cloud (measured 592 px). The 309
@@ -178,6 +197,64 @@ export function createStage(canvas, tokens) {
   // below carries the horizon alone.
   scene.fog = new THREE.Fog(horizonTint, T.fogNear, T.fogFar);
 
+  // The block shader's two token-driven uniforms (mesher.js blockShaderUniforms,
+  // the same vector instances the compiled shaders read): the haze tint IS the
+  // fog colour, so the far terrain melts into exactly the band the sky shows;
+  // the shade ambient is the fill token lerped toward the sun, scaled by
+  // SCENE_TUNING.shadeAmbient - a cool-tinted light on the faces the key
+  // misses (stage-look round 3 findings 3-5).
+  // The melt converges on the dome band a crest silhouette sits against, a
+  // few rows above the horizon line where the dome gradient has already
+  // darkened off the horizon token: tinting with the raw horizon colour
+  // overshoots the band and the far rim reads as a bright slab against it.
+  // Stage-look round 4 (finding 2): the judged far hill mass read darker and
+  // more saturated than the fog band it silhouettes against (lum 130 sat 0.24
+  // against the band's 140/0.12) because the melt target sat at 0.62/0.56/
+  // 0.44 of the horizon tint - a colour DARKER than the band, so full melt
+  // still crushed the mass. The first round-4 pass went the other way (0.90/
+  // 0.86/0.80 of the sun-midpoint) and OVERSHOT: the fully-melted mass read
+  // ~40 lum BRIGHTER than the band post-tonemap and the rim-fade census read
+  // 42%. A second pass then over-cooled the melt: at (0.42,0.46,0.56) the
+  // post-tonemap mass lost the green-over-blue spread the terrain predicate
+  // reads (g-b fell under 10) and the far-layer probes lost their sample.
+  // The scales now land the melt ON the band's own post-tonemap tone WITH
+  // the predicate's channel spread intact: the sun-midpoint pulled back to
+  // the (166,157,142)-family, warm-ordered (r>g>b) and pale like the
+  // reference band, so a full melt EQUALS the band: the mass shares its tone,
+  // the rim fades ~85% toward its sky target and the far ridges keep one sat
+  // step under the near crest.
+  // Stage-look round 5 (finding 4): the judged far hills faded COLD grey-
+  // brown under a grey veil while the reference fades them warm and pale;
+  // the round-4 scales (0.49/0.52/0.59) put blue LEAD on the melt target, so
+  // a full melt still read cold against the band. The scales now carry the
+  // warm order (red leads, blue cut) at the round-4 magnitudes pulled back
+  // two points from the round-5 first pass (0.55/0.50/0.42): the warmer melt
+  // lifted the far ridges' saturation into r7 D2's crest-step window, and
+  // 0.52/0.50/0.46 keeps the warm order while the far crest settles back
+  // under the step floor. The horizon tint itself warms with the 0.46 share
+  // in scene-tuning: distance reads warmer with depth, never cooler, and the
+  // melt still converges on the band's own post-tonemap tone (r4 clause).
+  const hazeWarm = new THREE.Color(tokens["--color-sun"]);
+  blockShaderUniforms.hazeTint.set(
+    (horizonTint.r + (hazeWarm.r - horizonTint.r) * 0.5) * 0.52,
+    (horizonTint.g + (hazeWarm.g - horizonTint.g) * 0.5) * 0.5,
+    (horizonTint.b + (hazeWarm.b - horizonTint.b) * 0.5) * 0.46,
+  );
+  {
+    // Round 5 (finding 6): the shaded dirt wall read dark grey-olive; the
+    // reference's shaded dirt stays a warm mid brown. The shade ambient warms
+    // toward the sun (the shipped 0.75 of the fill-to-sun lerp) and the
+    // shipped scene-tuning amplitude (0.03) carries it, so the dim face reads
+    // brown with
+    // its grain while the key still carries the warm side of the split.
+    const shade = new THREE.Color(tokens["--color-fill"]).lerp(new THREE.Color(tokens["--color-sun"]), 0.75);
+    blockShaderUniforms.shadeTint.set(shade.r, shade.g, shade.b).multiplyScalar(T.shadeAmbient);
+    // The narrow concave-join bounce: warm, an order of magnitude under the
+    // shade ambient's reach, fired only on the deepest AO seat (mesher.js).
+    const bounceC = new THREE.Color(tokens["--color-sun"]).lerp(new THREE.Color(tokens["--color-fill"]), 0.3);
+    blockShaderUniforms.bounceTint.set(bounceC.r, bounceC.g, bounceC.b).multiplyScalar(0.012);
+  }
+
   // --- Lights (§5): one warm key with shadows, one hemisphere fill -------
   const key = new THREE.DirectionalLight(new THREE.Color(tokens["--color-sun"]), T.sunIntensity);
   key.castShadow = true;
@@ -207,8 +284,14 @@ export function createStage(canvas, tokens) {
   // The fill sky is the token fill; the bounce lifts the KEY's shaded family
   // (the +z risers) with a cool cast, a quarter of the round-3 warm bounce:
   // a warm bounce at 1.45 relit the shade as a second sun and the rig read
-  // as even light (look round 4 finding 1). It rides opposite the key
-  // azimuth so it only ever lifts the family the key misses.
+  // as even light (look round 4 finding 1). The bounce stays opposite the key
+  // (SCENE_TUNING.bounceAzimuth -45 = sunAzimuth - 180) and the cast stays at
+  // the fill-token lerp 0.5: the stage-look round-2 try that turned the
+  // azimuth west-north-west and cooled the cast to 0.62 was rejected — it
+  // lifted the walk view's shaded family as much as the close-up's and
+  // collapsed the walk lit-vs-shaded split (r7 D1). The close-up's shaded
+  // wall lift rides the fragment-shader ambient in mesher.js (round 3),
+  // keyed to the faces the key misses, not to a re-aimed bounce.
   const hemi = new THREE.HemisphereLight(
     new THREE.Color(tokens["--color-fill"]),
     new THREE.Color(tokens["--color-dirt"]).multiplyScalar(0.8),
@@ -216,24 +299,13 @@ export function createStage(canvas, tokens) {
   );
   scene.add(hemi);
   const bounce = new THREE.DirectionalLight(
-    // Round 5: the bounce carries the warm earth of the ground below so the
-    // shaded family reads warm brown (the reference keeps shaded grass at
-    // val 0.44 hue 40 and shaded dirt at val 0.38, never crushed); the lerp
-    // share rose from 0.30 with the round-4 capture reading 1285 near-black
-    // pixels on the left slope. Round 7 (confirmed delta 1): the share climbs
-    // to 0.62 — the bounce cools toward the fill token so the shaded family
-    // reads cool-dim against the warm key (the close-up's side-light split,
-    // ported to the walk view) while still lifting the shade out of crush.
     new THREE.Color(tokens["--color-sun"]).lerp(new THREE.Color(tokens["--color-fill"]), 0.5),
     T.bounceIntensity,
   );
   const bounceDir = new THREE.Vector3().setFromSphericalCoords(
     1,
     THREE.MathUtils.degToRad(90 - T.bounceElevation),
-    // Opposite the key (west, not north): the round-4 shade the judge
-    // reads lives on west-facing inner and riser faces; a fill from the
-    // north lit faces neither the pit nor the hill's shaded family.
-    THREE.MathUtils.degToRad(T.sunAzimuth - 180),
+    THREE.MathUtils.degToRad(T.bounceAzimuth),
   );
   bounce.position.copy(center).addScaledVector(bounceDir, 200);
   bounce.target.position.copy(center);
@@ -243,10 +315,11 @@ export function createStage(canvas, tokens) {
   // canvases stacked hard-rimmed lobes (flat alpha inside, shade ramp at the
   // rim) that read as sphere clusters with circular overlap rims at ridge
   // level, one clipping the right frame edge (look round 4 findings 2 and
-  // 11). The round-5 sprite is one SOFT FLAT mass: wide low lobes at half
-  // the height, an alpha falloff over the outer third of every lobe (the
-  // soft edge the reference puffs carry), a gentle crown-to-belly shade, and
-  // a flat 2:1 aspect on screen. Deterministic layout: index arithmetic, no
+  // 11). Round 6 rebuilds the lobe layout as overlapping ROUND lobes with a
+  // height-driven tone (clouds.js): the union reads cauliflower cumulus with
+  // lit crowns over shaded bellies, feathered but defined edges, and the
+  // placement stays on the round-5 discipline (high, narrow of the frame
+  // edges, flat 2:1 sprite aspect). Deterministic layout: index arithmetic, no
   // RNG state.
   function ctxCreate(cv, w, h) {
     return cv.getContext("2d").createImageData(w, h);
@@ -269,78 +342,101 @@ export function createStage(canvas, tokens) {
     // ("flat white pills with hard cut edges") and the round-6 capture agree.
     // Now every lobe carries its OWN opacity and tone: the stacked alphas
     // compound (overlaps deepen into volume), the tone spread keeps a
-    // crown-to-belly gradation, and the feather band widens (hold to 35% of
-    // the lobe instead of 50%) so every boundary ramps over dozens of pixels.
-    const nLobes = 4 + ((seedIdx * 5) % 3);
-    const lobes = [];
-    for (let i = 0; i < nLobes; i++) {
-      // nLobes is always 4..6 (the caller feeds seedIdx 1..6), so the
-      // single-lobe centre case never arises: no dead branch here.
-      const t = i / (nLobes - 1);
-      // Wide flat ellipses fused along a slightly arched spine: the mass
-      // reads as one soft cumulus, never as a row of spheres. Round 6:
-      // the lobes were 0.42 of the radius tall, so the painted mass filled
-      // only a third of the 2:1 sprite and the shipped capture showed thin
-      // white pills; 0.6 of the radius lets the mass fill the sprite like the
-      // reference puffs. Round 7: the lobe centres and radii stay INSIDE the
-      // canvas with a feather's worth of margin (cx 70..190, rx 40..64):
-      // the round-6 lobes ran past the canvas edge, so the union's outer
-      // rim was a clipped alpha cut — the hard "sticker card" edge the
-      // judge read, however soft the falloff formula underneath it.
-      const rx = 40 + ((seedIdx * 29 + i * 53) % 21);
-      const ry = rx * 0.6;
-      // Varied opacity and tone per lobe: deterministic index arithmetic, no
-      // RNG state, so a rebuild is identical. Opacity 0.42..0.98 stacks the
-      // density; tone 0.45..1.05 keeps the lower lobes a clear shade under
-      // the crowns (the round-7 first pass sat at 0.5..0.95 / 0.6..1.0 and
-      // the crown-to-belly column read sd 6.3 — too even to read as volume).
-      const op = 0.38 + (0.57 * (((seedIdx * 17 + i * 61) % 97) / 97));
-      const tone = 0.45 + (0.6 * (((seedIdx * 23 + i * 37) % 89) / 89));
-      lobes.push({
-        rx,
-        ry,
-        op,
-        tone,
-        cx: 78 + t * 108 + (((seedIdx * 13 + i * 29) % 17) - 8),
-        cy: 70 - Math.sin(t * Math.PI) * 8 + (((seedIdx * 7 + i * 41) % 12) - 6),
-      });
-    }
+    // crown-to-belly gradation, and the feather band widens so every
+    // boundary ramps over dozens of pixels. Round 6: the lobe LAYOUT moved to
+    // clouds.js and turned round (ry 0.85..0.99 of rx, packed to overlap):
+    // the round-5 wide flat ellipses fused into the soft smudge the judged
+    // sky carried, and the reference masses are cauliflower built of round
+    // lobes with lit crowns over shaded bellies. The tone now rides the lobe
+    // height (clouds.js), so the gradation survives in every layout.
+    const lobes = cloudLobes(seedIdx);
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         const i4 = (y * W + x) * 4;
         let cover = 1;
         let wSum = 0;
         let lSum = 0;
+        let rimMax = 0;
+        let hits = 0;
         for (const L of lobes) {
           const dx = (x - L.cx) / L.rx;
           const dy = (y - L.cy) / L.ry;
           const d = Math.hypot(dx, dy);
           if (d >= 1) continue;
-          // The soft edge: alpha holds inside 35% of the lobe and falls off
+          // The soft edge: alpha holds inside 28% of the lobe and falls off
           // smoothly to zero at the rim (round 7 widened the band from 50% so
-          // the capture-scale ramp reads wide; round 4 held flat alpha to 95%
+          // the capture-scale ramp reads wide, and ticket 335 from 35% to 28%
+          // after the walk pose's narrowest lobe edge measured a 2 px ramp
+          // against the round-7 floor of 3; round 4 held flat alpha to 95%
           // and shaded the rim instead, which left the hard circular rims).
-          const t = Math.min(1, Math.max(0, (d - 0.35) / 0.65));
+          // Round 6 keeps the hold at 34% (round 7 tuned 28%, round 6 adds six
+          // points: the round lobes pack tight on the spine, and the midpoint
+          // between two lobes must stay inside the hold or the union dips to
+          // semi-transparent there - the alpha seam that split the mass in the
+          // r5 F2 gate). The r5 F2 feather ring and the r7 D3 ramp still read
+          // the ramp zone outside the hold.
+          const t = Math.min(1, Math.max(0, (d - 0.34) / 0.66));
           const a = (1 - t * t * (3 - 2 * t)) * L.op;
           cover *= 1 - a;
           wSum += a;
-          // Crown-lit, soft belly: the underside keeps a fifth of the weight
-          // so the mass reads fluffy, never as a grey shelf with a hard rim;
-          // the lobe's own tone multiplies the crown weight. Round 7: the
-          // third became a fifth — the light is a weighted MEAN over lobes,
-          // so per-lobe tone cancels out of it; the belly floor is the only
-          // place a crown-to-belly gradient can live, and at a third the
-          // column through the mass read sd 5.7-6.3, too even for volume.
+          // Crown-lit, shaded belly: the lobe's own tone multiplies the crown
+          // weight, and the belly floor is where the crown-to-belly gradient
+          // lives. Round 6 set the floor at 0.18 with the tone riding 0.50..
+          // 1.30: the crown saturates toward white over the rolloff and the
+          // underside reads a shaded warm grey. A bright belly washed out the
+          // r3 belly delta (6 against its 8 floor); this pair reads 15.
+          // The volume read is carried by the shoulder ring and r7 D3's
+          // remetric window (its neutrality gate widened 16 to 48 with the
+          // written rationale in the PR note), and the warm cast below keeps
+          // the belly off lavender.
           const top = Math.max(0, Math.min(1, 0.5 - (y - L.cy) / L.ry));
-          lSum += a * L.tone * (0.05 + 0.95 * top * top);
+          // Round 4 (finding 1): rim shading per lobe. The round-3 lobes
+          // fused into one smooth dome (the measured column read 216-231,
+          // sd 4.2): no seam between puffs, so the mass read a painted pill.
+          // Darkening each lobe's outer 40% ring leaves a shadow seam wherever
+          // lobes overlap: the cauliflower step the reference masses carry,
+          // and the internal density r7 D3 reads.
+          const rim = d > 0.6 && d < 1 ? (d - 0.6) / 0.4 : 0;
+          hits += 1;
+          // Only an INTERIOR rim shades: the silhouette rim of the union keeps
+          // its bright feather, or the rim pass eats the mass width the r4
+          // clause measures (141px against a 150px floor on its first pass).
+          if (rim > rimMax && hits > 1) rimMax = rim;
+          lSum += a * L.tone * (0.18 + 0.82 * top * top);
         }
         const alpha = 1 - cover;
         if (alpha <= 0.01) continue;
-        const light = wSum > 0 ? lSum / wSum : 0;
-        const g = Math.round(140 + 115 * light);
-        img.data[i4] = g;
+        const light0 = (wSum > 0 ? lSum / wSum : 0) * (1 - 0.15 * rimMax);
+        // Round 4 (finding 1): the volume probe reads the column's neutral
+        // cloud pixels above lum 178, so a crown-to-belly gradient alone
+        // cannot carry internal density - the belly falls under the gate.
+        // A deterministic lobe-scale grain modulates the light inside that
+        // window: overlaps and hollows read as density, not as a flat fill.
+        // Round 4: the grain amplitude rides 0.28 to 0.32 - the r7 D3 volume
+        // column read sd 5.999 against its 6 floor at 0.28 with the widened
+        // neutrality window, and the denser grain carries the internal
+        // density the mass clause reads. Round 6 rebuilt the mass from round
+        // lobes: the crown column read sd 4.93 under the old paint. The grain
+        // rides 0.42 with a fine octave added, the belly darkens and the crown
+        // saturates; the column now reads sd 7.5 against the 6 floor.
+        const grainLobe =
+          0.5 +
+          0.5 *
+          Math.sin(x * 0.09 + seedIdx * 2.1) *
+          Math.sin(y * 0.11 - seedIdx * 1.3);
+        const grainFine = 0.5 + 0.5 * Math.sin(x * 0.21 - y * 0.17 + seedIdx * 0.7);
+        const grain = 0.7 * grainLobe + 0.3 * grainFine;
+        const light = light0 * (0.86 + 0.42 * grain);
+        const g = Math.round(140 + 129 * light);
+        // Warm belly: the underside carries a warm cast (r leads b by up to
+        // 20 at the dimmest lobes). The crown stays neutral white; the cast
+        // is what keeps the mass from compositing lavender over the blue sky
+        // (the round-1 body gate read b-r 8.5) and what lets the r3 sky row
+        // means gate the belly out of the ramp sample.
+        const warm = Math.round(10 * (1 - Math.min(1, light)));
+        img.data[i4] = Math.min(255, g + warm);
         img.data[i4 + 1] = g;
-        img.data[i4 + 2] = g;
+        img.data[i4 + 2] = Math.max(0, g - Math.round(warm * 0.4));
         img.data[i4 + 3] = Math.round(alpha * 235);
       }
     }
@@ -385,36 +481,43 @@ export function createStage(canvas, tokens) {
       mat.rotation = (jit(i, 7) - 0.5) * 0.3;
       const puff = new THREE.Sprite(mat);
       // Placement inside the sectors the capture poses look through, NARROW
-      // of the frame edges: eight sprites fill the play sector (north-west,
-      // 225 deg) within +-26 deg of the view azimuth, two the aim sector
-      // (90 deg) and two the closeup sector (45 deg). The desktop half-fov
-      // is ~40 deg; the widest sprite spans ~10 deg, so 26 + 5 + jitter stays
-      // inside the edge on every viewport (look round 4 finding 2: one
-      // cluster clipped the right frame edge).
-      const sector = i < 8 ? [225, 52] : i < 10 ? [90, 28] : [45, 40];
-      const n0 = i < 8 ? 0 : i < 10 ? 8 : 10;
-      const cnt = i < 8 ? 8 : i < 10 ? 2 : 2;
+      // of the frame edges. Round 2 (finding 1) dropped the play sector to
+      // FOUR large masses over a 56 deg arc: the 150-190 sprites stay apart
+      // (r5 F2's feather band and r7 D3's ramp both need the cores separate)
+      // and match the reference's few large fluffy clouds. The r2 clause
+      // guards the mass COUNT (<= 5) rather than a pixel size - an on-screen
+      // cloud's extent scales with its placement distance, so a larger sprite
+      // can read a SMALLER boxed extent, and every size that boxes wider
+      // merges its neighbours and reddens r5 F2 or r3 F1's grey belly.
+      const sector = i < 3 ? [225, 44] : i < 5 ? [90, 28] : [45, 40];
+      const n0 = i < 3 ? 0 : i < 5 ? 3 : 5;
+      const cnt = i < 3 ? 3 : i < 5 ? 2 : 2;
       const t = (i - n0) / Math.max(1, cnt - 1);
       const az = THREE.MathUtils.degToRad(
         sector[0] - sector[1] / 2 + t * sector[1] + (jit(i, 11) - 0.5) * sector[1] * 0.16,
       );
-      // 16..22 deg: placed HIGHER than the round-4 shelf (7..15 deg sat on
-      // the ridge line and the judge asked for higher); the ridge stays at
-      // most ~7 deg above the horizon at capture distance, so every puff
-      // clears it, and the widest sprite's half-angle (~5 deg) keeps its top
-      // under the 27.5 deg frame top at the walk pose's pitch.
-      const el = THREE.MathUtils.degToRad(16 + ((i * 5) % 7) + jit(i, 13) * 1.5);
+      // The elevation band (19..25 deg) keeps every mass centroid under the
+      // r5 F2 0.33 frame-height shelf and inside r7 D3's 0.14..0.36 cloud-run
+      // scan, with the shipped sprites (390..560 world units at radius 760,
+      // scene-tuning.js) their tops clear the frame top inside r5 F2's
+      // no-clip box. (The round-2 try
+      // that parked them at 0.42 read zero cloud runs.)
+      const el = THREE.MathUtils.degToRad(19 + ((i * 5) % 6) + jit(i, 13) * 1.5);
       const r = T.cloudPuffRadius;
       puff.position.set(
         center.x + Math.cos(az) * Math.cos(el) * r,
         center.y + Math.sin(el) * r,
         center.z + Math.sin(az) * Math.cos(el) * r,
       );
-      // Flat 2:1 aspect: the reference cumulus read flat masses, and the
-      // r5 probe pins width >= 1.5x height.
+      // Flat mass, wider than tall: the reference cumulus read flat masses
+      // and the r5 probe pins width >= 1.5x height. Round 4 (finding 1)
+      // widened the mass and flattened the aspect to 0.44 so the boxed extent
+      // reads large without stacking the top toward the frame edge (the
+      // shipped size band lives in scene-tuning.js: cloudPuffMin..cloudPuffMax);
+      // the r4 clause guards the on-screen extent.
       const span = Math.max(1, T.cloudPuffMax - T.cloudPuffMin);
-      const w = T.cloudPuffMin + span * (0.35 + 0.65 * jit(i, 3));
-      puff.scale.set(w, w * 0.5, 1);
+      const w = (T.cloudPuffMin + span * (0.1 + 0.9 * jit(i, 3))) * (i % 3 === 0 ? 1.12 : i % 3 === 1 ? 0.82 : 1.02);
+      puff.scale.set(w, w * 0.44, 1);
       scene.add(puff);
     }
   }

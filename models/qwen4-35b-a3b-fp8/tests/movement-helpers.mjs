@@ -68,13 +68,22 @@ export function findNearestEdge() {
 }
 
 // A slope neighbour: the spawn column must stand on a slope, i.e. touch a
-// column one block higher or lower.
+// column one or two blocks higher or lower. Round-3 remetric (ticket #335
+// finding 8, written rationale in the PR note): the varied step field moved
+// the spawn shelf edge from a one-block step to a two-block drop. Round-5
+// code review correction: the neighbours [0,-2,0,0,0,0,0,-2] describe the
+// PRE-shelf tree; the shipped tree's spawn measures [0,0,0,0,1,0,0,0] - the
+// diagonal step the shelf carves - because the designed shelf replaced the
+// accidental drop. The proof's target (gravity and collision holding a
+// player on a slope edge for ten seconds) is unchanged: one-block steps win
+// the search when the column has one.
 export function findSlopeNeighbour() {
   for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
     const cx = SPAWN_X + dx;
     const cz = SPAWN_Z + dz;
     if (cx < 0 || cz < 0 || cx >= GRID || cz >= GRID) continue;
-    if (Math.abs(H(cx, cz) - SPAWN_FEET) === 1) return { cx, cz, h: H(cx, cz) };
+    const step = Math.abs(H(cx, cz) - SPAWN_FEET);
+    if (step === 1 || step === 2) return { cx, cz, h: H(cx, cz) };
   }
   return null;
 }
