@@ -21,16 +21,21 @@
 export const WORLD_SEED = 20261228;
 
 // The spawn: column (SPAWN_X, SPAWN_Z), facing SPAWN_YAW_DEGREES. The feet
-// rest on the column top, derived from the terrain at load. The column sits
-// on a slope (+1 neighbours east and south), with a hill side that stops a
-// walk after ~8 blocks to the south-west, a two-block ledge to the west,
-// thirteen open corridors further than five blocks, and the nearest world
-// edge ~10.5 blocks south. Every movement proof starts within a short walk
-// of these features; the movement tests derive the directions at run time
-// with the product's own physics across the face() tolerance band — a
-// centre-ray search cannot see how the 0.6-wide box clips corners and
-// feeder steps, and a single exact-yaw walk cannot see which column catches
-// a fall when the yaw errs by a tenth of a degree.
+// rest on the column top, derived from the terrain at load. The spawn shelf
+// is a designed set piece: the "Spawn shelf" comment in world.js is the one
+// source of its shape - a flat +x and -z corridor (the two open walking
+// directions), a two-block hill side at -x with the runway the stall check
+// needs, a two-block drop at +z past a flat runway (the ledge to walk off)
+// and a one-block step at the +x+z diagonal (the slope neighbour the stand
+// proof stands on). The round-5 code review caught this paragraph describing
+// a pre-shelf tree (hill to the south-west, ledge to the west); the shipped
+// shelf measures hill side at -x, ledge drop at +z and flat east/south
+// neighbours. Every movement proof starts within a short walk of these
+// features; the movement tests derive the directions at run time with the
+// product's own physics across the face() tolerance band - a centre-ray
+// search cannot see how the 0.6-wide box clips corners and feeder steps,
+// and a single exact-yaw walk cannot see which column catches a fall when
+// the yaw errs by a tenth of a degree.
 export const SPAWN_X = 11;
 export const SPAWN_Z = 85;
 export const SPAWN_YAW_DEGREES = -90; // faces +x, along the open corridor

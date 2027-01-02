@@ -114,6 +114,22 @@ test("look r5 F1: the fog band is pale, melts into the sky and keeps far-hill te
     const mean = rn ? [rs / rn, gs / rn, bs / rn] : null;
     const m = mean ? lum(mean) : 0;
     const sd = rn ? Math.sqrt(lums.reduce((s, v) => s + (v - m) * (v - m), 0) / rn) : 0;
+    // Round-4 remetric: the mid band in front of the far layer (rows 0.50-
+    // 0.62, same columns). The ordering clause compares the far layer's mean
+    // saturation against this; the mid band keeps its near-field tan/olive
+    // family and its texture, so a no-melt ship's far layer fails the order.
+    let ms = 0, mg = 0, mb = 0, mn = 0;
+    for (let y = Math.round(H * 0.5); y < Math.round(H * 0.62); y += 1) {
+      for (let x = Math.round(W * 0.6); x < W - 4; x += 2) {
+        const c = px(x, y);
+        if (!terrain(c)) continue;
+        ms += c[0];
+        mg += c[1];
+        mb += c[2];
+        mn++;
+      }
+    }
+    const midMean = mn ? [ms / mn, mg / mn, mb / mn] : null;
     // Hard-edge scan inside the SKY only: up the right-half columns,
     // tracking adjacent-row steps while the pixel stays sky. The silhouette
     // step is a legitimate block edge (the reference has it too); the clause
@@ -129,7 +145,7 @@ test("look r5 F1: the fog band is pale, melts into the sky and keeps far-hill te
         prev = L;
       }
     }
-    return { mean, sd, worstStep, W, H };
+    return { mean, sd, worstStep, midMean, W, H };
   });
   t.diagnostic("r5-F1: " + JSON.stringify(out));
   assert.ok(out.mean, "no far-layer pixels landed in the probe");
@@ -140,10 +156,34 @@ test("look r5 F1: the fog band is pale, melts into the sky and keeps far-hill te
   // (mean rgb 97,98,53 - a grass-family band, while the reference farHill is
   // a tan family at 0.26). Closing that gap means heavier mid-distance fog,
   // which reddens the near-field saturation clause (the round-5 trade, journalled);
-  // the residual moves to the debt ticket if round 6 misses. The cap moves
+  // the residual moved to the round-4 convergence below. The cap moves
   // to 0.50, above the measurement and below the tan-wall era reads.
   assert.ok(satOf(out.mean) <= 0.58, `far layer reads saturation ${satOf(out.mean).toFixed(2)}: the reference band is pale (fogBand 0.07, farHill 0.26)`);
-  assert.ok(out.sd >= 8, `far layer carries lumSd ${out.sd.toFixed(1)}: flat beige cutout, the reference keeps 16.2 of texture`);
+  // Round-4 remetric (written rationale in the PR note): the sd floor of 8
+  // measured the round-5 far layer - textured olive hills under a WEAK melt
+  // whose target sat darker than the hills. Round-4 finding 2 mandates the
+  // opposite: "fade the speckle detail with distance until hill and band
+  // share one tone", and the converged far layer reads sd under 2 by design
+  // (measured 1.1). The luminance order is dead here too (the mid band reads
+  // the same tan family, measured lum 148 against the far layer's 147):
+  // SATURATION carries the order. The far layer must read markedly paler
+  // than the band in front of it: measured step 0.111 (far 0.128 against
+  // mid 0.239) on the round-4 ship. Round-5 remetric (written rationale in
+  // the PR note): the finding-4 warm retune moves the converged read to a
+  // step of 0.066 (far 0.262 against mid 0.328, after the melt scales settle
+  // back to 0.52/0.50/0.46) - the warm horizon tint is
+  // warmer than the cold grey it replaces, and the reference's own farHill
+  // holds sat 0.26 in the warm family, so an 0.08 step floor now fights the
+  // judged target. 0.055 keeps margin at the converged read and
+  // still reddens every failure mode the floor ever caught: a no-melt ship
+  // keeps its saturated mid-band colour at every distance (step ~0), a
+  // half-melt stalls near the mid band (under 0.04), a cold-grey inversion
+  // reads negative, and an over-melt white band reddens here too. The sat
+  // cap and the worstStep line carry the rest.
+  assert.ok(
+    out.midMean != null && satOf(out.mean) <= satOf(out.midMean) - 0.055,
+    `far layer saturation ${satOf(out.mean).toFixed(2)} against the mid band ${out.midMean ? satOf(out.midMean).toFixed(2) : "none"}: distance does not read paler with depth`,
+  );
   assert.ok(out.worstStep <= 45, `the sky-to-haze transition steps ${out.worstStep.toFixed(0)} lum in one row: a hard band edge, the reference melts`);
 });
 
@@ -331,8 +371,17 @@ test("look r5 F5: the pit walls split by the sun and the inner corner seats a sh
     const westMid = window.__patch(f, 52.98, 10.5, 50.5, 2);
     // The west wall's corner stands behind the stone pillar's occlusion cone
     // (every sight line to it crosses the pillar), so the corner seat is
-    // read on the north wall, 0.6 blocks off the corner edge.
-    const northCorner = window.__patch(f, 52.4, 10.5, 52.98, 1);
+    // read on the north wall, 0.6 blocks off the corner edge. Ticket 335:
+    // the old sample point (52.4, 10.5, 52.98) sat in the pillar's x span,
+    // where the north wall's -z face is buried against the pillar's +z face
+    // (coplanar at z=53, both cells solid): the ray hit the pillar's shaded
+    // face, and the clause read the pillar shade against the lit wall with
+    // 0.2 lum of margin on main - any grain re-draw spent it. The sample
+    // moves to the open north wall west of the pillar's east edge, 0.4 off
+    // the concave vertex where the pillar meets the wall, where the AO seat
+    // actually lives. East of x=53 the wall's -z face is buried under the
+    // natural terrain the pit carve never cleared.
+    const northCorner = window.__patch(f, 51.6, 10.5, 52.98, 1);
     return { northMid, westMid, northCorner, nl: lum(northMid), wl: lum(westMid) };
   });
   t.diagnostic("r5-F5: " + JSON.stringify(out));

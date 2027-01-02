@@ -145,6 +145,12 @@ body:has(.overlay:not([hidden])) .hud {
   box-sizing: border-box;
   width: 100%;
   max-width: calc(var(--space-8) * 7); /* 448 px: the one panel width */
+  /* The panel box never leaves the viewport: banked look-313 round 1 cut
+     the help panel bottom at short heights. The box caps at the overlay's
+     grid area (the viewport less its padding) and scrolls its own content
+     inside, so the border and the close row stay on screen. */
+  max-height: 100%;
+  overflow-y: auto;
   padding: var(--space-6);
   background: var(--color-panel);
   border: var(--border-width) solid var(--color-raised);
@@ -175,6 +181,17 @@ body:has(.overlay:not([hidden])) .hud {
 
 .controls li {
   padding: var(--space-1) 0;
+  /* Round 5 (look finding 9): the judged menus wrapped the tail of the
+     long labels onto lone lines - "button", "grass", "dirt" alone on a
+     line at the panel width. Balance evens the two line boxes so the tail
+     word keeps company; the fallback (older engines) keeps the old wrap. */
+  text-wrap: balance;
+}
+
+/* The help intro and tagline wrap the same way at narrow cards. */
+.help-begin,
+.tagline {
+  text-wrap: pretty;
 }
 
 .menu-title {
@@ -398,7 +415,7 @@ body:has(.overlay:not([hidden])) .hud {
  * The HUD root spans the viewport and lets clicks fall through to the
  * world; only the corner buttons take the pointer. The ticket 319 corner
  * furniture (the Full screen toggle, STANDARDS.md §4.3, and the touch
- * pause button, §4.1.2) sits bottom-right in .hud-corner; the ticket 310
+ * pause button, §4.1.2) sits top-right in .hud-corner; the ticket 310
  * crosshair centres on the view and the hotbar sits bottom-centre. Same
  * dark panel treatment as the corner exit link, same quiet hover cue, same
  * accent focus ring — one product look. Every value is a token.
@@ -414,7 +431,13 @@ body:has(.overlay:not([hidden])) .hud {
 .hud-corner {
   position: absolute;
   right: var(--space-3);
-  bottom: var(--space-3);
+  /* Top-right, not bottom-right: banked look-311 round 2 measured the
+     bottom-right Full screen button covering hotbar slot 3 on the phone
+     captures (390x844). The hotbar owns the bottom-centre strip; the
+     corner furniture owns the top-right, where no width puts the hotbar.
+     One source, no breakpoint: the two pieces of furniture can never
+     share a strip at any viewport. */
+  top: var(--space-3);
   display: flex;
   flex-direction: column;
   align-items: flex-end;

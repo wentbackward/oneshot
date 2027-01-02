@@ -45,13 +45,46 @@ export const SCENE_TUNING = {
   // height, an alpha falloff over the outer third, placed higher (14-20 deg)
   // and narrow of the frame edges so no sprite clips. frame-look-312r5 pins
   // flat aspect, soft share and the no-clip bounding box.
-  cloudPuffCount: 12,
-  cloudPuffRadius: 650,
+  // Stage-look round 2 finding 1: the judged sky carried six small flat
+  // white ellipse stacks (the widest core 81px at 900x540) where the
+  // reference shows a few large fluffy masses. The count drops to seven
+  // sprites (four over the play sector) and the sizes step up to 150..190
+  // world units (flat 2:1) and the placement elevation sits at the committed
+  // 16..23 deg band so the sprite clears the frame top (r5 F2 pins the no-clip
+  // box) and the component centroid stays under the 0.33 shelf.
+  // Stage-look round 3 finding 1 (round 4 fix): the judged sky carried three
+  // small flat white blobs (widest feathered mass 107px at 1280x800) where the
+  // reference shows a few LARGE volumetric masses. The sprites step up to
+  // 330..400 world units at radius 760 (on-screen extent ~2.4x the judged
+  // blobs), the play sector drops to three masses over a 44 deg arc (fewer),
+  // and the elevation band sits at 19..25 deg: high enough for the r5 F2
+  // centroid shelf and the r3 sky-ramp bands, low enough that the taller
+  // sprites clear the frame top inside r5 F2's no-clip box. The lobe paint
+  // carries the volume read (rim seams between overlapping lobes, belly
+  // floor, internal grain) because r7 D3's neutral column window measures
+  // the mass interior, not its sprite outline.
+  cloudPuffCount: 7,
+  cloudPuffRadius: 760,
   // Round 6: the round-5 pills were the thin painted mass inside the sprite;
   // the lobe paint now fills the sprite, so the sizes step up one band and
   // the opacity to 0.95 carries the white body the reference puffs keep.
-  cloudPuffMin: 100,
-  cloudPuffMax: 140,
+  // Ticket 335 left the sizes alone: the D3 alpha hold moved in instead
+  // (0.35 -> 0.28 in scene.js), and a size step up measured a thinner volume
+  // column (sd 5.9 against the 6 floor) because the bigger sprite's core sat
+  // wider under the rolloff knee.
+  // Round 5 (finding 3): the judged sky's masses boxed 102-179px at
+  // 1280x800 where the reference carries a few LARGE cumulus. The sprite
+  // sizes step up one band (390..560 world units at radius 760, on-screen
+  // ~160-220px with the per-sprite size factors still spreading the masses
+  // so r4's stamped-size clause stays meaningful); the CLUSTERED-sprite try
+  // (three overlapping sprites per mass) reddened the width-variance, feather-
+  // ring and bloom-halo clauses the probes tune on single-sprite geometry,
+  // so the volume read stays in the lobe paint (five to eight overlapping
+  // soft puffs per sprite, lit crown to shaded belly) and the mass supplies
+  // the extent instead. Gaps between the front masses stay ~78px at the walk
+  // pose, the frame-edge margins ~79px.
+  cloudPuffMin: 390,
+  cloudPuffMax: 560,
   cloudPuffOpacity: 0.95,
   // Low sun from the EAST: the play view looks north-west, so the east sun
   // rakes the +x riser family (the left hill, the frame's dominant subject)
@@ -94,6 +127,19 @@ export const SCENE_TUNING = {
   hemiIntensity: 2.7,
   bounceIntensity: 1.7,
   bounceElevation: 14,
+  // The bounce azimuth (stage-look round 2 finding 4): round 7 rode it
+  // opposite the key (sunAzimuth - 180 = -45 deg) and the close-up's shaded
+  // -x wall still crushed to lum 31. Round 2 first turned it to -70 and
+  // raised the intensity, which lifted the walk view's shaded family as much
+  // as the close-up's and collapsed the walk lit-vs-shaded split (r7 D1,
+  // delta 30 against the 36 floor). The split is restored by keeping the
+  // bounce at -45 (it lifts the -x and +z families equally, so a vertical
+  // wall pair keeps its key-driven delta). The hemisphere intensity stays at
+  // 2.7 — the round-2 try that lifted the shaded wall "with the hemisphere"
+  // never shipped (hemi 3.5 washed the 309 lit-stone chroma); the round-3
+  // lift rides the fragment-shader ambient in mesher.js instead, keyed to
+  // the faces the key misses.
+  bounceAzimuth: -45,
   // The sky environment is raw sky radiance, far brighter than a bounce
   // light should be: measured at 0.3 its cool blue reflected additively
   // onto lit dirt and lifted green and blue, turning the lit earth rows
@@ -120,8 +166,14 @@ export const SCENE_TUNING = {
   // near 26 / far 120 leaves the mid band fading (50 blocks: 26%), the rim
   // ring at 44-100% and the world edge fully melted - faint residual texture
   // at every capture distance while the horizon still melts. The round-4 pair
-  // 10/64 saturated everything past 64 into a flat beige cutout.
-  fogNear: 26,
+  // 10/64 saturated everything past 64 into a flat beige cutout. Ticket 335
+  // settled the pair at 24/120 (26/120 was round 5's): the near stop two
+  // blocks in and the far stop's cap held, so the far band lifts at 45..70
+  // blocks while the round-7 D1 lit-vs-shaded split on the 20..40 terrace
+  // keeps its mid slope unfaded, and factor(110) stays at the reference's
+  // 90% cap: the far band carries the haze lum the walk clause asks for
+  // (far lighter than the middle ground) while the rim still melts whole.
+  fogNear: 24,
   fogFar: 120,
   // Shadows: one box over the world centre until the player exists. The
   // round-3 smudges on the tops were coarse-map penumbra; the round-4 beat
@@ -146,10 +198,25 @@ export const SCENE_TUNING = {
   // (a pale glow at lum ~129, not the bright cream the round-6 ship melted
   // into). Pinned by reference-match.test.mjs, which mirrors the same
   // linear lerp.
-  horizonShare: 0.55,
+  // Round 5 (look round 4 finding 4): the judged far hills faded COLD
+  // grey-brown under a grey veil while the reference fades them WARM and
+  // pale; the share rides 0.46 of the haze token (was 0.55) so the band and
+  // the fog lean warm, and the value scale lifts to 0.78 so the far band
+  // reads as a bright warm horizon. reference-match still mirrors the same
+  // lerp and pins its hue, saturation and paleness at the new share.
+  horizonShare: 0.46,
   // The tint's pre-rolloff value scale (see horizonShare): the reference
   // band sits at val 0.54; the unscaled token mix renders a bright cream.
-  horizonValue: 0.7,
+  // Round 5: the value scale lifts 0.7 -> 0.78 with the warmer share: the
+  // reference band sits pale and bright (fogBand lum ~137, farHill val 0.60
+  // at hue 21), and the judged grey veil read the old 0.7 scale as a veil
+  // over the hills. The dome gain below keeps the band under the fog cap.
+  // Round 6: the scale lifts 0.78 -> 0.88 with the stratum fix: the grey
+  // crossing rows sat at lum 162-174, under the pale-band cut; lifting the
+  // band value walks the crossing up into the pale range without moving hue
+  // or saturation (a value scale is neutral in HSV), so the census top and
+  // the D2 band keep their reads.
+  horizonValue: 0.88,
   // Round 7 (confirmed delta 4): the regional tone patches and the steep-cut
   // stone swap board the FAR slope at capture distance (the round-6 play
   // capture reads lumSd 30.2 with 48% of pixels off the median in the far
@@ -160,12 +227,68 @@ export const SCENE_TUNING = {
   patchFadeEye: [70, 70],
   patchFadeNear: 16,
   patchFadeFar: 32,
-  // The dome horizon rides the fog radiance at gain 1.0: any gain above the
-  // fog re-draws a step where the saturated fog meets the dome band (the
-  // round-4 hard top edge). Round 6 keeps the band exactly the fog colour so
-  // the ridge melts without a step (the reference sky meets its haze with
-  // skyMid val 1.00 against fogBand val 0.54 by DESIGN - the melt happens
-  // in the last degrees, not at a line).
+  // The steep-cut stone window (ticket 335 item 1): round 7 hung the stone
+  // swap on the tone-patch fade (16..32), so the left slope at 30..60 blocks
+  // wore no stone at all and the terrace read one stripe motif with two
+  // patches; the reference wears grey stone on its cut slopes at every
+  // capture distance. The stone window reaches past the patch window: full
+  // stone out to stoneFadeNear, dithered by the column hash to stoneFadeFar,
+  // nothing past it. The tone patches keep their 16..32 window (D4 pins it).
+  stoneFadeNear: 24,
+  stoneFadeFar: 72,
+  // The shaded family's outer stop (ticket 335): shaded cuts board stone to
+  // here and no further (stoneShadeFade in mesher.js); the lit window above
+  // keeps its 72. Round 7's D4 far-slope board and F6's near-black cap are
+  // the two measurements this stop balances.
+  stoneShadeFadeFar: 44,
+  // The far-hill aerial perspective (stage-look round 2 finding 2, round 3
+  // finding 2): the material fade that melts the 44-60 block band into the
+  // haze band the fog pair cannot reach (reference-match pins
+  // factor(110) <= 0.9). Keyed to VIEW distance in the block fragment
+  // shader (mesher.js), applied AFTER the lighting so texture and lighting
+  // structure converge together: a round-2 albedo mix left every distant
+  // face a flat slab of its own brightness - the standing grey band and tan
+  // slab on the judged horizon. The window sits at 42..52 on a sqrt front:
+  // the r7 D2 near crests at 45+ keep enough body to step the haze apart,
+  // while the sqrt desaturates the partial-haze ring the r5 F1 far-layer
+  // probe reads. Round 4 (finding 2): the window pulled in twice, 46..56 then
+  // 42..52 - both left the far mass (view distance ~45) at hzF 0.3-0.5 and
+  // it kept near-field saturation (0.27-0.28 against the band's 0.08-0.21).
+  // At 42..52 the right-hand mass (view distance ~50) reads hzF 0.92 and
+  // converges onto the tint, while the 49+ D2 crests keep a 0.13 sat step
+  // and the mid band at 35 keeps its body (frame-distance floor). The tint
+  // is NOT here: it rides the token-derived fog colour
+  // (blockShaderUniforms.hazeTint, scene.js drives it), so the melt converges
+  // on exactly the band the sky shows.
+  hazeNear: 42,
+  hazeFar: 52,
+  hazeStrength: 1.0,
+  // The shaded-face ambient (stage-look round 3 findings 3-5): a linear
+  // additive light on the faces the key misses (mesher.js fragment shader,
+  // scaled by the key-facing factor and the corner AO). Round 5 (look round
+  // 4 finding 6): the shaded dirt wall read dark grey-olive with the pebble
+  // highlights barely showing; the amplitude stays at the shipped 0.03 and
+  // the shade tint warms toward the sun in scene.js (the fill-to-sun lerp
+  // 0.75), putting the dim face at a
+  // readable warm mid brown (reference shaded dirt val 0.38) while the
+  // rolloff keeps the broad splits (r7 D1, r5 F5) and the corner pairs
+  // (r4) in band. The tint rides the tokens (scene.js: the fill token
+  // lerped toward the sun), so the shade keeps a warm lead against the key.
+  shadeAmbient: 0.03,
+  // The dome horizon rides the fog radiance: round 6 kept the two equal at
+  // gain 1.0 so the ridge melts without a step. Ticket 335 lifts the gain to
+  // 1.1: the haze rows inside the capture band needed the lift the fog pair
+  // at the reference's 90% rim cap cannot give, and 6% over the fog reads as
+  // the sky meeting its haze (the reference carries skyMid val 1.00 against
+  // fogBand val 0.54 - the melt lives in the last degrees, not at a line).
+  // Round 4's hard top edge was a gain far above the fog, not this one; the
+  // round-7 D2 and F1 melt clauses and the census band both pass at 1.1; the round-3 horizon band floors at
+  // 165 lum, which the 1.06 gain read 0.04 under.
+  // Round 6: the gain falls 1.1 -> 1.0. The frame-distance melt compares the
+  // far rim against the sky pixel three rows above its crest; a dome brighter
+  // than the fog pulls that target off the colour the rim melts into, and the
+  // fade read 29% against its 60% floor. At 1.0 the dome band and the fog
+  // carry the same radiance and the melt closes.
   domeHorizonGain: 1.0,
   // Post chain (§11): bloom sees the scene before exposure. The threshold
   // sits above the pale horizon band's radiance (review round 3, fix 7): at
